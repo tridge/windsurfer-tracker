@@ -386,7 +386,11 @@ const CourseOrder = (() => {
         const last = seq.length - 1;
         // turning points: every mark visit, and the start when the course crosses its line mid-race
         const isTurn = i => i > 0 && i < last && (seq[i].mark !== null || seq[i].key === 'S');
-        const roundingAt = i => (seq[i].mark !== null ? course.marks[seq[i].mark] : course.start || {}).rounding;
+        // crossing the start line on the way to the finish (…S F) is sailed straight through:
+        // no end is rounded, the route just turns naturally towards the finish
+        const passThrough = i => seq[i].key === 'S' && i + 1 === last && seq[last].key === 'F';
+        const roundingAt = i => passThrough(i) ? undefined
+            : (seq[i].mark !== null ? course.marks[seq[i].mark] : course.start || {}).rounding;
         // turn at point i on screen (>0 = clockwise, i.e. to starboard)
         const turnAt = i => {
             const a = P[i].subtract(P[i - 1]), b = P[i + 1].subtract(P[i]);
@@ -403,7 +407,7 @@ const CourseOrder = (() => {
         if (spl) {
             const ends = [spl.mark, spl.pin].map(p => map.latLngToLayerPoint([p.lat, unwrapLon(p.lon, ref)]));
             for (let i = 1; i < last; i++) {
-                if (seq[i].key !== 'S') continue;
+                if (seq[i].key !== 'S' || passThrough(i)) continue;
                 const din = P[i].subtract(P[i - 1]), len = Math.hypot(din.x, din.y);
                 if (!(len > 0)) continue;
                 const n = L.point(-din.y / len, din.x / len);  // right of travel
