@@ -6,6 +6,7 @@
 const CourseOrder = (() => {
     const EARTH_R = 6371000;
     const rad = Math.PI / 180;
+    const MAX_PIN_M = 10000;  // longest start/finish line (pin.dist)
     const OFFSET_PX = 18;   // route offset from a mark
     const GAP_PX = 14;      // extra offset each time a pair of points is reused
     const FILLET_PX = 30;   // radius of the curve after passing a mark without rounding it
@@ -141,7 +142,8 @@ const CourseOrder = (() => {
     // The pin lies square to the first leg (start) or last leg (finish); left/right is
     // looking from the start towards the next mark, or from the finish towards the
     // previous mark. skew (optional, degrees, -90..90) turns the line clockwise from square.
-    // Returns {mark, pin, mid, face} or null; face: unit {north, east} from mid to the neighbour.
+    // Returns {mark, pin, mid, face, nb} or null; face: unit {north, east} from mid to the
+    // neighbour nb (the point the leg is sailed to/from).
     function pinLine(course, which) {
         const pt = which === 'S' ? course.start : course.finish;
         if (!pt || !pt.pin || !(pt.pin.dist > 0)) return null;
@@ -162,26 +164,52 @@ const CourseOrder = (() => {
         }
         if (!nb) return null;
         const sgn = pt.pin.side === 'right' ? 1 : -1;            // right of facing (n,e) is (-e,n)
-        // The leg is sailed from/to the middle of the line, so square the line to the
-        // direction from its middle to the neighbour: start facing from the mark, refine.
+        // The leg is sailed from/to the middle of the line, so the line is square (plus skew)
+        // to the direction phi from its middle to the neighbour, and the middle depends on
+        // phi: solve phi = bearing(neighbour - middle(phi)) in metres around the mark.
         const sk = isNum(pt.pin.skew) ? pt.pin.skew * rad : 0, cs = Math.cos(sk), sn = Math.sin(sk);
-        let from = pt, pin = null, mid = null, face = null;
-        for (let k = 0; k < 4; k++) {
-            const f = metresNE(from, nb), len = Math.hypot(f.north, f.east);
-            if (!(len > 0.5)) break;
-            const fn = f.north / len, fe = f.east / len;         // facing the neighbour
-            face = { north: fn, east: fe };
-            const qn = sgn * -fe, qe = sgn * fn;                 // square to the leg
-            const dn = (qn * cs - qe * sn) * pt.pin.dist, de = (qn * sn + qe * cs) * pt.pin.dist;
-            pin = {
-                lat: pt.lat + (dn / EARTH_R) / rad,
-                lon: pt.lon + (de / (EARTH_R * Math.cos(pt.lat * rad))) / rad
-            };
-            mid = { lat: (pt.lat + pin.lat) / 2, lon: (pt.lon + unwrapLon(pin.lon, pt.lon)) / 2 };
-            from = mid;
+        const b = metresNE(pt, nb), half = pt.pin.dist / 2;
+        const dir = phi => {                                     // mark -> pin, unit
+            const fn = Math.cos(phi), fe = Math.sin(phi), qn = sgn * -fe, qe = sgn * fn;
+            return { n: qn * cs - qe * sn, e: qn * sn + qe * cs };
+        };
+        const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
+        const resid = phi => { const u = dir(phi); return wrap(Math.atan2(b.east - half * u.e, b.north - half * u.n) - phi); };
+        const phi0 = Math.atan2(b.east, b.north);
+        let phi = phi0, ok = false;
+        for (let k = 0; k < 30 && !ok; k++) {                    // converges fast for normal lines
+            const r = resid(phi);
+            phi = wrap(phi + r);
+            ok = Math.abs(r) < 1e-10;
         }
+        if (!ok) {
+            // long line on a short leg: bracket the roots and take the one nearest the mark's own bearing
+            const N = 360, roots = [];
+            let pa = phi0 - Math.PI, ra = resid(pa);
+            for (let k = 1; k <= N; k++) {
+                const pb = phi0 - Math.PI + 2 * Math.PI * k / N, rb = resid(pb);
+                if (ra === 0 || (ra < 0) !== (rb < 0) && Math.abs(ra - rb) < Math.PI) {
+                    let lo = pa, hi = pb, rl = ra;
+                    for (let it = 0; it < 60; it++) {
+                        const m = (lo + hi) / 2, rm = resid(m);
+                        if ((rm < 0) === (rl < 0)) { lo = m; rl = rm; } else hi = m;
+                    }
+                    roots.push((lo + hi) / 2);
+                }
+                pa = pb; ra = rb;
+            }
+            if (!roots.length) return null;
+            phi = roots.reduce((x, y) => Math.abs(wrap(y - phi0)) < Math.abs(wrap(x - phi0)) ? y : x);
+        }
+        const u = dir(phi), dn = u.n * pt.pin.dist, de = u.e * pt.pin.dist;
+        const pin = {
+            lat: pt.lat + (dn / EARTH_R) / rad,
+            lon: pt.lon + (de / (EARTH_R * Math.cos(pt.lat * rad))) / rad
+        };
+        const mid = { lat: (pt.lat + pin.lat) / 2, lon: (pt.lon + unwrapLon(pin.lon, pt.lon)) / 2 };
+        const face = { north: Math.cos(phi), east: Math.sin(phi) };
         if (!pin) return null;
-        return { mark: pt, pin, mid, face };
+        return { mark: pt, pin, mid, face, nb };
     }
 
     // "50 m left", plus the skew when the line isn't square to its leg
@@ -193,16 +221,27 @@ const CourseOrder = (() => {
     }
 
     // Move a start/finish pin to latlng keeping the middle of the line where it is: the
-    // mark moves to the opposite end, and dist/side/skew change. Returns false if it can't.
-    function movePinTo(course, which, latlng) {
+    // mark moves to the opposite end, and dist/side/skew change. opts.keepMark: the mark
+    // stays put instead (the line turns about the mark). Returns false if it can't.
+    function movePinTo(course, which, latlng, opts = {}) {
         const pt = which === 'S' ? course.start : course.finish;
         const pl = pinLine(course, which);
         if (!pl || !pl.face) return false;
-        const M = pl.mid, P = { lat: latlng.lat, lon: unwrapLon(latlng.lng !== undefined ? latlng.lng : latlng.lon, M.lon) };
-        const h = metresNE(M, P), half = Math.hypot(h.north, h.east);
+        const M = opts.keepMark ? pt : pl.mid;
+        const P = { lat: latlng.lat, lon: unwrapLon(latlng.lng !== undefined ? latlng.lng : latlng.lon, M.lon) };
+        const h = metresNE(M, P), half = opts.keepMark ? Math.hypot(h.north, h.east) / 2 : Math.hypot(h.north, h.east);
         if (!(half >= 0.5)) return false;
-        // left-square direction for this leg, then the pin's bearing from it (clockwise +)
-        const ln = pl.face.east, le = -pl.face.north;
+        // left-square direction for this leg (seen from the new middle), then the pin's
+        // bearing from it (clockwise +)
+        let face = pl.face;
+        if (opts.keepMark) {
+            const nm = { lat: M.lat + (h.north / 2 / EARTH_R) / rad,
+                         lon: M.lon + (h.east / 2 / (EARTH_R * Math.cos(M.lat * rad))) / rad };
+            const f = metresNE(nm, pl.nb), fl = Math.hypot(f.north, f.east);
+            if (!(fl > 0.5)) return false;
+            face = { north: f.north / fl, east: f.east / fl };
+        }
+        const ln = face.east, le = -face.north;
         let a = (Math.atan2(h.east, h.north) - Math.atan2(le, ln)) / rad;
         a = ((a + 540) % 360) - 180;
         // within 2° of square snaps to square, so a skewed line can be put back
@@ -212,18 +251,32 @@ const CourseOrder = (() => {
             h.north = n * c - e * s; h.east = n * s + e * c;
             a -= off;
         }
-        const mark = {
+        const mark = opts.keepMark ? { lat: pt.lat, lon: pt.lon } : {
             lat: M.lat - (h.north / EARTH_R) / rad,
             lon: M.lon - (h.east / (EARTH_R * Math.cos(M.lat * rad))) / rad
         };
         let side = 'left';
         if (Math.abs(a) > 90) { side = 'right'; a = ((a + 360) % 360) - 180; }
+        const dist = Math.round(2 * half * 10) / 10;
+        if (dist > MAX_PIN_M) return false;
+        const old = { lat: pt.lat, lon: pt.lon, pin: { ...pt.pin } };
         pt.lat = +mark.lat.toFixed(7);
         pt.lon = +(((mark.lon + 540) % 360) - 180).toFixed(7);
-        pt.pin.dist = Math.round(2 * half * 10) / 10;
+        pt.pin.dist = dist;
         pt.pin.side = side;
         const sk = Math.round(a * 10) / 10;
         if (sk) pt.pin.skew = sk; else delete pt.pin.skew;
+        // the line is rebuilt from the leg; refuse a move it can't reproduce (a line long
+        // and steeply angled for its leg), rather than save something else
+        const k = opts.keepMark ? 1 : 2;
+        const want = { lat: mark.lat + k * (h.north / EARTH_R) / rad,
+                       lon: mark.lon + k * (h.east / (EARTH_R * Math.cos(M.lat * rad))) / rad };
+        const now = pinLine(course, which), tol = Math.max(0.5, dist * 0.01);
+        const miss = q => { const d = metresNE(q, want); return Math.hypot(d.north, d.east); };
+        if (!now || miss(now.pin) > tol) {
+            pt.lat = old.lat; pt.lon = old.lon; pt.pin = old.pin;
+            return false;
+        }
         return true;
     }
 
@@ -404,8 +457,9 @@ const CourseOrder = (() => {
         // The crossing is drawn as a rounding of that end; alt = the other end, for Both.
         const gate = {};
         const spl = pinLine(course, 'S');
+        const lineEnds = spl ? [spl.mark, spl.pin].map(p => map.latLngToLayerPoint([p.lat, unwrapLon(p.lon, ref)])) : null;
         if (spl) {
-            const ends = [spl.mark, spl.pin].map(p => map.latLngToLayerPoint([p.lat, unwrapLon(p.lon, ref)]));
+            const ends = lineEnds;
             for (let i = 1; i < last; i++) {
                 if (seq[i].key !== 'S' || passThrough(i)) continue;
                 const din = P[i].subtract(P[i - 1]), len = Math.hypot(din.x, din.y);
@@ -442,7 +496,9 @@ const CourseOrder = (() => {
         }
         // signed offset (>0 = right of travel) of leg j's end at point i; start/finish
         // ends go to the point itself (the mark, or the middle of its pin line)
-        const offsetAt = (i, j) => !isTurn(i) ? 0 : sideSign(i) * (gate[i] ? gate[i].R : legR[j]);
+        // a pass-through start crossing turns close to the middle of its line, well inside it
+        const passR = j => lineEnds ? Math.min(legR[j], 0.4 * lineEnds[0].distanceTo(lineEnds[1]) / 2) : legR[j];
+        const offsetAt = (i, j) => !isTurn(i) ? 0 : sideSign(i) * (gate[i] ? gate[i].R : passThrough(i) ? passR(j) : legR[j]);
         // mark-to-mark turn at point i is away from its rounding side
         const away = i => sideSign(i) * turnAt(i) > 0;
         const angleBetween = (a, b) => Math.atan2(a.x * b.y - a.y * b.x, a.x * b.x + a.y * b.y);
@@ -761,7 +817,7 @@ const CourseOrder = (() => {
             throw new Error(`invalid ${what} colour`);
         if (kind === 'mark') {
             // marks have no pin
-        } else if (p.pin !== undefined && (!isObj(p.pin) || !isNum(p.pin.dist) || !(p.pin.dist > 0 && p.pin.dist <= 10000) ||
+        } else if (p.pin !== undefined && (!isObj(p.pin) || !isNum(p.pin.dist) || !(p.pin.dist > 0 && p.pin.dist <= MAX_PIN_M) ||
                                            (p.pin.side !== 'left' && p.pin.side !== 'right') ||
                                            (p.pin.skew !== undefined && !(isNum(p.pin.skew) && Math.abs(p.pin.skew) <= 90)) ||
                                            (p.pin.color !== undefined && p.pin.color !== safeColor(p.pin.color, null)))) {

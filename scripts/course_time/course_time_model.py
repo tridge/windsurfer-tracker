@@ -105,13 +105,41 @@ def course_seq(c, xy):
         if not 0 <= j < len(seq): continue
         P = xy(p['lat'], p['lon']); nb = seq[j][1]
         sgn = 1 if p['pin'].get('side') == 'right' else -1
-        frm = P; pin = None
-        for _ in range(4):
-            fx, fy = nb[0]-frm[0], nb[1]-frm[1]; L = math.hypot(fx, fy)
-            if L < 0.5: break
-            fe, fn = fx/L, fy/L
-            pin = (P[0]+sgn*fn*p['pin']['dist'], P[1]-sgn*fe*p['pin']['dist'])
-            frm = ((P[0]+pin[0])/2, (P[1]+pin[1])/2)
+        sk = p['pin'].get('skew')    # degrees clockwise from square, as CourseOrder.pinLine
+        sk = math.radians(sk) if isinstance(sk, (int, float)) else 0.0
+        cs, sn = math.cos(sk), math.sin(sk)
+        d = p['pin']['dist']; half = d / 2
+        bx, by = nb[0]-P[0], nb[1]-P[1]
+        if math.hypot(bx, by) < 0.5: continue
+        def u(phi):    # mark -> pin unit (x=east, y=north); phi = bearing middle -> neighbour
+            fe, fn = math.sin(phi), math.cos(phi); qn, qe = -sgn*fe, sgn*fn
+            return (qn*sn+qe*cs, qn*cs-qe*sn)
+        wrap = lambda a: math.atan2(math.sin(a), math.cos(a))
+        def resid(phi):
+            ux, uy = u(phi)
+            return wrap(math.atan2(bx-half*ux, by-half*uy)-phi)
+        phi0 = math.atan2(bx, by); phi = phi0; ok = False
+        for _ in range(30):
+            r = resid(phi); phi = wrap(phi+r)
+            if abs(r) < 1e-10: ok = True; break
+        if not ok:    # as pinLine: bracket the roots, take the one nearest the mark's bearing
+            roots, N = [], 360
+            pa = phi0-math.pi; ra = resid(pa)
+            for k in range(1, N+1):
+                pb = phi0-math.pi+2*math.pi*k/N; rb = resid(pb)
+                if ra == 0 or ((ra < 0) != (rb < 0) and abs(ra-rb) < math.pi):
+                    lo, hi, rl = pa, pb, ra
+                    for _ in range(60):
+                        mm = (lo+hi)/2; rm = resid(mm)
+                        if (rm < 0) == (rl < 0): lo, rl = mm, rm
+                        else: hi = mm
+                    roots.append((lo+hi)/2)
+                pa, ra = pb, rb
+            if not roots: continue
+            phi = min(roots, key=lambda x: abs(wrap(x-phi0)))
+        ux, uy = u(phi)
+        pin = (P[0]+ux*d, P[1]+uy*d)
+        frm = ((P[0]+pin[0])/2, (P[1]+pin[1])/2)
         if pin:
             lines[which] = (P, pin)
             seq = [(k, frm if k == which else v) for k, v in seq]

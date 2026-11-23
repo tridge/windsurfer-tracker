@@ -690,7 +690,7 @@
             refreshCourseDisplay();
         }
 
-        // Draggable start/finish pins while editing; a pin stays square to its leg
+        // Draggable start/finish pins while editing; the line turns about its mark (as laid)
         function addPinHandles(c, ll) {
             for (const which of ['S', 'F']) {
                 const pl = CourseOrder.pinLine(c, which);
@@ -705,18 +705,7 @@
         }
 
         function movePin(c, which, latlng) {
-            const pt = which === 'S' ? c.start : c.finish;
-            const to = [latlng.lat, normLon(latlng.lng)];
-            const dist = Math.max(1, Math.round(map.distance([pt.lat, pt.lon], to)));
-            const orig = pt.pin;
-            let best = null;
-            for (const side of ['left', 'right']) {
-                pt.pin = { ...orig, dist, side };
-                const pl = CourseOrder.pinLine(c, which);
-                const d = pl ? map.distance([pl.pin.lat, pl.pin.lon], to) : Infinity;
-                if (!best || d < best.d) best = { d, side };
-            }
-            pt.pin = { ...orig, dist, side: best.side };
+            CourseOrder.movePinTo(c, which, latlng, { keepMark: true });
             refreshCourseDisplay();
         }
 

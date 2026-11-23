@@ -632,7 +632,8 @@
                     <option value="both-starboard">Both (display right)</option>
                 </select>
                 <div class="order-help" id="roundingHelp" style="display:none">
-                    Used where the mark order crosses the start line mid-race (S123S1234F).</div>
+                    Used where the mark order crosses the start line mid-race (S123S1234F).
+                    Crossing it just before the finish (…S F) is sailed straight through.</div>
             </div>
             <div id="pinRow" style="display:none">
                 <label style="display:flex;align-items:center;gap:6px;font-size:13px;color:#333;margin-bottom:8px">
@@ -1562,7 +1563,9 @@
                     if (c.start.comment) popup += `<br><em>${CourseOrder.commentHtml(c.start.comment)}</em>`;
                     popup += `<br><small>Lat: ${c.start.lat.toFixed(6)}<br>Lon: ${c.start.lon.toFixed(6)}</small>`;
                     popup += pinText(c.start);
-                    const crossings = (courseOrderKeys(c) || []).filter((k, i) => k === 'S' && i > 0).length;
+                    // a crossing just before the finish (…S F) is sailed straight through, no turn
+                    const ks = courseOrderKeys(c) || [];
+                    const crossings = ks.filter((k, i) => k === 'S' && i > 0 && !(i === ks.length - 2 && ks[i + 1] === 'F')).length;
                     if (crossings) {
                         popup += `<br><small>Crossed mid-race ${crossings}×, then turn ` +
                                  `${c.start.rounding ? CourseOrder.sideName(c.start.rounding) : 'either way (auto)'}</small>`;
@@ -2686,7 +2689,9 @@
             activeSub = t.letter;
             const cd = editSub();
             if (movingPin(index)) {
-                if (cd && CourseOrder.movePinTo(cd, movingPin(index), latlng)) await saveSelectedCourse();
+                if (!cd) return;
+                if (CourseOrder.movePinTo(cd, movingPin(index), latlng)) await saveSelectedCourse();
+                else alert('The pin can\'t go there: the line would be too long or too steeply angled for its leg');
                 return;
             }
             const pt = cd && (index === -1 ? cd.start : index === 'finish' ? cd.finish : cd.marks && cd.marks[index]);
