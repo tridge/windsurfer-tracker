@@ -137,10 +137,11 @@ const CourseOrder = (() => {
                  .filter(e => e.pt);
     }
 
-    // Start/finish line with a pin: course.start.pin / course.finish.pin = {dist (m), side}.
+    // Start/finish line with a pin: course.start.pin / course.finish.pin = {dist (m), side, skew}.
     // The pin lies square to the first leg (start) or last leg (finish); left/right is
     // looking from the start towards the next mark, or from the finish towards the
-    // previous mark. Returns {mark, pin, mid} or null.
+    // previous mark. skew (optional, degrees, -90..90) turns the line clockwise from square.
+    // Returns {mark, pin, mid, face} or null; face: unit {north, east} from mid to the neighbour.
     function pinLine(course, which) {
         const pt = which === 'S' ? course.start : course.finish;
         if (!pt || !pt.pin || !(pt.pin.dist > 0)) return null;
@@ -163,12 +164,15 @@ const CourseOrder = (() => {
         const sgn = pt.pin.side === 'right' ? 1 : -1;            // right of facing (n,e) is (-e,n)
         // The leg is sailed from/to the middle of the line, so square the line to the
         // direction from its middle to the neighbour: start facing from the mark, refine.
-        let from = pt, pin = null, mid = null;
+        const sk = isNum(pt.pin.skew) ? pt.pin.skew * rad : 0, cs = Math.cos(sk), sn = Math.sin(sk);
+        let from = pt, pin = null, mid = null, face = null;
         for (let k = 0; k < 4; k++) {
             const f = metresNE(from, nb), len = Math.hypot(f.north, f.east);
             if (!(len > 0.5)) break;
             const fn = f.north / len, fe = f.east / len;         // facing the neighbour
-            const dn = sgn * -fe * pt.pin.dist, de = sgn * fn * pt.pin.dist;
+            face = { north: fn, east: fe };
+            const qn = sgn * -fe, qe = sgn * fn;                 // square to the leg
+            const dn = (qn * cs - qe * sn) * pt.pin.dist, de = (qn * sn + qe * cs) * pt.pin.dist;
             pin = {
                 lat: pt.lat + (dn / EARTH_R) / rad,
                 lon: pt.lon + (de / (EARTH_R * Math.cos(pt.lat * rad))) / rad
@@ -177,7 +181,50 @@ const CourseOrder = (() => {
             from = mid;
         }
         if (!pin) return null;
-        return { mark: pt, pin, mid };
+        return { mark: pt, pin, mid, face };
+    }
+
+    // "50 m left", plus the skew when the line isn't square to its leg
+    function pinText(pin) {
+        if (!pin) return '';
+        const sk = isNum(pin.skew) ? Math.round(pin.skew) : 0;
+        return `${Math.round(pin.dist)} m ${pin.side === 'right' ? 'right' : 'left'}` +
+               (sk ? `, ${Math.abs(sk)}° ${sk > 0 ? 'clockwise' : 'anticlockwise'} from square` : '');
+    }
+
+    // Move a start/finish pin to latlng keeping the middle of the line where it is: the
+    // mark moves to the opposite end, and dist/side/skew change. Returns false if it can't.
+    function movePinTo(course, which, latlng) {
+        const pt = which === 'S' ? course.start : course.finish;
+        const pl = pinLine(course, which);
+        if (!pl || !pl.face) return false;
+        const M = pl.mid, P = { lat: latlng.lat, lon: unwrapLon(latlng.lng !== undefined ? latlng.lng : latlng.lon, M.lon) };
+        const h = metresNE(M, P), half = Math.hypot(h.north, h.east);
+        if (!(half >= 0.5)) return false;
+        // left-square direction for this leg, then the pin's bearing from it (clockwise +)
+        const ln = pl.face.east, le = -pl.face.north;
+        let a = (Math.atan2(h.east, h.north) - Math.atan2(le, ln)) / rad;
+        a = ((a + 540) % 360) - 180;
+        // within 2° of square snaps to square, so a skewed line can be put back
+        const off = Math.abs(a) < 2 ? a : Math.abs(a) > 178 ? ((a + 360) % 360) - 180 : 0;
+        if (off) {
+            const c = Math.cos(-off * rad), s = Math.sin(-off * rad), n = h.north, e = h.east;
+            h.north = n * c - e * s; h.east = n * s + e * c;
+            a -= off;
+        }
+        const mark = {
+            lat: M.lat - (h.north / EARTH_R) / rad,
+            lon: M.lon - (h.east / (EARTH_R * Math.cos(M.lat * rad))) / rad
+        };
+        let side = 'left';
+        if (Math.abs(a) > 90) { side = 'right'; a = ((a + 360) % 360) - 180; }
+        pt.lat = +mark.lat.toFixed(7);
+        pt.lon = +(((mark.lon + 540) % 360) - 180).toFixed(7);
+        pt.pin.dist = Math.round(2 * half * 10) / 10;
+        pt.pin.side = side;
+        const sk = Math.round(a * 10) / 10;
+        if (sk) pt.pin.skew = sk; else delete pt.pin.skew;
+        return true;
     }
 
     // Visiting sequence: [{key, pt, mark}] where mark is the 0-based mark index or null.
@@ -208,8 +255,9 @@ const CourseOrder = (() => {
             layers.push(L.circleMarker([pl.pin.lat, unwrapLon(pl.pin.lon, ref)], {
                 radius: 6, color: darkenColor(fill), weight: 2, fillColor: fill, fillOpacity: 1,
                 interactive: opts.interactive !== false
-            }).bindPopup(`<strong>${which === 'S' ? 'Start' : 'Finish'} pin</strong><br>` +
-                         `<small>${Math.round(pl.mark.pin.dist)} m ${pl.mark.pin.side === 'right' ? 'right' : 'left'}</small>`));
+            }).bindPopup(`<div style="text-align:center"><strong>${which === 'S' ? 'Start' : 'Finish'} pin</strong><br>` +
+                         `<small>${pinText(pl.mark.pin)}</small>` +
+                         (typeof opts.pinButtons === 'function' ? opts.pinButtons(which) : '') + '</div>'));
         }
         return layers;
     }
@@ -711,6 +759,7 @@ const CourseOrder = (() => {
             // marks have no pin
         } else if (p.pin !== undefined && (!isObj(p.pin) || !isNum(p.pin.dist) || !(p.pin.dist > 0 && p.pin.dist <= 10000) ||
                                            (p.pin.side !== 'left' && p.pin.side !== 'right') ||
+                                           (p.pin.skew !== undefined && !(isNum(p.pin.skew) && Math.abs(p.pin.skew) <= 90)) ||
                                            (p.pin.color !== undefined && p.pin.color !== safeColor(p.pin.color, null)))) {
             throw new Error(`invalid ${what} pin`);
         }
@@ -866,7 +915,7 @@ const CourseOrder = (() => {
 
     return {
         parse, format, keys, sequence, lengthKm, incomingLegs, incomingLegsHtml, autoSide, markSide, sideName, isBoth, insertMark, deleteMark,
-        pinLine, pinLayers, splitLeg, escHtml, commentHtml, safeColor,
+        pinLine, pinLayers, pinText, movePinTo, splitLeg, escHtml, commentHtml, safeColor,
         darkenColor, startIcon, markIcon, finishIcon, checkCourse, setColorChoice, MAX_INFO,
         MAX_COURSES, COURSE_COLORS, letterOf, subCourses, subCourse, courseCount, plainCourse, removeCourse, markName,
         setLabelOptions: o => Object.assign(labelOpts, o),

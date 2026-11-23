@@ -1501,7 +1501,11 @@
             for (const s of CourseOrder.subCourses(course)) {
                 const c = s.course;
                 const faded = focus && s.letter !== focus;
-                CourseOrder.pinLayers(c, { interactive: movingMarkIndex === null, ref }).forEach(l => courseLines.push(l.addTo(map)));
+                const q = `'${s.letter}'`;
+                const pinButtons = adminMode && !transformActive
+                    ? w => `<br><button class="popup-move-btn" onclick="startMoveMark('${w === 'S' ? 'startPin' : 'finishPin'}', ${q})">Move</button>`
+                    : null;
+                CourseOrder.pinLayers(c, { interactive: movingMarkIndex === null, ref, pinButtons }).forEach(l => courseLines.push(l.addTo(map)));
                 if (courseOrderKeys(c)) {
                     courseLines.push(CourseOrder.routeLayer(c, { labels: labels && !faded, color: s.color, ref,
                         letter: multi ? s.letter : null, opacity: faded ? 0.35 : 0.85 }).addTo(map));
@@ -1548,7 +1552,10 @@
                     courseMarkers.push(marker);
                     points.push(ll(pt));
                 };
-                const pinText = pt => pt.pin ? `<br><small>Pin: ${Math.round(pt.pin.dist)} m ${pt.pin.side === 'right' ? 'right' : 'left'}</small>` : '';
+                const pinText = pt => pt.pin ? `<br><small>Pin: ${CourseOrder.pinText(pt.pin)}</small>` : '';
+                // the line turns about its middle: the pin goes where it's put, the mark opposite
+                const movePinBtn = (pt, w) => pt.pin && CourseOrder.pinLine(c, w)
+                    ? `<button class="popup-move-btn" onclick="startMoveMark('${w === 'S' ? 'startPin' : 'finishPin'}', ${q})">Move pin</button>` : '';
 
                 if (c.start) {
                     let popup = `<div style="text-align:center"><strong>${multi ? `Course ${letter} start` : 'Start'}</strong>`;
@@ -1563,6 +1570,7 @@
                     if (editable) {
                         popup += `<br><button class="popup-edit-btn" onclick="showEditMark('start', ${q})">Edit</button>`;
                         popup += `<button class="popup-move-btn" onclick="startMoveMark(-1, ${q})">Move</button>`;
+                        popup += movePinBtn(c.start, 'S');
                         popup += `<button class="popup-delete-btn" onclick="deleteCourseMark('start', ${q})">Del</button>`;
                     }
                     add(c.start, createStartIcon(CourseOrder.commentHtml(c.start.comment, true), multi ? letter : null), popup + '</div>');
@@ -1601,6 +1609,7 @@
                     if (editable) {
                         popup += `<br><button class="popup-edit-btn" onclick="showEditMark('finish', ${q})">Edit</button>`;
                         popup += `<button class="popup-move-btn" onclick="startMoveMark('finish', ${q})">Move</button>`;
+                        popup += movePinBtn(c.finish, 'F');
                         popup += `<button class="popup-split-btn" onclick="splitCourseMark('finish', ${q})">Split</button>`;
                         popup += `<button class="popup-delete-btn" onclick="deleteCourseMark('finish', ${q})">Del</button>`;
                     }
@@ -2482,7 +2491,9 @@
                 if (comment) { pt.comment = comment; } else { delete pt.comment; }
                 if (document.getElementById('editPinEnabled').checked) {
                     const dist = parseFloat(document.getElementById('editPinDist').value);
+                    const skew = pt.pin && pt.pin.skew;  // kept: set by moving the pin
                     pt.pin = { dist: dist > 0 ? dist : 50, side: document.getElementById('editPinSide').value };
+                    if (skew) pt.pin.skew = skew;
                     const pinColor = document.getElementById('editPinColor').value;
                     if (pinColor) pt.pin.color = pinColor;
                 } else {
@@ -2567,12 +2578,19 @@
 
         // --- Move mark ---
 
+        // 'startPin' / 'finishPin' move a line's pin (the line turns about its middle)
+        const movingPin = index => index === 'startPin' ? 'S' : index === 'finishPin' ? 'F' : null;
+
         function startMoveMark(index, letter = 'A') {
             if (importBusy()) return;
             activeSub = letter;
             if (!editSub()) return;
+            if (movingPin(index) && !CourseOrder.pinLine(editSub(), movingPin(index))) return;
             map.closePopup();
             movingMarkIndex = index;
+            document.getElementById('moveStatus').textContent = movingPin(index)
+                ? 'Click to place the pin (the line turns about its middle), Esc to cancel'
+                : 'Click to place marker, Esc to cancel';
             moveTarget = { name: selectedCourseName, data: courseData, letter, sig: courseDataSig };
 
             document.getElementById('map').style.cursor = 'crosshair';
@@ -2587,6 +2605,10 @@
         function coursePreviewWithMove(latlng) {
             const c = JSON.parse(JSON.stringify(courseData));
             const sc = CourseOrder.subCourse(c, activeSub);
+            if (movingPin(movingMarkIndex)) {
+                CourseOrder.movePinTo(sc, movingPin(movingMarkIndex), latlng);
+                return c;
+            }
             const pt = movingMarkIndex === -1 ? sc.start : movingMarkIndex === 'finish' ? sc.finish : sc.marks[movingMarkIndex];
             pt.lat = latlng.lat; pt.lon = latlng.lng;
             return c;
@@ -2614,6 +2636,7 @@
 
         function drawMoveAngles(course) {
             clearMoveAngles();
+            if (movingPin(movingMarkIndex)) return;  // a pin move doesn't change any leg
             const key = movingMarkIndex === -1 ? 'S' : movingMarkIndex === 'finish' ? 'F' : movingMarkIndex + 1;
             const seq = courseSequence(CourseOrder.subCourse(course, activeSub));
             const near = new Set();
@@ -2662,6 +2685,10 @@
             }
             activeSub = t.letter;
             const cd = editSub();
+            if (movingPin(index)) {
+                if (cd && CourseOrder.movePinTo(cd, movingPin(index), latlng)) await saveSelectedCourse();
+                return;
+            }
             const pt = cd && (index === -1 ? cd.start : index === 'finish' ? cd.finish : cd.marks && cd.marks[index]);
             if (!pt) return;
             pt.lat = latlng.lat; pt.lon = latlng.lng;
