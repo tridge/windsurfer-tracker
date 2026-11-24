@@ -1087,6 +1087,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-
 /* pinch zooms on touch screens */
 @media (hover: none) and (pointer: coarse) {
     .leaflet-control-zoom { display: none; }
+    #mark-edit-bar { left: 8px; }
 }
 
 /* Narrow, or short (a phone in landscape). The header and playback bar heights are measured
@@ -1254,6 +1255,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-
         right: 0;
         width: min(320px, 85vw);
         padding-top: 0;
+        padding-right: calc(15px + env(safe-area-inset-right));
         transform: translateX(105%);
         transition: transform 0.25s ease-in-out;
     }
@@ -1265,8 +1267,8 @@ body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-
         position: sticky;
         top: 0;
         z-index: 2;
-        margin: 0 -15px 10px;
-        padding: 4px 6px 4px 15px;
+        margin: 0 calc(-15px - env(safe-area-inset-right)) 10px -15px;
+        padding: 4px calc(6px + env(safe-area-inset-right)) 4px 15px;
         background: #e3e8ec;
         border-bottom: 1px solid #ccd3d9;
         font-weight: 600;
@@ -1287,7 +1289,13 @@ body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-
     .follow-checkbox { width: 22px; height: 22px; }
 
     /* graphs: one at a time, full width, with a close button */
-    .graph-panel { left: 0; right: 0; }
+    .graph-panel {
+        left: 0;
+        right: 0;
+        padding: 0 env(safe-area-inset-right) 0 env(safe-area-inset-left);
+    }
+    /* no touch resizing, and the height is capped */
+    .graph-resize { display: none; }
     .graph-close {
         display: block;
         position: absolute;
@@ -1318,7 +1326,6 @@ body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-
 
     #mark-edit-bar {
         top: calc(var(--hdr-h, 48px) + 8px);
-        left: 8px;
         max-width: calc(100% - 64px);
     }
 

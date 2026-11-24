@@ -7,8 +7,8 @@
     <title>Track Review - Windsurfer Tracker</title>
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
     <link rel="stylesheet" href="css/common.css?v=192905ff" />
-    <link rel="stylesheet" href="css/graphs.css?v=7eda7044" />
-    <link rel="stylesheet" href="css/review.css?v=7262b12b" />
+    <link rel="stylesheet" href="css/graphs.css?v=fcf60bc3" />
+    <link rel="stylesheet" href="css/review.css?v=b30ab43f" />
     <link rel="stylesheet" href="js/flatpickr/flatpickr.min.css?v=1b34a425" />
 </head>
 <body>
@@ -5058,64 +5058,26 @@
             }
         });
 
-        // Graph resize functionality
-        let speedGraphHeight = parseInt(localStorage.getItem('speedGraphHeight')) || 150;
-        let headingGraphHeight = parseInt(localStorage.getItem('headingGraphHeight')) || 150;
-        let batteryGraphHeight = parseInt(localStorage.getItem('batteryGraphHeight')) || 150;
-        let signalGraphHeight = parseInt(localStorage.getItem('signalGraphHeight')) || 150;
-        let latencyGraphHeight = parseInt(localStorage.getItem('latencyGraphHeight')) || 150;
-        let heartrateGraphHeight = parseInt(localStorage.getItem('heartrateGraphHeight')) || 150;
-        let accuracyGraphHeight = parseInt(localStorage.getItem('accuracyGraphHeight')) || 150;
-        let satellitesGraphHeight = parseInt(localStorage.getItem('satellitesGraphHeight')) || 150;
-        let windGraphHeight = parseInt(localStorage.getItem('windGraphHeight')) || 150;
-        let distanceGraphHeight = parseInt(localStorage.getItem('distanceGraphHeight')) || 150;
-        const speedPanel = document.getElementById('speed-graph-panel');
-        const headingPanel = document.getElementById('heading-graph-panel');
-        const batteryPanel = document.getElementById('battery-graph-panel');
-        const signalPanel = document.getElementById('signal-graph-panel');
-        const latencyPanel = document.getElementById('latency-graph-panel');
-        const heartratePanel = document.getElementById('heartrate-graph-panel');
-        const accuracyPanel = document.getElementById('accuracy-graph-panel');
-        const satellitesPanel = document.getElementById('satellites-graph-panel');
-        const windPanel = document.getElementById('wind-graph-panel');
-        const distancePanel = document.getElementById('distance-graph-panel');
-        const speedResizeHandle = document.getElementById('speed-graph-resize');
-        const headingResizeHandle = document.getElementById('heading-graph-resize');
-        const batteryResizeHandle = document.getElementById('battery-graph-resize');
-        const signalResizeHandle = document.getElementById('signal-graph-resize');
-        const latencyResizeHandle = document.getElementById('latency-graph-resize');
-        const heartrateResizeHandle = document.getElementById('heartrate-graph-resize');
-        const accuracyResizeHandle = document.getElementById('accuracy-graph-resize');
-        const satellitesResizeHandle = document.getElementById('satellites-graph-resize');
-        const windResizeHandle = document.getElementById('wind-graph-resize');
-        const distanceResizeHandle = document.getElementById('distance-graph-resize');
-        let isResizing = false;
-        let resizingPanel = null;
-        let startY = 0;
-        let startHeight = 0;
-
-        // Apply saved heights
-        speedPanel.style.height = speedGraphHeight + 'px';
-        headingPanel.style.height = headingGraphHeight + 'px';
-        batteryPanel.style.height = batteryGraphHeight + 'px';
-        signalPanel.style.height = signalGraphHeight + 'px';
-        latencyPanel.style.height = latencyGraphHeight + 'px';
-        heartratePanel.style.height = heartrateGraphHeight + 'px';
-        accuracyPanel.style.height = accuracyGraphHeight + 'px';
-        satellitesPanel.style.height = satellitesGraphHeight + 'px';
-        windPanel.style.height = windGraphHeight + 'px';
-        distancePanel.style.height = distanceGraphHeight + 'px';
-
-        // Stacked bottom-up above the timeline
+        // Graph panels, stacked bottom-up above the timeline; heights saved per graph type
         const GRAPH_STACK = ['wind', 'distance', 'satellites', 'accuracy', 'heartrate',
                              'latency', 'signal', 'battery', 'heading', 'speed'];
         const graphPanel = t => document.getElementById(`${t}-graph-panel`);
         const graphShown = t => document.getElementById(`show-${t}-graph`);
-        function savedGraphHeight(t) {
-            return { speed: speedGraphHeight, heading: headingGraphHeight, battery: batteryGraphHeight,
-                     signal: signalGraphHeight, latency: latencyGraphHeight, heartrate: heartrateGraphHeight,
-                     accuracy: accuracyGraphHeight, satellites: satellitesGraphHeight, wind: windGraphHeight,
-                     distance: distanceGraphHeight }[t];
+        const graphHeights = {};
+        GRAPH_STACK.forEach(t => {
+            graphHeights[t] = parseInt(localStorage.getItem(`${t}GraphHeight`)) || 150;
+            graphPanel(t).style.height = graphHeights[t] + 'px';
+        });
+        let resizingPanel = null;   // graph type being resized
+        let startY = 0;
+        let startHeight = 0;
+
+        function redrawShownGraphs() {
+            const draw = { speed: drawSpeedGraph, heading: drawHeadingGraph, battery: drawBatteryGraph,
+                           signal: drawSignalGraph, latency: drawLatencyGraph, heartrate: drawHeartRateGraph,
+                           accuracy: drawAccuracyGraph, satellites: drawSatellitesGraph, wind: drawWindGraph,
+                           distance: drawDistanceGraph };
+            GRAPH_STACK.forEach(t => { if (graphShown(t).checked) draw[t](); });
         }
 
         function updateGraphPositions() {
@@ -5123,12 +5085,10 @@
             const phone = isPhoneLayout();
             const full = phone && document.body.classList.contains('map-full');
             let shown = GRAPH_STACK.filter(t => graphShown(t).checked);
-            // a phone has room for one graph: the latest chosen replaces the others
-            if (phone && shown.length > 1) {
-                const keep = shown.includes(lastGraphChosen) ? lastGraphChosen : shown[shown.length - 1];
-                shown.forEach(t => { if (t !== keep) graphShown(t).checked = false; });
-                shown = [keep];
-            }
+            // a phone has room for one graph: show the latest chosen (or the top one) and leave
+            // the others selected, so shared links and a later desktop layout keep them
+            if (phone && shown.length > 1)
+                shown = [shown.includes(lastGraphChosen) ? lastGraphChosen : shown[shown.length - 1]];
             if (full) shown = [];
             const phoneCap = Math.max(70, Math.min(180, Math.round(window.innerHeight * 0.3)));
 
@@ -5141,7 +5101,7 @@
                     panel.style.display = 'none';
                     continue;
                 }
-                const h = phone ? Math.min(savedGraphHeight(t), phoneCap) : savedGraphHeight(t);
+                const h = phone ? Math.min(graphHeights[t], phoneCap) : graphHeights[t];
                 panel.style.display = 'block';
                 panel.style.height = h + 'px';
                 panel.style.bottom = totalHeight + 'px';
@@ -5157,196 +5117,35 @@
             document.getElementById('customScale').style.bottom = (totalHeight + (phone ? 8 : 95)) + 'px';
         }
 
-        speedResizeHandle.addEventListener('mousedown', (e) => {
-            isResizing = true;
-            resizingPanel = 'speed';
-            startY = e.clientY;
-            startHeight = speedGraphHeight;
-            speedResizeHandle.classList.add('dragging');
-            document.body.style.cursor = 'ns-resize';
-            document.body.style.userSelect = 'none';
-            e.preventDefault();
-        });
-
-        headingResizeHandle.addEventListener('mousedown', (e) => {
-            isResizing = true;
-            resizingPanel = 'heading';
-            startY = e.clientY;
-            startHeight = headingPanel.offsetHeight;
-            headingResizeHandle.classList.add('dragging');
-            document.body.style.cursor = 'ns-resize';
-            document.body.style.userSelect = 'none';
-            e.preventDefault();
-        });
-
-        batteryResizeHandle.addEventListener('mousedown', (e) => {
-            isResizing = true;
-            resizingPanel = 'battery';
-            startY = e.clientY;
-            startHeight = batteryPanel.offsetHeight;
-            batteryResizeHandle.classList.add('dragging');
-            document.body.style.cursor = 'ns-resize';
-            document.body.style.userSelect = 'none';
-            e.preventDefault();
-        });
-
-        signalResizeHandle.addEventListener('mousedown', (e) => {
-            isResizing = true;
-            resizingPanel = 'signal';
-            startY = e.clientY;
-            startHeight = signalPanel.offsetHeight;
-            signalResizeHandle.classList.add('dragging');
-            document.body.style.cursor = 'ns-resize';
-            document.body.style.userSelect = 'none';
-            e.preventDefault();
-        });
-
-        latencyResizeHandle.addEventListener('mousedown', (e) => {
-            isResizing = true;
-            resizingPanel = 'latency';
-            startY = e.clientY;
-            startHeight = latencyPanel.offsetHeight;
-            latencyResizeHandle.classList.add('dragging');
-            document.body.style.cursor = 'ns-resize';
-            document.body.style.userSelect = 'none';
-            e.preventDefault();
-        });
-
-        heartrateResizeHandle.addEventListener('mousedown', (e) => {
-            isResizing = true;
-            resizingPanel = 'heartrate';
-            startY = e.clientY;
-            startHeight = heartratePanel.offsetHeight;
-            heartrateResizeHandle.classList.add('dragging');
-            document.body.style.cursor = 'ns-resize';
-            document.body.style.userSelect = 'none';
-            e.preventDefault();
-        });
-
-        accuracyResizeHandle.addEventListener('mousedown', (e) => {
-            isResizing = true;
-            resizingPanel = 'accuracy';
-            startY = e.clientY;
-            startHeight = accuracyPanel.offsetHeight;
-            accuracyResizeHandle.classList.add('dragging');
-            document.body.style.cursor = 'ns-resize';
-            document.body.style.userSelect = 'none';
-            e.preventDefault();
-        });
-
-        windResizeHandle.addEventListener('mousedown', (e) => {
-            isResizing = true;
-            resizingPanel = 'wind';
-            startY = e.clientY;
-            startHeight = windPanel.offsetHeight;
-            windResizeHandle.classList.add('dragging');
-            document.body.style.cursor = 'ns-resize';
-            document.body.style.userSelect = 'none';
-            e.preventDefault();
-        });
-
-        satellitesResizeHandle.addEventListener('mousedown', (e) => {
-            isResizing = true;
-            resizingPanel = 'satellites';
-            startY = e.clientY;
-            startHeight = satellitesPanel.offsetHeight;
-            satellitesResizeHandle.classList.add('dragging');
-            document.body.style.cursor = 'ns-resize';
-            document.body.style.userSelect = 'none';
-            e.preventDefault();
-        });
-
-        distanceResizeHandle.addEventListener('mousedown', (e) => {
-            isResizing = true;
-            resizingPanel = 'distance';
-            startY = e.clientY;
-            startHeight = distancePanel.offsetHeight;
-            distanceResizeHandle.classList.add('dragging');
-            document.body.style.cursor = 'ns-resize';
-            document.body.style.userSelect = 'none';
-            e.preventDefault();
+        GRAPH_STACK.forEach(t => {
+            const handle = document.getElementById(`${t}-graph-resize`);
+            handle.addEventListener('mousedown', (e) => {
+                resizingPanel = t;
+                startY = e.clientY;
+                startHeight = graphPanel(t).offsetHeight;
+                handle.classList.add('dragging');
+                document.body.style.cursor = 'ns-resize';
+                document.body.style.userSelect = 'none';
+                e.preventDefault();
+            });
         });
 
         document.addEventListener('mousemove', (e) => {
-            if (!isResizing) return;
-
-            const deltaY = startY - e.clientY;
-            const newHeight = Math.max(80, Math.min(400, startHeight + deltaY));
-
-            if (resizingPanel === 'speed') {
-                speedPanel.style.height = newHeight + 'px';
-                speedGraphHeight = newHeight;
-            } else if (resizingPanel === 'heading') {
-                headingPanel.style.height = newHeight + 'px';
-                headingGraphHeight = newHeight;
-            } else if (resizingPanel === 'battery') {
-                batteryPanel.style.height = newHeight + 'px';
-                batteryGraphHeight = newHeight;
-            } else if (resizingPanel === 'signal') {
-                signalPanel.style.height = newHeight + 'px';
-                signalGraphHeight = newHeight;
-            } else if (resizingPanel === 'latency') {
-                latencyPanel.style.height = newHeight + 'px';
-                latencyGraphHeight = newHeight;
-            } else if (resizingPanel === 'heartrate') {
-                heartratePanel.style.height = newHeight + 'px';
-                heartrateGraphHeight = newHeight;
-            } else if (resizingPanel === 'accuracy') {
-                accuracyPanel.style.height = newHeight + 'px';
-                accuracyGraphHeight = newHeight;
-            } else if (resizingPanel === 'satellites') {
-                satellitesPanel.style.height = newHeight + 'px';
-                satellitesGraphHeight = newHeight;
-            } else if (resizingPanel === 'wind') {
-                windPanel.style.height = newHeight + 'px';
-                windGraphHeight = newHeight;
-            } else if (resizingPanel === 'distance') {
-                distancePanel.style.height = newHeight + 'px';
-                distanceGraphHeight = newHeight;
-            }
-
+            if (!resizingPanel) return;
+            const newHeight = Math.max(80, Math.min(400, startHeight + startY - e.clientY));
+            graphHeights[resizingPanel] = newHeight;
+            graphPanel(resizingPanel).style.height = newHeight + 'px';
             updateGraphPositions();
-
-            // Redraw graphs at new size
-            drawSpeedGraph();
-            drawHeadingGraph();
-            drawBatteryGraph();
-            drawSignalGraph();
-            drawLatencyGraph();
-            drawHeartRateGraph();
-            drawAccuracyGraph();
-            drawSatellitesGraph();
-            drawWindGraph();
-            drawDistanceGraph();
+            redrawShownGraphs();
         });
 
         document.addEventListener('mouseup', () => {
-            if (isResizing) {
-                isResizing = false;
-                speedResizeHandle.classList.remove('dragging');
-                headingResizeHandle.classList.remove('dragging');
-                batteryResizeHandle.classList.remove('dragging');
-                signalResizeHandle.classList.remove('dragging');
-                latencyResizeHandle.classList.remove('dragging');
-                heartrateResizeHandle.classList.remove('dragging');
-                accuracyResizeHandle.classList.remove('dragging');
-                satellitesResizeHandle.classList.remove('dragging');
-                windResizeHandle.classList.remove('dragging');
-                distanceResizeHandle.classList.remove('dragging');
-                document.body.style.cursor = '';
-                document.body.style.userSelect = '';
-                localStorage.setItem('speedGraphHeight', speedGraphHeight);
-                localStorage.setItem('headingGraphHeight', headingGraphHeight);
-                localStorage.setItem('batteryGraphHeight', batteryGraphHeight);
-                localStorage.setItem('signalGraphHeight', signalGraphHeight);
-                localStorage.setItem('latencyGraphHeight', latencyGraphHeight);
-                localStorage.setItem('heartrateGraphHeight', heartrateGraphHeight);
-                localStorage.setItem('accuracyGraphHeight', accuracyGraphHeight);
-                localStorage.setItem('satellitesGraphHeight', satellitesGraphHeight);
-                localStorage.setItem('windGraphHeight', windGraphHeight);
-                localStorage.setItem('distanceGraphHeight', distanceGraphHeight);
-                resizingPanel = null;
-            }
+            if (!resizingPanel) return;
+            document.getElementById(`${resizingPanel}-graph-resize`).classList.remove('dragging');
+            document.body.style.cursor = '';
+            document.body.style.userSelect = '';
+            localStorage.setItem(`${resizingPanel}GraphHeight`, graphHeights[resizingPanel]);
+            resizingPanel = null;
         });
 
         function zoomToUser(userId) {
@@ -5827,23 +5626,24 @@
             updateTimeDisplay();
             resetPlaybackPosition();
             drawTracks();
-            drawSpeedGraph();
-            drawHeadingGraph();
-            drawBatteryGraph();
-            drawSignalGraph();
-            drawLatencyGraph();
-            drawHeartRateGraph();
-            drawAccuracyGraph();
-            drawSatellitesGraph();
-            drawWindGraph();
-            drawDistanceGraph();
+            redrawShownGraphs();
         });
 
         // Copy shareable link to clipboard
-        document.getElementById('copy-link-btn').addEventListener('click', async () => {
+        // true if copied to the clipboard (false when the link was offered in a prompt)
+        async function copyShareLink() {
             const url = buildShareableUrl();
             try {
                 await navigator.clipboard.writeText(url);
+                return true;
+            } catch (err) {
+                // Fallback for browsers without clipboard API
+                prompt('Copy this link:', url);
+                return false;
+            }
+        }
+        document.getElementById('copy-link-btn').addEventListener('click', async () => {
+            if (await copyShareLink()) {
                 const btn = document.getElementById('copy-link-btn');
                 const originalText = btn.textContent;
                 btn.textContent = '✓ Copied!';
@@ -5852,9 +5652,6 @@
                     btn.textContent = originalText;
                     btn.style.background = '#9b59b6';
                 }, 2000);
-            } catch (err) {
-                // Fallback for browsers without clipboard API
-                prompt('Copy this link:', url);
             }
         });
 
@@ -6509,14 +6306,14 @@
         // ---- Phone layout ----
         // The header and playback bar heights vary (safe areas, rotation, text), so the map,
         // sheets and overlays are placed from their measured heights rather than constants.
-        function redrawShownGraphs() {
-            const draw = { speed: drawSpeedGraph, heading: drawHeadingGraph, battery: drawBatteryGraph,
-                           signal: drawSignalGraph, latency: drawLatencyGraph, heartrate: drawHeartRateGraph,
-                           accuracy: drawAccuracyGraph, satellites: drawSatellitesGraph, wind: drawWindGraph,
-                           distance: drawDistanceGraph };
-            GRAPH_STACK.forEach(t => { if (graphShown(t).checked) draw[t](); });
+        const moreMenu = document.getElementById('controls-more');
+        const DROPDOWNS = ['options-dropdown-content', 'graphs-dropdown-content', 'export-dropdown-content'];
+        function closeMoreMenu() {
+            moreMenu.classList.remove('open');
+            DROPDOWNS.forEach(id => document.getElementById(id).classList.remove('show'));
         }
         let layoutPending = false;
+        let wasPhone = isPhoneLayout();
         function phoneLayout() {
             if (layoutPending) return;
             layoutPending = true;
@@ -6525,9 +6322,12 @@
                 const root = document.documentElement.style;
                 root.setProperty('--hdr-h', document.getElementById('controls').offsetHeight + 'px');
                 root.setProperty('--tl-h', document.getElementById('timeline').offsetHeight + 'px');
-                if (!isPhoneLayout()) {
+                // crossing the breakpoint: nothing opened in one layout stays open in the other
+                if (isPhoneLayout() !== wasPhone) {
+                    wasPhone = isPhoneLayout();
                     document.body.classList.remove('map-full');
-                    document.getElementById('controls-more').classList.remove('open');
+                    closeMoreMenu();
+                    if (sidebar.classList.contains('open')) toggleSidebar();
                 }
                 updateGraphPositions();
                 redrawShownGraphs();
@@ -6537,13 +6337,15 @@
         layoutObserver.observe(document.getElementById('controls'));
         layoutObserver.observe(document.getElementById('timeline'));
         window.addEventListener('resize', phoneLayout);
-        PHONE_MQ.addEventListener('change', phoneLayout);
 
-        // one graph at a time on a phone: remember the latest chosen (the capture listener
-        // runs before each graph's own change handler, which re-lays out)
+        // one graph at a time on a phone: choosing one replaces the others (the capture listener
+        // runs before the graph's own change handler, which re-lays out)
         document.getElementById('graphs-dropdown-content').addEventListener('change', e => {
             const m = e.target.id && e.target.id.match(/^show-(\w+)-graph$/);
-            if (m && e.target.checked) lastGraphChosen = m[1];
+            if (!m || !e.target.checked) return;
+            lastGraphChosen = m[1];
+            if (isPhoneLayout())
+                GRAPH_STACK.forEach(t => { if (t !== m[1]) graphShown(t).checked = false; });
         }, true);
         // phone: close button on each graph panel
         GRAPH_STACK.forEach(t => {
@@ -6563,29 +6365,28 @@
         });
 
         // overflow menu: Options/Graphs/Export/search/reload, plus the playback extras
-        const moreMenu = document.getElementById('controls-more');
         document.getElementById('more-btn').addEventListener('click', e => {
             e.stopPropagation();
-            moreMenu.classList.toggle('open');
+            if (moreMenu.classList.contains('open')) closeMoreMenu();
+            else moreMenu.classList.add('open');
         });
         document.addEventListener('click', e => {
-            if (moreMenu.classList.contains('open') && !moreMenu.contains(e.target)) moreMenu.classList.remove('open');
+            if (moreMenu.classList.contains('open') && !moreMenu.contains(e.target)) closeMoreMenu();
         });
-        moreMenu.querySelectorAll('[data-proxy]').forEach(item => item.addEventListener('click', e => {
+        moreMenu.querySelectorAll('[data-proxy]').forEach(item => item.addEventListener('click', async e => {
             e.stopPropagation();
             const id = item.dataset.proxy;
-            document.getElementById(id).click();
-            if (id === 'copy-link-btn') {
-                const label = item.textContent;
+            if (id !== 'copy-link-btn') {
+                closeMoreMenu();
+                document.getElementById(id).click();
+            } else if (await copyShareLink()) {
                 item.textContent = '✓ Link copied';
-                setTimeout(() => { item.textContent = label; }, 2000);
-            } else {
-                moreMenu.classList.remove('open');
+                setTimeout(() => { item.textContent = '📋 Copy link'; }, 2000);
             }
         }));
         // search and reload act at once: close the menu behind them
         ['search-btn', 'reload-tiles-btn'].forEach(id =>
-            document.getElementById(id).addEventListener('click', () => moreMenu.classList.remove('open')));
+            document.getElementById(id).addEventListener('click', closeMoreMenu));
 
         // one speed button on a phone: 1x -> 5x -> 20x
         const speedCycle = document.getElementById('speed-cycle');
@@ -6605,7 +6406,7 @@
         document.getElementById('map-full-btn').addEventListener('click', () => {
             document.body.classList.toggle('map-full');
             if (sidebar.classList.contains('open')) toggleSidebar();
-            moreMenu.classList.remove('open');
+            closeMoreMenu();
             phoneLayout();
         });
 
