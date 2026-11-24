@@ -2,13 +2,13 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <link rel="icon" type="image/svg+xml" href="favicon.svg">
     <title>Track Review - Windsurfer Tracker</title>
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
     <link rel="stylesheet" href="css/common.css?v=192905ff" />
     <link rel="stylesheet" href="css/graphs.css?v=7eda7044" />
-    <link rel="stylesheet" href="css/review.css?v=8b643941" />
+    <link rel="stylesheet" href="css/review.css?v=7262b12b" />
     <link rel="stylesheet" href="js/flatpickr/flatpickr.min.css?v=1b34a425" />
 </head>
 <body>
@@ -29,9 +29,17 @@
     </div>
 
     <div id="controls">
-        <a id="live-link" href="event.html" style="color:white;text-decoration:none;padding:8px 12px;background:#27ae60;border-radius:4px;margin-right:10px;">← Live Tracking</a>
+        <a id="live-link" href="event.html" style="color:white;text-decoration:none;padding:8px 12px;background:#27ae60;border-radius:4px;margin-right:10px;">←<span class="live-label"> Live Tracking</span></a>
         <span class="event-header-name" id="eventHeaderName" onclick="showEventModal()" title="Click for event details"></span>
         <input type="text" id="date-picker" class="date-picker" readonly placeholder="Select date">
+        <!-- Phone layout: races/sailors sheet and the overflow menu (hidden on desktop) -->
+        <button id="sidebar-toggle" aria-label="Races and sailors" title="Races and sailors">
+            <span></span>
+            <span></span>
+            <span></span>
+        </button>
+        <button id="more-btn" aria-label="More" title="More">⋯</button>
+        <div id="controls-more">
         <div class="graphs-dropdown">
             <button id="options-btn">Options ▼</button>
             <div id="options-dropdown-content" class="graphs-dropdown-content">
@@ -80,6 +88,10 @@
         </div>
         <button id="search-btn" title="Search sailors and races">🔍</button>
         <button id="reload-tiles-btn" title="Reload map tiles">⟳</button>
+        <button class="phone-only more-item" data-proxy="reset-range-btn">⟲ Reset time range</button>
+        <button class="phone-only more-item" data-proxy="copy-link-btn">📋 Copy link</button>
+        <button class="phone-only more-item" data-proxy="about-btn">ℹ About</button>
+        </div>
         <span id="status"></span>
     </div>
 
@@ -105,6 +117,10 @@
     </div>
 
     <div id="map"></div>
+    <button id="map-full-btn" aria-label="Full screen map" title="Full screen map">
+        <svg class="icon-expand" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
+        <svg class="icon-shrink" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></svg>
+    </button>
 
     <!-- Admin: marks as laid for the selected race (sublog) -->
     <div id="mark-edit-bar" style="display:none">
@@ -340,17 +356,11 @@
         </div>
     </div>
 
-    <!-- Hamburger menu button (mobile only) -->
-    <button id="sidebar-toggle" aria-label="Toggle sidebar">
-        <span></span>
-        <span></span>
-        <span></span>
-    </button>
-
     <!-- Overlay when drawer is open (mobile only) -->
     <div id="sidebar-overlay"></div>
 
     <div id="sidebar">
+        <div id="sheet-head"><span>Races &amp; sailors</span><button id="sheet-close" aria-label="Close">×</button></div>
         <div id="timezone-display" style="display:none;background:#e8f4fd;border-radius:4px;padding:8px 12px;margin-bottom:12px;font-size:13px;color:#1e40af;">
             <strong>Timezone:</strong> <span id="event-timezone">-</span>
         </div>
@@ -398,6 +408,7 @@
             <button id="speed-1x" class="speed-btn">1x</button>
             <button id="speed-5x" class="speed-btn">5x</button>
             <button id="speed-20x" class="speed-btn">20x</button>
+            <button id="speed-cycle" class="speed-btn" title="Playback speed">1x</button>
             <button id="reset-range-btn" style="background:#95a5a6" title="Reset time range">⟲</button>
             <button id="copy-link-btn" style="background:#9b59b6" title="Copy shareable link">📋</button>
             <button id="about-btn" style="background:#7f8c8d" title="About">ℹ</button>
@@ -1312,8 +1323,13 @@
             sidebarOverlay.classList.toggle('visible');
         }
 
+        // Phone layout: narrow, or short (a phone in landscape); matches the CSS media queries
+        const PHONE_MQ = window.matchMedia('(max-width: 768px), (max-height: 500px)');
+        const isPhoneLayout = () => PHONE_MQ.matches;
+        let lastGraphChosen = null;
+
         function closeSidebarIfMobile() {
-            if (window.innerWidth <= 768) {
+            if (isPhoneLayout()) {
                 sidebar.classList.remove('open');
                 sidebarToggle.classList.remove('open');
                 sidebarOverlay.classList.remove('visible');
@@ -5090,120 +5106,55 @@
         windPanel.style.height = windGraphHeight + 'px';
         distancePanel.style.height = distanceGraphHeight + 'px';
 
+        // Stacked bottom-up above the timeline
+        const GRAPH_STACK = ['wind', 'distance', 'satellites', 'accuracy', 'heartrate',
+                             'latency', 'signal', 'battery', 'heading', 'speed'];
+        const graphPanel = t => document.getElementById(`${t}-graph-panel`);
+        const graphShown = t => document.getElementById(`show-${t}-graph`);
+        function savedGraphHeight(t) {
+            return { speed: speedGraphHeight, heading: headingGraphHeight, battery: batteryGraphHeight,
+                     signal: signalGraphHeight, latency: latencyGraphHeight, heartrate: heartrateGraphHeight,
+                     accuracy: accuracyGraphHeight, satellites: satellitesGraphHeight, wind: windGraphHeight,
+                     distance: distanceGraphHeight }[t];
+        }
+
         function updateGraphPositions() {
             const mapEl = document.getElementById('map');
-            const speedVisible = document.getElementById('show-speed-graph').checked;
-            const headingVisible = document.getElementById('show-heading-graph').checked;
-            const batteryVisible = document.getElementById('show-battery-graph').checked;
-            const signalVisible = document.getElementById('show-signal-graph').checked;
-            const latencyVisible = document.getElementById('show-latency-graph').checked;
-            const heartrateVisible = document.getElementById('show-heartrate-graph').checked;
-            const accuracyVisible = document.getElementById('show-accuracy-graph').checked;
-            const satellitesVisible = document.getElementById('show-satellites-graph').checked;
-            const windVisible = document.getElementById('show-wind-graph').checked;
-            const distanceVisible = document.getElementById('show-distance-graph').checked;
+            const phone = isPhoneLayout();
+            const full = phone && document.body.classList.contains('map-full');
+            let shown = GRAPH_STACK.filter(t => graphShown(t).checked);
+            // a phone has room for one graph: the latest chosen replaces the others
+            if (phone && shown.length > 1) {
+                const keep = shown.includes(lastGraphChosen) ? lastGraphChosen : shown[shown.length - 1];
+                shown.forEach(t => { if (t !== keep) graphShown(t).checked = false; });
+                shown = [keep];
+            }
+            if (full) shown = [];
+            const phoneCap = Math.max(70, Math.min(180, Math.round(window.innerHeight * 0.3)));
 
             // Get actual timeline height (different on mobile vs desktop)
             const timelineHeight = document.getElementById('timeline').offsetHeight;
             let totalHeight = timelineHeight;
-            let currentBottom = timelineHeight;
-
-            // Stack from bottom: wind, distance, satellites, accuracy, heartrate, latency, signal, battery, heading, speed
-            if (windVisible) {
-                windPanel.style.display = 'block';
-                windPanel.style.bottom = currentBottom + 'px';
-                currentBottom += windGraphHeight;
-                totalHeight += windGraphHeight;
-            } else {
-                windPanel.style.display = 'none';
+            for (const t of GRAPH_STACK) {
+                const panel = graphPanel(t);
+                if (!shown.includes(t)) {
+                    panel.style.display = 'none';
+                    continue;
+                }
+                const h = phone ? Math.min(savedGraphHeight(t), phoneCap) : savedGraphHeight(t);
+                panel.style.display = 'block';
+                panel.style.height = h + 'px';
+                panel.style.bottom = totalHeight + 'px';
+                totalHeight += h;
             }
 
-            if (distanceVisible) {
-                distancePanel.style.display = 'block';
-                distancePanel.style.bottom = currentBottom + 'px';
-                currentBottom += distanceGraphHeight;
-                totalHeight += distanceGraphHeight;
-            } else {
-                distancePanel.style.display = 'none';
-            }
-
-            if (satellitesVisible) {
-                satellitesPanel.style.display = 'block';
-                satellitesPanel.style.bottom = currentBottom + 'px';
-                currentBottom += satellitesGraphHeight;
-                totalHeight += satellitesGraphHeight;
-            } else {
-                satellitesPanel.style.display = 'none';
-            }
-
-            if (accuracyVisible) {
-                accuracyPanel.style.display = 'block';
-                accuracyPanel.style.bottom = currentBottom + 'px';
-                currentBottom += accuracyGraphHeight;
-                totalHeight += accuracyGraphHeight;
-            } else {
-                accuracyPanel.style.display = 'none';
-            }
-
-            if (heartrateVisible) {
-                heartratePanel.style.display = 'block';
-                heartratePanel.style.bottom = currentBottom + 'px';
-                currentBottom += heartrateGraphHeight;
-                totalHeight += heartrateGraphHeight;
-            } else {
-                heartratePanel.style.display = 'none';
-            }
-
-            if (latencyVisible) {
-                latencyPanel.style.display = 'block';
-                latencyPanel.style.bottom = currentBottom + 'px';
-                currentBottom += latencyGraphHeight;
-                totalHeight += latencyGraphHeight;
-            } else {
-                latencyPanel.style.display = 'none';
-            }
-
-            if (signalVisible) {
-                signalPanel.style.display = 'block';
-                signalPanel.style.bottom = currentBottom + 'px';
-                currentBottom += signalGraphHeight;
-                totalHeight += signalGraphHeight;
-            } else {
-                signalPanel.style.display = 'none';
-            }
-
-            if (batteryVisible) {
-                batteryPanel.style.display = 'block';
-                batteryPanel.style.bottom = currentBottom + 'px';
-                currentBottom += batteryGraphHeight;
-                totalHeight += batteryGraphHeight;
-            } else {
-                batteryPanel.style.display = 'none';
-            }
-
-            if (headingVisible) {
-                headingPanel.style.display = 'block';
-                headingPanel.style.bottom = currentBottom + 'px';
-                currentBottom += headingGraphHeight;
-                totalHeight += headingGraphHeight;
-            } else {
-                headingPanel.style.display = 'none';
-            }
-
-            if (speedVisible) {
-                speedPanel.style.display = 'block';
-                speedPanel.style.bottom = currentBottom + 'px';
-                totalHeight += speedGraphHeight;
-            } else {
-                speedPanel.style.display = 'none';
-            }
-
-            mapEl.style.bottom = totalHeight + 'px';
+            // full screen: the playback bar floats over the map
+            mapEl.style.bottom = (full ? 0 : totalHeight) + 'px';
             map.invalidateSize();
 
             // Update speed legend and scale positions to stay above graphs
-            document.querySelector('.speed-legend').style.bottom = (totalHeight + 20) + 'px';
-            document.getElementById('customScale').style.bottom = (totalHeight + 95) + 'px';
+            document.querySelector('.speed-legend').style.bottom = (totalHeight + (phone ? 8 : 20)) + 'px';
+            document.getElementById('customScale').style.bottom = (totalHeight + (phone ? 8 : 95)) + 'px';
         }
 
         speedResizeHandle.addEventListener('mousedown', (e) => {
@@ -6554,6 +6505,118 @@
         if (liveLink) {
             liveLink.href = `event.html?eid=${EVENT_ID}`;
         }
+
+        // ---- Phone layout ----
+        // The header and playback bar heights vary (safe areas, rotation, text), so the map,
+        // sheets and overlays are placed from their measured heights rather than constants.
+        function redrawShownGraphs() {
+            const draw = { speed: drawSpeedGraph, heading: drawHeadingGraph, battery: drawBatteryGraph,
+                           signal: drawSignalGraph, latency: drawLatencyGraph, heartrate: drawHeartRateGraph,
+                           accuracy: drawAccuracyGraph, satellites: drawSatellitesGraph, wind: drawWindGraph,
+                           distance: drawDistanceGraph };
+            GRAPH_STACK.forEach(t => { if (graphShown(t).checked) draw[t](); });
+        }
+        let layoutPending = false;
+        function phoneLayout() {
+            if (layoutPending) return;
+            layoutPending = true;
+            requestAnimationFrame(() => {
+                layoutPending = false;
+                const root = document.documentElement.style;
+                root.setProperty('--hdr-h', document.getElementById('controls').offsetHeight + 'px');
+                root.setProperty('--tl-h', document.getElementById('timeline').offsetHeight + 'px');
+                if (!isPhoneLayout()) {
+                    document.body.classList.remove('map-full');
+                    document.getElementById('controls-more').classList.remove('open');
+                }
+                updateGraphPositions();
+                redrawShownGraphs();
+            });
+        }
+        const layoutObserver = new ResizeObserver(phoneLayout);
+        layoutObserver.observe(document.getElementById('controls'));
+        layoutObserver.observe(document.getElementById('timeline'));
+        window.addEventListener('resize', phoneLayout);
+        PHONE_MQ.addEventListener('change', phoneLayout);
+
+        // one graph at a time on a phone: remember the latest chosen (the capture listener
+        // runs before each graph's own change handler, which re-lays out)
+        document.getElementById('graphs-dropdown-content').addEventListener('change', e => {
+            const m = e.target.id && e.target.id.match(/^show-(\w+)-graph$/);
+            if (m && e.target.checked) lastGraphChosen = m[1];
+        }, true);
+        // phone: close button on each graph panel
+        GRAPH_STACK.forEach(t => {
+            const btn = document.createElement('button');
+            btn.className = 'graph-close';
+            btn.setAttribute('aria-label', 'Close graph');
+            btn.textContent = '×';
+            btn.addEventListener('mousedown', e => e.stopPropagation());
+            btn.addEventListener('touchstart', e => e.stopPropagation());
+            btn.addEventListener('click', e => {
+                e.stopPropagation();
+                const cb = graphShown(t);
+                cb.checked = false;
+                cb.dispatchEvent(new Event('change', { bubbles: true }));
+            });
+            graphPanel(t).appendChild(btn);
+        });
+
+        // overflow menu: Options/Graphs/Export/search/reload, plus the playback extras
+        const moreMenu = document.getElementById('controls-more');
+        document.getElementById('more-btn').addEventListener('click', e => {
+            e.stopPropagation();
+            moreMenu.classList.toggle('open');
+        });
+        document.addEventListener('click', e => {
+            if (moreMenu.classList.contains('open') && !moreMenu.contains(e.target)) moreMenu.classList.remove('open');
+        });
+        moreMenu.querySelectorAll('[data-proxy]').forEach(item => item.addEventListener('click', e => {
+            e.stopPropagation();
+            const id = item.dataset.proxy;
+            document.getElementById(id).click();
+            if (id === 'copy-link-btn') {
+                const label = item.textContent;
+                item.textContent = '✓ Link copied';
+                setTimeout(() => { item.textContent = label; }, 2000);
+            } else {
+                moreMenu.classList.remove('open');
+            }
+        }));
+        // search and reload act at once: close the menu behind them
+        ['search-btn', 'reload-tiles-btn'].forEach(id =>
+            document.getElementById(id).addEventListener('click', () => moreMenu.classList.remove('open')));
+
+        // one speed button on a phone: 1x -> 5x -> 20x
+        const speedCycle = document.getElementById('speed-cycle');
+        const showSpeed = () => { speedCycle.textContent = playbackSpeed + 'x'; };
+        speedCycle.addEventListener('click', () => {
+            const next = { 1: 5, 5: 20 }[playbackSpeed] || 1;
+            document.getElementById(`speed-${next}x`).click();
+        });
+        ['speed-1x', 'speed-5x', 'speed-20x'].forEach(id =>
+            document.getElementById(id).addEventListener('click', showSpeed));
+        showSpeed();
+
+        // races/sailors sheet close button
+        document.getElementById('sheet-close').addEventListener('click', toggleSidebar);
+
+        // full screen map: header, graphs and overlays hidden, playback bar floating
+        document.getElementById('map-full-btn').addEventListener('click', () => {
+            document.body.classList.toggle('map-full');
+            if (sidebar.classList.contains('open')) toggleSidebar();
+            moreMenu.classList.remove('open');
+            phoneLayout();
+        });
+
+        // status messages: a brief note under the header on a phone
+        const statusEl = document.getElementById('status');
+        let statusTimer = null;
+        new MutationObserver(() => {
+            statusEl.classList.add('fresh');
+            clearTimeout(statusTimer);
+            statusTimer = setTimeout(() => statusEl.classList.remove('fresh'), 4000);
+        }).observe(statusEl, { childList: true, characterData: true, subtree: true });
 
         // Restore state from URL (map position, options, graphs)
         restoreStateFromUrl();

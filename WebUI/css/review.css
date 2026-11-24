@@ -609,7 +609,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-
 }
 
 /* Mobile responsive layout */
-@media (max-width: 768px) {
+@media (max-width: 768px), (max-height: 500px) {
     #sidebar-toggle {
         display: flex;
     }
@@ -1067,7 +1067,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-
 #mark-edit-cancel { background: #95a5a6 !important; }
 #mark-edit-reset { background: #e67e22 !important; }
 
-@media (max-width: 768px) {
+@media (max-width: 768px), (max-height: 500px) {
     #mark-edit-bar { max-width: calc(100% - 80px); }
 }
 
@@ -1077,4 +1077,304 @@ body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-
     border: 2px solid #fff;
     box-shadow: 0 0 0 2px #9a3412;
     cursor: move;
+}
+
+/* ---- Phone layout ----
+   Phone-only controls are hidden on desktop; the overflow menu wrapper is transparent there. */
+#more-btn, #map-full-btn, #speed-cycle, .phone-only, .graph-close, #sheet-head { display: none; }
+#controls-more { display: contents; }
+
+/* pinch zooms on touch screens */
+@media (hover: none) and (pointer: coarse) {
+    .leaflet-control-zoom { display: none; }
+}
+
+/* Narrow, or short (a phone in landscape). The header and playback bar heights are measured
+   into --hdr-h / --tl-h by the page, and the map, sheets and overlays sit between them. */
+@media (max-width: 768px), (max-height: 500px) {
+    html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
+
+    /* one-row header: back, event, date, sailors, more */
+    #controls {
+        flex-wrap: nowrap;
+        min-height: 0;
+        gap: 6px;
+        padding: calc(4px + env(safe-area-inset-top)) calc(6px + env(safe-area-inset-right))
+                 4px calc(6px + env(safe-area-inset-left));
+        z-index: 1005;  /* its overflow menu goes over the map buttons and overlays */
+    }
+    #controls > a#live-link {
+        flex: none;
+        margin-right: 0 !important;
+        padding: 6px 11px !important;
+        font-size: 17px;
+    }
+    .live-label { display: none; }
+    .event-header-name {
+        flex: 1 1 auto;
+        min-width: 0;
+        max-width: none;
+        font-size: 14px;
+        padding: 7px 8px;
+    }
+    #controls .date-picker,
+    #controls .date-picker + input.flatpickr-input {
+        flex: none;
+        margin-left: auto;
+        width: 11.5ch;
+        padding: 7px 6px;
+        font-size: 13px;
+    }
+    #controls #sidebar-toggle,
+    #controls #more-btn {
+        display: flex;
+        position: static;
+        flex: none;
+        width: 40px;
+        height: 36px;
+        padding: 0;
+        align-items: center;
+        justify-content: center;
+        background: #34495e;
+        border-radius: 6px;
+        box-shadow: none;
+    }
+    #controls #sidebar-toggle { gap: 4px; }
+    #controls #sidebar-toggle span { width: 20px; height: 2px; }
+    #controls #sidebar-toggle.open span:nth-child(1) { transform: translateY(6px) rotate(45deg); }
+    #controls #sidebar-toggle.open span:nth-child(3) { transform: translateY(-6px) rotate(-45deg); }
+    #controls #more-btn { font-size: 22px; line-height: 1; }
+
+    /* overflow menu */
+    #controls-more { display: none; }
+    #controls-more.open {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        position: fixed;
+        top: var(--hdr-h, 48px);
+        right: 0;
+        width: min(300px, 100vw);
+        max-height: calc(100vh - var(--hdr-h, 48px) - var(--tl-h, 70px));
+        max-height: calc(100dvh - var(--hdr-h, 48px) - var(--tl-h, 70px));
+        overflow-y: auto;
+        -webkit-overflow-scrolling: touch;
+        padding: 8px calc(10px + env(safe-area-inset-right)) 10px 10px;
+        background: #2c3e50;
+        border-radius: 0 0 0 8px;
+        box-shadow: 0 6px 14px rgba(0,0,0,0.4);
+        z-index: 1004;
+    }
+    #controls-more .graphs-dropdown { display: block; }
+    #controls-more button {
+        width: 100%;
+        min-height: 40px;
+        padding: 8px 12px;
+        font-size: 15px;
+        text-align: left;
+    }
+    #controls-more .phone-only { display: block; background: #34495e; }
+    #controls-more #search-btn::after { content: ' Search sailors and races'; font-size: 15px; }
+    #controls-more #reload-tiles-btn::after { content: ' Reload map tiles'; }
+    #controls-more .graphs-dropdown-content {
+        position: static;
+        margin-top: 4px;
+        white-space: normal;
+        border-color: #34495e;
+    }
+    #controls-more .graphs-dropdown-content label { font-size: 15px; padding: 7px 0; }
+
+    /* status: a brief note under the header */
+    #status {
+        position: fixed;
+        top: calc(var(--hdr-h, 48px) + 6px);
+        left: 50%;
+        transform: translateX(-50%);
+        max-width: calc(100vw - 120px);
+        padding: 4px 10px;
+        border-radius: 12px;
+        background: rgba(44,62,80,0.9);
+        color: #ecf0f1;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        pointer-events: none;
+        opacity: 0;
+        transition: opacity 0.4s;
+        z-index: 1001;
+    }
+    #status.fresh:not(:empty) { opacity: 1; }
+
+    #map {
+        position: fixed;
+        top: var(--hdr-h, 48px);
+        left: 0;
+        right: 0;
+        bottom: var(--tl-h, 70px);
+    }
+
+    /* playback bar: time line above [play] [slider] [speed] */
+    #timeline {
+        display: grid;
+        grid-template-columns: auto 1fr auto;
+        column-gap: 10px;
+        align-items: center;
+        height: auto;
+        min-height: 0;
+        padding: 4px calc(10px + env(safe-area-inset-right)) calc(6px + env(safe-area-inset-bottom))
+                 calc(10px + env(safe-area-inset-left));
+        z-index: 1003;
+    }
+    #time-display {
+        grid-column: 1 / -1;
+        margin: 0 0 2px;
+        font-size: 12px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+    .time-labels { display: none; }
+    #playback-controls { display: contents; }
+    #play-btn { grid-column: 1; grid-row: 2; min-width: 84px; }
+    .time-slider-container { grid-column: 2; grid-row: 2; }
+    #speed-cycle { display: block; grid-column: 3; grid-row: 2; }
+    #speed-1x, #speed-5x, #speed-20x, #reset-range-btn, #copy-link-btn, #about-btn { display: none; }
+    #playback-controls button {
+        min-height: 40px;
+        min-width: 48px;
+        padding: 8px 10px;
+        font-size: 14px;
+    }
+    .playback-indicator { width: 20px; height: 20px; top: 4px; }
+
+    /* races/sailors: a drawer from the right between the bars (a bottom sheet in portrait) */
+    #sidebar {
+        top: var(--hdr-h, 48px);
+        bottom: var(--tl-h, 70px);
+        right: 0;
+        width: min(320px, 85vw);
+        padding-top: 0;
+        transform: translateX(105%);
+        transition: transform 0.25s ease-in-out;
+    }
+    #sidebar.open { right: 0; transform: none; }
+    #sheet-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        position: sticky;
+        top: 0;
+        z-index: 2;
+        margin: 0 -15px 10px;
+        padding: 4px 6px 4px 15px;
+        background: #e3e8ec;
+        border-bottom: 1px solid #ccd3d9;
+        font-weight: 600;
+        color: #2c3e50;
+    }
+    #sheet-close {
+        width: 40px;
+        height: 40px;
+        border: none;
+        background: transparent;
+        color: #2c3e50;
+        font-size: 28px;
+        line-height: 1;
+        cursor: pointer;
+    }
+    #sidebar-overlay { top: var(--hdr-h, 48px); bottom: var(--tl-h, 70px); }
+    #sidebar-overlay.visible { opacity: 0.25; }
+    .follow-checkbox { width: 22px; height: 22px; }
+
+    /* graphs: one at a time, full width, with a close button */
+    .graph-panel { left: 0; right: 0; }
+    .graph-close {
+        display: block;
+        position: absolute;
+        top: 0;
+        right: 2px;
+        width: 34px;
+        height: 34px;
+        padding: 0;
+        border: none;
+        background: transparent;
+        color: #bdc3c7;
+        font-size: 24px;
+        line-height: 1;
+        z-index: 12;
+        cursor: pointer;
+    }
+
+    /* the base scale block comes after the earlier mobile rules, so restate them */
+    .custom-scale {
+        left: auto !important;
+        right: calc(8px + env(safe-area-inset-right));
+        padding: 3px 6px;
+        gap: 6px;
+        font-size: 11px;
+    }
+    .scale-bar { height: 6px; min-width: 40px; border-width: 1px; }
+    .speed-legend { left: calc(8px + env(safe-area-inset-left)); }
+
+    #mark-edit-bar {
+        top: calc(var(--hdr-h, 48px) + 8px);
+        left: 8px;
+        max-width: calc(100% - 64px);
+    }
+
+    /* full screen map: header, graphs and overlays hidden, playback bar floating */
+    #map-full-btn {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        position: fixed;
+        top: calc(var(--hdr-h, 48px) + 8px);
+        right: calc(8px + env(safe-area-inset-right));
+        width: 40px;
+        height: 40px;
+        padding: 0;
+        border: none;
+        border-radius: 6px;
+        background: rgba(255,255,255,0.92);
+        color: #2c3e50;
+        box-shadow: 0 2px 8px rgba(0,0,0,0.3);
+        cursor: pointer;
+        z-index: 1001;
+    }
+    #map-full-btn .icon-shrink { display: none; }
+    body.map-full #map-full-btn { top: calc(8px + env(safe-area-inset-top)); }
+    body.map-full #map-full-btn .icon-expand { display: none; }
+    body.map-full #map-full-btn .icon-shrink { display: block; }
+    body.map-full #controls,
+    body.map-full #sidebar,
+    body.map-full #sidebar-overlay,
+    body.map-full .speed-legend,
+    body.map-full .custom-scale,
+    body.map-full #time-display,
+    body.map-full #mark-edit-bar { display: none !important; }
+    body.map-full #map { top: 0; }
+    body.map-full #timeline {
+        left: calc(8px + env(safe-area-inset-left));
+        right: calc(8px + env(safe-area-inset-right));
+        bottom: calc(8px + env(safe-area-inset-bottom));
+        padding: 4px 10px 6px;
+        border-radius: 10px;
+        background: rgba(44,62,80,0.85);
+    }
+}
+
+/* portrait phone: races/sailors as a bottom sheet, leaving the course visible above it */
+@media (max-width: 768px) and (orientation: portrait) {
+    #sidebar {
+        top: auto;
+        left: 0;
+        width: auto;
+        height: 60vh;
+        height: min(60dvh, calc(100dvh - var(--hdr-h, 48px) - var(--tl-h, 70px) - 48px));
+        border-left: none;
+        border-radius: 14px 14px 0 0;
+        box-shadow: 0 -4px 14px rgba(0,0,0,0.3);
+        transform: translateY(105%);
+    }
+    #sheet-head { border-radius: 14px 14px 0 0; }
 }
