@@ -7,8 +7,8 @@
     <title>Track Review - Windsurfer Tracker</title>
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
     <link rel="stylesheet" href="css/common.css?v=192905ff" />
-    <link rel="stylesheet" href="css/graphs.css?v=fcf60bc3" />
-    <link rel="stylesheet" href="css/review.css?v=b30ab43f" />
+    <link rel="stylesheet" href="css/graphs.css?v=321b758e" />
+    <link rel="stylesheet" href="css/review.css?v=58de5042" />
     <link rel="stylesheet" href="js/flatpickr/flatpickr.min.css?v=1b34a425" />
 </head>
 <body>
@@ -1324,8 +1324,13 @@
         }
 
         // Phone layout: narrow, or short (a phone in landscape); matches the CSS media queries
-        const PHONE_MQ = window.matchMedia('(max-width: 768px), (max-height: 500px)');
+        const PHONE_MQ = window.matchMedia('(max-width: 768px), (max-height: 500px) and (pointer: coarse)');
         const isPhoneLayout = () => PHONE_MQ.matches;
+        // a checked graph a phone isn't showing (it shows one) isn't drawn
+        function graphOnScreen(t) {
+            return document.getElementById(`show-${t}-graph`).checked &&
+                   document.getElementById(`${t}-graph-panel`).style.display !== 'none';
+        }
         let lastGraphChosen = null;
 
         function closeSidebarIfMobile() {
@@ -2874,7 +2879,7 @@
 
         function drawSpeedGraph() {
             // Only draw if speed graph is visible
-            if (!document.getElementById('show-speed-graph').checked) return;
+            if (!graphOnScreen('speed')) return;
 
             const canvas = document.getElementById('speed-graph');
             const ctx = canvas.getContext('2d');
@@ -3007,7 +3012,7 @@
 
         function drawBatteryGraph() {
             // Only draw if battery graph is visible
-            if (!document.getElementById('show-battery-graph').checked) return;
+            if (!graphOnScreen('battery')) return;
 
             const canvas = document.getElementById('battery-graph');
             const ctx = canvas.getContext('2d');
@@ -3170,7 +3175,7 @@
 
         function drawSignalGraph() {
             // Only draw if signal graph is visible
-            if (!document.getElementById('show-signal-graph').checked) return;
+            if (!graphOnScreen('signal')) return;
 
             const canvas = document.getElementById('signal-graph');
             const ctx = canvas.getContext('2d');
@@ -3271,7 +3276,7 @@
 
         function drawLatencyGraph() {
             // Only draw if latency graph is visible
-            if (!document.getElementById('show-latency-graph').checked) return;
+            if (!graphOnScreen('latency')) return;
 
             const canvas = document.getElementById('latency-graph');
             const ctx = canvas.getContext('2d');
@@ -3444,7 +3449,7 @@
 
         function drawHeartRateGraph() {
             // Only draw if heart rate graph is visible
-            if (!document.getElementById('show-heartrate-graph').checked) return;
+            if (!graphOnScreen('heartrate')) return;
 
             const canvas = document.getElementById('heartrate-graph');
             const ctx = canvas.getContext('2d');
@@ -3583,7 +3588,7 @@
 
         function drawAccuracyGraph() {
             // Only draw if accuracy graph is visible
-            if (!document.getElementById('show-accuracy-graph').checked) return;
+            if (!graphOnScreen('accuracy')) return;
 
             const canvas = document.getElementById('accuracy-graph');
             const ctx = canvas.getContext('2d');
@@ -3719,7 +3724,7 @@
 
         function drawHeadingGraph() {
             // Only draw if heading graph is visible
-            if (!document.getElementById('show-heading-graph').checked) return;
+            if (!graphOnScreen('heading')) return;
 
             const canvas = document.getElementById('heading-graph');
             const ctx = canvas.getContext('2d');
@@ -3842,7 +3847,7 @@
 
         function drawSatellitesGraph() {
             // Only draw if satellites graph is visible
-            if (!document.getElementById('show-satellites-graph').checked) return;
+            if (!graphOnScreen('satellites')) return;
 
             const canvas = document.getElementById('satellites-graph');
             const ctx = canvas.getContext('2d');
@@ -4040,7 +4045,7 @@
         }
 
         function drawWindGraph() {
-            if (!document.getElementById('show-wind-graph').checked) return;
+            if (!graphOnScreen('wind')) return;
             ensureWindData();
             const canvas = document.getElementById('wind-graph');
             const ctx = canvas.getContext('2d');
@@ -4152,7 +4157,7 @@
 
         function drawDistanceGraph() {
             // Only draw if distance graph is visible
-            if (!document.getElementById('show-distance-graph').checked) return;
+            if (!graphOnScreen('distance')) return;
 
             const canvas = document.getElementById('distance-graph');
             const ctx = canvas.getContext('2d');
@@ -5072,12 +5077,15 @@
         let startY = 0;
         let startHeight = 0;
 
+        let displayedGraphs = [];   // graph types laid out on screen (a phone shows one of the checked)
+        function drawGraph(t) {
+            ({ speed: drawSpeedGraph, heading: drawHeadingGraph, battery: drawBatteryGraph,
+               signal: drawSignalGraph, latency: drawLatencyGraph, heartrate: drawHeartRateGraph,
+               accuracy: drawAccuracyGraph, satellites: drawSatellitesGraph, wind: drawWindGraph,
+               distance: drawDistanceGraph })[t]();
+        }
         function redrawShownGraphs() {
-            const draw = { speed: drawSpeedGraph, heading: drawHeadingGraph, battery: drawBatteryGraph,
-                           signal: drawSignalGraph, latency: drawLatencyGraph, heartrate: drawHeartRateGraph,
-                           accuracy: drawAccuracyGraph, satellites: drawSatellitesGraph, wind: drawWindGraph,
-                           distance: drawDistanceGraph };
-            GRAPH_STACK.forEach(t => { if (graphShown(t).checked) draw[t](); });
+            displayedGraphs.forEach(drawGraph);
         }
 
         function updateGraphPositions() {
@@ -5107,6 +5115,12 @@
                 panel.style.bottom = totalHeight + 'px';
                 totalHeight += h;
             }
+
+            // a graph a phone had hidden (drawn at 0x0, if at all) is drawn once it is shown
+            const revealed = shown.filter(t => !displayedGraphs.includes(t));
+            displayedGraphs = shown;
+            if (phone && revealed.length)
+                requestAnimationFrame(() => revealed.forEach(t => { if (displayedGraphs.includes(t)) drawGraph(t); }));
 
             // full screen: the playback bar floats over the map
             mapEl.style.bottom = (full ? 0 : totalHeight) + 'px';
@@ -6333,10 +6347,22 @@
                 redrawShownGraphs();
             });
         }
-        const layoutObserver = new ResizeObserver(phoneLayout);
-        layoutObserver.observe(document.getElementById('controls'));
-        layoutObserver.observe(document.getElementById('timeline'));
-        window.addEventListener('resize', phoneLayout);
+        if (window.ResizeObserver) {
+            const layoutObserver = new ResizeObserver(phoneLayout);
+            layoutObserver.observe(document.getElementById('controls'));
+            layoutObserver.observe(document.getElementById('timeline'));
+        }
+        // rotating swaps the races drawer (side) for the sheet (bottom): no slide across the map
+        let resizeTimer = null;
+        window.addEventListener('resize', () => {
+            document.body.classList.add('resizing');
+            clearTimeout(resizeTimer);
+            resizeTimer = setTimeout(() => document.body.classList.remove('resizing'), 400);
+            phoneLayout();
+        });
+        // a pinch on the bars or graphs would zoom the whole page in iOS Safari, leaving the
+        // controls panned off screen; the map does its own pinch zoom
+        document.addEventListener('gesturestart', e => { if (isPhoneLayout()) e.preventDefault(); });
 
         // one graph at a time on a phone: choosing one replaces the others (the capture listener
         // runs before the graph's own change handler, which re-lays out)
@@ -6384,8 +6410,8 @@
                 setTimeout(() => { item.textContent = '📋 Copy link'; }, 2000);
             }
         }));
-        // search and reload act at once: close the menu behind them
-        ['search-btn', 'reload-tiles-btn'].forEach(id =>
+        // search, reload and exports act at once: close the menu behind them
+        ['search-btn', 'reload-tiles-btn', 'export-fit', 'export-gpx', 'export-csv', 'export-geojson'].forEach(id =>
             document.getElementById(id).addEventListener('click', closeMoreMenu));
 
         // one speed button on a phone: 1x -> 5x -> 20x

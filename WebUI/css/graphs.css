@@ -142,7 +142,7 @@
 .graph-panel[data-type="distance"] { --graph-color: #1abc9c; }
 
 /* Mobile responsive adjustments */
-@media (max-width: 768px), (max-height: 500px) {
+@media (max-width: 768px), (max-height: 500px) and (pointer: coarse) {
     .graph-panel {
         right: 0;
     }
