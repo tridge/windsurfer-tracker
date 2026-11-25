@@ -1098,8 +1098,10 @@ body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-
        move or zoom the page; the menu and races sheet scroll vertically */
     body, #controls, #timeline, .graph-panel, .speed-legend, .custom-scale,
     #map-full-btn, #mark-edit-bar, #status { touch-action: none; }
-    #controls-more, #sidebar { touch-action: pan-y; overscroll-behavior: contain; }
+    /* the menu and races list can also be pinched to read */
+    #controls-more, #sidebar { touch-action: pan-y pinch-zoom; overscroll-behavior: contain; }
     body.resizing #sidebar { transition: none; }
+    #search-input { font-size: 16px; }
     /* date calendar centred under the header: lined up with the date box it ran off the
        right edge, hiding Sundays and panning the page */
     .flatpickr-calendar.open {
@@ -1110,6 +1112,11 @@ body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-
         margin: 0 auto;
         z-index: 1006;
         animation: none;
+        /* short landscape: the calendar scrolls rather than running off the bottom */
+        max-height: calc(100vh - var(--hdr-h, 48px) - 8px) !important;  /* flatpickr.css is later */
+        max-height: calc(100dvh - var(--hdr-h, 48px) - 8px) !important;
+        overflow-y: auto;
+        touch-action: pan-y;
     }
     .flatpickr-calendar.open::before,
     .flatpickr-calendar.open::after { display: none; }
@@ -1141,9 +1148,9 @@ body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-
     #controls .date-picker + input.flatpickr-input {
         flex: none;
         margin-left: auto;
-        width: 11.5ch;
+        width: calc(11ch + 14px);
         padding: 7px 6px;
-        font-size: 13px;
+        font-size: 16px;  /* under 16px iOS Safari zooms the page in when it's tapped */
     }
     #controls #sidebar-toggle,
     #controls #more-btn {

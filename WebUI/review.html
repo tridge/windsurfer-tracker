@@ -2,13 +2,13 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1, viewport-fit=cover">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <link rel="icon" type="image/svg+xml" href="favicon.svg">
     <title>Track Review - Windsurfer Tracker</title>
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
     <link rel="stylesheet" href="css/common.css?v=192905ff" />
     <link rel="stylesheet" href="css/graphs.css?v=321b758e" />
-    <link rel="stylesheet" href="css/review.css?v=be38d56e" />
+    <link rel="stylesheet" href="css/review.css?v=574067ac" />
     <link rel="stylesheet" href="js/flatpickr/flatpickr.min.css?v=1b34a425" />
 </head>
 <body>
@@ -1700,6 +1700,18 @@
             altFormat: 'j M Y',        // Display format: "18 Jan 2026"
             defaultDate: initialDate,
             disableMobile: true,       // Use flatpickr UI on mobile (consistent format)
+            // phone: the CSS centres it under the header (flatpickr's own positioning finds no
+            // fit there and throws); elsewhere below the date box, kept inside the window
+            position: (fp, el) => {
+                const cal = fp.calendarContainer;
+                if (isPhoneLayout()) { cal.style.top = cal.style.left = cal.style.right = ''; return; }
+                const r = (el || fp._positionElement).getBoundingClientRect();
+                cal.classList.add('arrowTop');
+                cal.style.top = (r.bottom + window.pageYOffset + 2) + 'px';
+                cal.style.left = Math.max(0, Math.min(r.left + window.pageXOffset,
+                                                      document.body.offsetWidth - cal.offsetWidth - 2)) + 'px';
+                cal.style.right = 'auto';
+            },
             onChange: function() {
                 loadSummary();
             }
@@ -2148,8 +2160,8 @@
             // Start with no users selected by default
             selectedUsers = new Set();
 
-            // Draw tracks
-            drawTracks();
+            // Draw tracks and graphs (a graph left shown from the previous date is redrawn)
+            redrawAll();
 
             // Fit map to data
             fitMapToData();
@@ -2382,8 +2394,17 @@
                 clearRubberBand();
             };
 
-            // Double-tap detection for mobile (dblclick doesn't fire on touch)
-            let lastTapTime = 0;
+            // Double-tap detection for mobile (dblclick doesn't fire on touch): two completed
+            // one-finger taps, so the second finger of a pinch isn't taken as one
+            let lastTapEnd = 0;
+            let tapStart = null;
+            const cancelSelection = () => {
+                tapStart = null;
+                if (rubberBandState && rubberBandState.canvas === canvas) {
+                    rubberBandState = null;
+                    clearRubberBand();
+                }
+            };
 
             const resetTimeRange = () => {
                 document.getElementById('start-slider').value = 0;
@@ -2398,13 +2419,19 @@
                 e.preventDefault();
                 // Detect double-tap on touch
                 if (e.touches) {
+                    if (e.touches.length > 1) {
+                        cancelSelection();
+                        lastTapEnd = 0;
+                        return;
+                    }
                     const now = Date.now();
-                    if (now - lastTapTime < 300) {
-                        lastTapTime = 0;
+                    if (now - lastTapEnd < 300) {
+                        lastTapEnd = 0;
+                        tapStart = null;
                         resetTimeRange();
                         return;
                     }
-                    lastTapTime = now;
+                    tapStart = { t: now, x: e.touches[0].clientX };
                 }
                 const x = getX(e, false);
                 rubberBandState = {
@@ -2415,6 +2442,7 @@
             };
 
             const updateSelection = (e) => {
+                if (e.touches && e.touches.length > 1) { cancelSelection(); return; }
                 if (!rubberBandState || rubberBandState.canvas !== canvas) return;
                 e.preventDefault();
                 rubberBandState.currentX = getX(e, true);
@@ -2422,6 +2450,12 @@
             };
 
             const endSelection = (e) => {
+                if (e.changedTouches && tapStart) {
+                    const t = e.changedTouches[0];
+                    if (Date.now() - tapStart.t < 300 && Math.abs(t.clientX - tapStart.x) < 10)
+                        lastTapEnd = Date.now();
+                    tapStart = null;
+                }
                 if (!rubberBandState || rubberBandState.canvas !== canvas) return;
                 e.preventDefault();
                 rubberBandState.currentX = getX(e, true);
@@ -2438,6 +2472,7 @@
             canvas.addEventListener('touchstart', startSelection, { passive: false });
             canvas.addEventListener('touchmove', updateSelection, { passive: false });
             canvas.addEventListener('touchend', endSelection, { passive: false });
+            canvas.addEventListener('touchcancel', cancelSelection);
         }
 
         // Draw rubber-band selection overlay on all visible graphs
@@ -5103,13 +5138,21 @@
             // Get actual timeline height (different on mobile vs desktop)
             const timelineHeight = document.getElementById('timeline').offsetHeight;
             let totalHeight = timelineHeight;
+            // desktop: graphs shrink (saved heights kept) to leave the map some room in a short window
+            let fit = 1;
+            if (!phone) {
+                const avail = window.innerHeight - document.getElementById('controls').offsetHeight - timelineHeight;
+                const room = avail - Math.min(200, Math.round(avail * 0.4));
+                const want = shown.reduce((sum, t) => sum + graphHeights[t], 0);
+                if (want > room) fit = Math.max(0, room) / want;
+            }
             for (const t of GRAPH_STACK) {
                 const panel = graphPanel(t);
                 if (!shown.includes(t)) {
                     panel.style.display = 'none';
                     continue;
                 }
-                const h = phone ? Math.min(graphHeights[t], phoneCap) : graphHeights[t];
+                const h = phone ? Math.min(graphHeights[t], phoneCap) : Math.max(50, Math.floor(graphHeights[t] * fit));
                 panel.style.display = 'block';
                 panel.style.height = h + 'px';
                 panel.style.bottom = totalHeight + 'px';
@@ -6360,9 +6403,6 @@
             resizeTimer = setTimeout(() => document.body.classList.remove('resizing'), 400);
             phoneLayout();
         });
-        // a pinch on the bars or graphs would zoom the whole page in iOS Safari, leaving the
-        // controls panned off screen; the map does its own pinch zoom
-        document.addEventListener('gesturestart', e => { if (isPhoneLayout()) e.preventDefault(); });
 
         // one graph at a time on a phone: choosing one replaces the others (the capture listener
         // runs before the graph's own change handler, which re-lays out)
