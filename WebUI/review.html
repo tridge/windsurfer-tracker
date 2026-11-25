@@ -8,7 +8,7 @@
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
     <link rel="stylesheet" href="css/common.css?v=192905ff" />
     <link rel="stylesheet" href="css/graphs.css?v=321b758e" />
-    <link rel="stylesheet" href="css/review.css?v=574067ac" />
+    <link rel="stylesheet" href="css/review.css?v=fd7d3151" />
     <link rel="stylesheet" href="js/flatpickr/flatpickr.min.css?v=1b34a425" />
 </head>
 <body>
@@ -900,6 +900,7 @@
             if (document.getElementById('show-outliers').checked) params.set('showoutliers', '1');
             if (!document.getElementById('show-course').checked) params.set('nocourse', '1');
             if (document.getElementById('filter-bad-gps').checked) params.set('filterbadgps', '1');
+            if (!document.getElementById('playback-full-track').checked) params.set('tail', '1');
 
             // Graphs
             const graphs = [];
@@ -940,6 +941,7 @@
             if (params.has('showoutliers')) document.getElementById('show-outliers').checked = true;
             if (params.has('nocourse')) document.getElementById('show-course').checked = false;
             if (params.has('filterbadgps')) document.getElementById('filter-bad-gps').checked = true;
+            if (params.has('tail')) document.getElementById('playback-full-track').checked = false;
 
             // Graphs
             if (params.has('graphs')) {
@@ -2112,6 +2114,10 @@
                 document.getElementById('loading').style.display = 'none';
                 document.getElementById('status').textContent = 'No data found for this date';
                 document.getElementById('race-list').innerHTML = '<p style="color:#666">No logs found</p>';
+                // nothing of the previous date's tracks or graphs left on screen
+                selectedUsers = new Set();
+                updateUserList();
+                redrawAll();
                 return;
             }
 
@@ -2395,12 +2401,13 @@
             };
 
             // Double-tap detection for mobile (dblclick doesn't fire on touch): two completed
-            // one-finger taps, so the second finger of a pinch isn't taken as one
-            let lastTapEnd = 0;
+            // one-finger taps close together, so neither a pinch nor a quick drag counts
+            let lastTap = null;    // {t, x} of the last completed tap on this canvas
             let tapStart = null;
+            // a second finger anywhere cancels the selection, whichever graph it started on
             const cancelSelection = () => {
                 tapStart = null;
-                if (rubberBandState && rubberBandState.canvas === canvas) {
+                if (rubberBandState) {
                     rubberBandState = null;
                     clearRubberBand();
                 }
@@ -2417,21 +2424,13 @@
 
             const startSelection = (e) => {
                 e.preventDefault();
-                // Detect double-tap on touch
                 if (e.touches) {
                     if (e.touches.length > 1) {
                         cancelSelection();
-                        lastTapEnd = 0;
+                        lastTap = null;
                         return;
                     }
-                    const now = Date.now();
-                    if (now - lastTapEnd < 300) {
-                        lastTapEnd = 0;
-                        tapStart = null;
-                        resetTimeRange();
-                        return;
-                    }
-                    tapStart = { t: now, x: e.touches[0].clientX };
+                    tapStart = { t: Date.now(), x: e.touches[0].clientX };
                 }
                 const x = getX(e, false);
                 rubberBandState = {
@@ -2442,7 +2441,7 @@
             };
 
             const updateSelection = (e) => {
-                if (e.touches && e.touches.length > 1) { cancelSelection(); return; }
+                if (e.touches && e.touches.length > 1) { cancelSelection(); lastTap = null; return; }
                 if (!rubberBandState || rubberBandState.canvas !== canvas) return;
                 e.preventDefault();
                 rubberBandState.currentX = getX(e, true);
@@ -2450,11 +2449,21 @@
             };
 
             const endSelection = (e) => {
-                if (e.changedTouches && tapStart) {
+                if (e.changedTouches) {
+                    // another finger still down: a multi-finger gesture, not a selection
+                    if (e.touches.length > 0) { cancelSelection(); lastTap = null; return; }
                     const t = e.changedTouches[0];
-                    if (Date.now() - tapStart.t < 300 && Math.abs(t.clientX - tapStart.x) < 10)
-                        lastTapEnd = Date.now();
+                    const now = Date.now();
+                    // a tap: short, and too small a move to select a range (applySelection's 5px)
+                    const tap = tapStart && now - tapStart.t < 300 && Math.abs(t.clientX - tapStart.x) <= 5;
                     tapStart = null;
+                    if (tap && lastTap && now - lastTap.t < 400 && Math.abs(t.clientX - lastTap.x) < 30) {
+                        lastTap = null;
+                        cancelSelection();
+                        resetTimeRange();
+                        return;
+                    }
+                    lastTap = tap ? { t: now, x: t.clientX } : null;
                 }
                 if (!rubberBandState || rubberBandState.canvas !== canvas) return;
                 e.preventDefault();
@@ -5113,6 +5122,8 @@
         let startHeight = 0;
 
         let displayedGraphs = [];   // graph types laid out on screen (a phone shows one of the checked)
+        const displayedHeights = {};
+        let graphFit = 1;           // desktop: displayed/saved graph height in a short window
         function drawGraph(t) {
             ({ speed: drawSpeedGraph, heading: drawHeadingGraph, battery: drawBatteryGraph,
                signal: drawSignalGraph, latency: drawLatencyGraph, heartrate: drawHeartRateGraph,
@@ -5139,35 +5150,39 @@
             const timelineHeight = document.getElementById('timeline').offsetHeight;
             let totalHeight = timelineHeight;
             // desktop: graphs shrink (saved heights kept) to leave the map some room in a short window
-            let fit = 1;
-            if (!phone) {
+            let fit = 1, floor = 50;
+            if (!phone && shown.length) {
                 const avail = window.innerHeight - document.getElementById('controls').offsetHeight - timelineHeight;
-                const room = avail - Math.min(200, Math.round(avail * 0.4));
+                const room = Math.max(0, avail - Math.min(200, Math.round(avail * 0.4)));
                 const want = shown.reduce((sum, t) => sum + graphHeights[t], 0);
-                if (want > room) fit = Math.max(0, room) / want;
+                if (want > room) fit = room / want;
+                floor = Math.min(50, Math.floor(room / shown.length));
             }
+            graphFit = fit;
+            const sized = {};
             for (const t of GRAPH_STACK) {
                 const panel = graphPanel(t);
                 if (!shown.includes(t)) {
                     panel.style.display = 'none';
                     continue;
                 }
-                const h = phone ? Math.min(graphHeights[t], phoneCap) : Math.max(50, Math.floor(graphHeights[t] * fit));
+                const h = phone ? Math.min(graphHeights[t], phoneCap) : Math.max(floor, Math.floor(graphHeights[t] * fit));
+                sized[t] = h;
                 panel.style.display = 'block';
                 panel.style.height = h + 'px';
                 panel.style.bottom = totalHeight + 'px';
                 totalHeight += h;
             }
 
-            // a graph a phone had hidden (drawn at 0x0, if at all) is drawn once it is shown
-            const revealed = shown.filter(t => !displayedGraphs.includes(t));
+            // a graph newly shown (a phone's hidden ones were never drawn) or resized is drawn
+            const redraw = shown.filter(t => !displayedGraphs.includes(t) || displayedHeights[t] !== sized[t]);
             displayedGraphs = shown;
-            if (phone && revealed.length)
-                requestAnimationFrame(() => revealed.forEach(t => { if (displayedGraphs.includes(t)) drawGraph(t); }));
+            Object.assign(displayedHeights, sized);
 
             // full screen: the playback bar floats over the map
             mapEl.style.bottom = (full ? 0 : totalHeight) + 'px';
             map.invalidateSize();
+            redraw.forEach(drawGraph);
 
             // Update speed legend and scale positions to stay above graphs
             document.querySelector('.speed-legend').style.bottom = (totalHeight + (phone ? 8 : 20)) + 'px';
@@ -5179,7 +5194,7 @@
             handle.addEventListener('mousedown', (e) => {
                 resizingPanel = t;
                 startY = e.clientY;
-                startHeight = graphPanel(t).offsetHeight;
+                startHeight = graphHeights[t];
                 handle.classList.add('dragging');
                 document.body.style.cursor = 'ns-resize';
                 document.body.style.userSelect = 'none';
@@ -5189,11 +5204,10 @@
 
         document.addEventListener('mousemove', (e) => {
             if (!resizingPanel) return;
-            const newHeight = Math.max(80, Math.min(400, startHeight + startY - e.clientY));
-            graphHeights[resizingPanel] = newHeight;
-            graphPanel(resizingPanel).style.height = newHeight + 'px';
+            // saved height, from the drag scaled up when a short window has the graphs shrunk
+            const delta = (startY - e.clientY) / (graphFit || 1);
+            graphHeights[resizingPanel] = Math.round(Math.max(80, Math.min(400, startHeight + delta)));
             updateGraphPositions();
-            redrawShownGraphs();
         });
 
         document.addEventListener('mouseup', () => {
@@ -5600,19 +5614,9 @@
             refreshCourseDisplay();
         });
 
-        document.getElementById('show-speed-graph').addEventListener('change', (e) => {
-            updateGraphPositions();
-            if (e.target.checked) {
-                drawSpeedGraph();
-            }
-        });
+        document.getElementById('show-speed-graph').addEventListener('change', updateGraphPositions);
 
-        document.getElementById('show-battery-graph').addEventListener('change', (e) => {
-            updateGraphPositions();
-            if (e.target.checked) {
-                drawBatteryGraph();
-            }
-        });
+        document.getElementById('show-battery-graph').addEventListener('change', updateGraphPositions);
 
         document.getElementById('battery-metric-toggle').addEventListener('click', (e) => {
             e.stopPropagation();  // don't trigger panel drag/resize
@@ -5620,61 +5624,21 @@
             drawBatteryGraph();
         });
 
-        document.getElementById('show-signal-graph').addEventListener('change', (e) => {
-            updateGraphPositions();
-            if (e.target.checked) {
-                drawSignalGraph();
-            }
-        });
+        document.getElementById('show-signal-graph').addEventListener('change', updateGraphPositions);
 
-        document.getElementById('show-latency-graph').addEventListener('change', (e) => {
-            updateGraphPositions();
-            if (e.target.checked) {
-                drawLatencyGraph();
-            }
-        });
+        document.getElementById('show-latency-graph').addEventListener('change', updateGraphPositions);
 
-        document.getElementById('show-heartrate-graph').addEventListener('change', (e) => {
-            updateGraphPositions();
-            if (e.target.checked) {
-                drawHeartRateGraph();
-            }
-        });
+        document.getElementById('show-heartrate-graph').addEventListener('change', updateGraphPositions);
 
-        document.getElementById('show-heading-graph').addEventListener('change', (e) => {
-            updateGraphPositions();
-            if (e.target.checked) {
-                drawHeadingGraph();
-            }
-        });
+        document.getElementById('show-heading-graph').addEventListener('change', updateGraphPositions);
 
-        document.getElementById('show-accuracy-graph').addEventListener('change', (e) => {
-            updateGraphPositions();
-            if (e.target.checked) {
-                drawAccuracyGraph();
-            }
-        });
+        document.getElementById('show-accuracy-graph').addEventListener('change', updateGraphPositions);
 
-        document.getElementById('show-satellites-graph').addEventListener('change', (e) => {
-            updateGraphPositions();
-            if (e.target.checked) {
-                drawSatellitesGraph();
-            }
-        });
+        document.getElementById('show-satellites-graph').addEventListener('change', updateGraphPositions);
 
-        document.getElementById('show-wind-graph').addEventListener('change', (e) => {
-            updateGraphPositions();
-            if (e.target.checked) {
-                drawWindGraph();
-            }
-        });
+        document.getElementById('show-wind-graph').addEventListener('change', updateGraphPositions);
 
-        document.getElementById('show-distance-graph').addEventListener('change', (e) => {
-            updateGraphPositions();
-            if (e.target.checked) {
-                drawDistanceGraph();
-            }
-        });
+        document.getElementById('show-distance-graph').addEventListener('change', updateGraphPositions);
 
         document.getElementById('reset-range-btn').addEventListener('click', () => {
             document.getElementById('start-slider').value = 0;
@@ -5869,7 +5833,7 @@
         // Playback popup helper functions
         const HOVER_DISTANCE_THRESHOLD = 40;  // Pixels - how close mouse must be to show popup
 
-        function createSailorPopupContent(userId, point) {
+        function createSailorPopupContent(userId, point, ageS = 0) {
             const name = getDisplayName(userId);
             const idSuffix = (isAdmin && hasDisplayMapping(userId)) ? ` <span style="color:#999;font-size:10px">[${escapeHtml(getOriginalTrackerId(userId))}]</span>` : '';
             let html = `<b>${escapeHtml(name)}</b>${idSuffix}<br>Speed: ${point.spd?.toFixed(1) || '?'} kn`;
@@ -5884,6 +5848,10 @@
             }
             if (point.hr) {
                 html += `<br>HR: ${point.hr} bpm`;
+            }
+            if (ageS > 0) {
+                const age = ageS >= 60 ? `${Math.floor(ageS / 60)} min ${Math.round(ageS % 60)} s` : `${Math.round(ageS)} s`;
+                html += `<br><span style="color:#e67e22">No position for ${age}</span>`;
             }
             return html;
         }
@@ -5944,7 +5912,7 @@
                 return;
             }
 
-            const content = createSailorPopupContent(closest.userId, closest.pos.point);
+            const content = createSailorPopupContent(closest.userId, closest.pos.point, closest.pos.age);
 
             if (playbackHoverPopup) {
                 playbackHoverPopup.setLatLng(closest.pos.latlng);
@@ -5982,7 +5950,7 @@
                 // Create popup immediately if we have position data
                 if (currentMarkerPositions[userId]) {
                     const pos = currentMarkerPositions[userId];
-                    const content = createSailorPopupContent(userId, pos.point);
+                    const content = createSailorPopupContent(userId, pos.point, pos.age);
                     followedPopups[userId] = L.popup({
                         className: 'playback-popup followed',
                         closeButton: false,
@@ -6020,7 +5988,7 @@
                     continue;
                 }
 
-                const content = createSailorPopupContent(userId, pos.point);
+                const content = createSailorPopupContent(userId, pos.point, pos.age);
 
                 if (followedPopups[userId]) {
                     followedPopups[userId].setLatLng(pos.latlng);
@@ -6078,6 +6046,129 @@
         const PLAYBACK_TAIL_SECONDS = 30;  // Show last 30 seconds of track by default
 
         function drawTracksUpTo(upToTime) {
+            if (document.getElementById('playback-full-track').checked)
+                drawFullTracksUpTo(upToTime);
+            else
+                drawTailTracksUpTo(upToTime);
+
+            // Update followed user popups
+            updateFollowedPopups();
+
+            // Update time display during playback
+            document.getElementById('time-display').innerHTML =
+                `<span style="color:#2ecc71">Start: ${formatTimeInTz(rangeStartTime)}</span> &nbsp;|&nbsp;` +
+                `<span style="color:#f39c12">Playing: ${formatTimeInTz(upToTime)}</span> &nbsp;|&nbsp;` +
+                `<span style="color:#e74c3c">End: ${formatTimeInTz(rangeEndTime)}</span>`;
+        }
+
+        function clearTrackLayers() {
+            for (const layers of [trackLayers, markerLayers, pointLayers, outlierLayers])
+                for (const layer of Object.values(layers)) map.removeLayer(layer);
+            trackLayers = {};
+            markerLayers = {};
+            pointLayers = {};
+            outlierLayers = {};
+            currentMarkerPositions = {};
+        }
+
+        // Full track playback: each sailor's filtered track for the range is worked out once and
+        // drawn a little more each tick (redrawing the whole elapsed track ten times a second
+        // was slow on long races); stepping back or changing a setting rebuilds it
+        const PLAYBACK_LINE_POINTS = 200;  // points per polyline, so extending one stays cheap
+        let fullPlayback = null;
+
+        function drawFullTracksUpTo(upToTime) {
+            const useSpeedColor = document.getElementById('speed-color').checked;
+            const showMarkers = document.getElementById('show-markers').checked;
+            const doFilterOutliers = document.getElementById('filter-outliers').checked;
+            const doFilterBadGPS = document.getElementById('filter-bad-gps').checked;
+            const key = [rangeStartTime, rangeEndTime, useSpeedColor, showMarkers, doFilterOutliers, doFilterBadGPS,
+                         speedScaleMax, [...selectedUsers].sort().join(',')].join('|');
+            if (!fullPlayback || fullPlayback.key !== key || fullPlayback.data !== userData) {
+                clearTrackLayers();
+                fullPlayback = { key, data: userData, users: {} };
+                let colorIdx = 0;
+                for (const [userId, entries] of sortedUserData()) {
+                    const color = userColors[colorIdx++ % userColors.length];
+                    if (!selectedUsers.has(userId)) continue;
+                    const inRange = entries.filter(e => e.ts >= rangeStartTime && e.ts <= rangeEndTime);
+                    // filterOutliers only looks back, so filtering the range once matches
+                    // filtering each elapsed prefix
+                    let pts = inRange;
+                    if (doFilterOutliers) {
+                        pts = filterOutliers(inRange).filtered;
+                        if (pts.length < 2) pts = inRange;
+                    }
+                    if (doFilterBadGPS) pts = pts.filter(e => !e.hac || e.hac <= 100);
+                    fullPlayback.users[userId] = { pts, color, n: 0, layer: null, line: null, marker: null };
+                }
+            }
+            currentMarkerPositions = {};
+            const style = c => ({ color: c, weight: 3, opacity: 0.8 });
+
+            for (const [userId, u] of Object.entries(fullPlayback.users)) {
+                // points at or before the playhead
+                let lo = 0, hi = u.pts.length;
+                while (lo < hi) { const mid = (lo + hi) >> 1; if (u.pts[mid].ts <= upToTime) lo = mid + 1; else hi = mid; }
+                const n = lo;
+                // taken off the map by another redraw, or stepped back: start again
+                if (u.layer && (n < u.n || !map.hasLayer(u.layer))) {
+                    map.removeLayer(u.layer);
+                    u.layer = null;
+                }
+                if (n < 2) {
+                    if (u.layer) map.removeLayer(u.layer);
+                    if (u.marker) map.removeLayer(u.marker);
+                    u.layer = u.marker = null;
+                    delete trackLayers[userId];
+                    delete markerLayers[userId];
+                    continue;
+                }
+                if (!u.layer) {
+                    u.layer = L.layerGroup().addTo(map);
+                    u.line = null;
+                    u.n = 0;
+                    trackLayers[userId] = u.layer;
+                }
+                for (let i = u.n; i < n; i++) {
+                    const p = u.pts[i];
+                    const c = useSpeedColor ? speedToColor(p.spd || 0) : u.color;
+                    if (u.line && c === u.line.options.color && u.line.getLatLngs().length < PLAYBACK_LINE_POINTS) {
+                        u.line.addLatLng([p.lat, p.lon]);
+                    } else {
+                        // a new colour (or a full line) starts from the previous point
+                        const from = i > 0 ? [[u.pts[i - 1].lat, u.pts[i - 1].lon]] : [];
+                        u.line = L.polyline([...from, [p.lat, p.lon]], style(c));
+                        u.layer.addLayer(u.line);
+                    }
+                }
+                u.n = n;
+
+                if (!showMarkers) continue;
+                const last = u.pts[n - 1];
+                const latlng = L.latLng(last.lat, last.lon);
+                // a tracker that has stopped reporting: its last position, faded, with its age
+                const age = upToTime - last.ts;
+                const stale = age > PLAYBACK_TAIL_SECONDS;
+                if (!u.marker || !map.hasLayer(u.marker)) {
+                    u.marker = createRoleMarker(latlng, getUserRole(userId), u.color,
+                        { radius: 8, fillOpacity: 1, weight: 2, color: '#fff', interactive: false }).addTo(map);
+                    u.stale = false;
+                } else {
+                    u.marker.setLatLng(latlng);
+                }
+                if (u.stale !== stale) {
+                    if (u.marker.setStyle) u.marker.setStyle({ opacity: stale ? 0.4 : 1, fillOpacity: stale ? 0.35 : 1 });
+                    else u.marker.setOpacity(stale ? 0.4 : 1);
+                    u.stale = stale;
+                }
+                markerLayers[userId] = u.marker;
+                currentMarkerPositions[userId] = { latlng, point: last, age: stale ? age : 0 };
+            }
+        }
+
+        function drawTailTracksUpTo(upToTime) {
+            fullPlayback = null;
             // Clear existing layers
             for (const layer of Object.values(trackLayers)) {
                 map.removeLayer(layer);
@@ -6100,11 +6191,9 @@
             const useSpeedColor = document.getElementById('speed-color').checked;
             const showMarkers = document.getElementById('show-markers').checked;
             const doFilterOutliers = document.getElementById('filter-outliers').checked;
-            const showFullTrack = document.getElementById('playback-full-track').checked;
 
-            // Calculate start time for track display
-            // If "Full track" is unchecked, only show the last PLAYBACK_TAIL_SECONDS
-            const trackStartTime = showFullTrack ? rangeStartTime : Math.max(rangeStartTime, upToTime - PLAYBACK_TAIL_SECONDS);
+            // only the last PLAYBACK_TAIL_SECONDS of track
+            const trackStartTime = Math.max(rangeStartTime, upToTime - PLAYBACK_TAIL_SECONDS);
 
             let colorIdx = 0;
             for (const [userId, entries] of sortedUserData()) {
@@ -6202,16 +6291,12 @@
                     };
                 }
             }
-
-            // Update followed user popups
-            updateFollowedPopups();
-
-            // Update time display during playback
-            document.getElementById('time-display').innerHTML =
-                `<span style="color:#2ecc71">Start: ${formatTimeInTz(rangeStartTime)}</span> &nbsp;|&nbsp;` +
-                `<span style="color:#f39c12">Playing: ${formatTimeInTz(upToTime)}</span> &nbsp;|&nbsp;` +
-                `<span style="color:#e74c3c">End: ${formatTimeInTz(rangeEndTime)}</span>`;
         }
+
+        // switching full track/tail while paused shows at once
+        document.getElementById('playback-full-track').addEventListener('change', () => {
+            if (playbackInterval || playbackPaused) drawTracksUpTo(playbackCurrentTime);
+        });
 
         document.getElementById('speed-1x').addEventListener('click', () => playbackSpeed = 1);
         document.getElementById('speed-5x').addEventListener('click', () => playbackSpeed = 5);
