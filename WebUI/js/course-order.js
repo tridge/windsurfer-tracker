@@ -141,9 +141,12 @@ const CourseOrder = (() => {
                 // the next name is the last word before the ':'
                 const m = body.match(/^([\s\S]*?)([^\s;]*)[\s;]*$/);
                 body = m[1]; next = m[2];
-                const words = trimSep(body).split(/[\s;]+/);
-                if (words.length > 1 && !orderWord(words[words.length - 1]) && !/[;\n][\s;]*$/.test(body))
+                const words = trimSep(body).split(/[\s;]+/), explicit = /[;\n][\s;]*$/.test(body);
+                if (words.length > 1 && !orderWord(words[words.length - 1]) && !explicit)
                     return spaced(`${words[words.length - 1]} ${next}`);
+                // on one line the order must end at F, so where it stops and the next name starts is clear
+                if (!explicit && !/F$/i.test(trimSep(body)) && trimSep(body))
+                    return { error: `${name || '?'}: end the order with F before "${next}:" (or put each order on its own line)` };
             } else {
                 // still typing the next name: "Div2: S12F Div4"
                 const words = trimSep(body).split(/[\s;]+/), last = words[words.length - 1];
@@ -812,7 +815,7 @@ const CourseOrder = (() => {
         orderCss = true;
         const st = document.createElement('style');
         st.textContent = `
-.order-picker { display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; }
+.order-picker { display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; max-height: 40vh; overflow-y: auto; overscroll-behavior: contain; }
 .order-picker button { background: rgba(26, 26, 46, 0.9); color: #e0e0e0; border: 1px solid #555; border-radius: 6px;
     padding: 0 12px; min-height: 32px; font: 600 13px/1 inherit; font-family: inherit; cursor: pointer; white-space: nowrap;
     max-width: 100%; overflow: hidden; text-overflow: ellipsis; }

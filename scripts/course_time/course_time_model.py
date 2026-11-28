@@ -69,11 +69,16 @@ class Proj:
         self.lat0, self.lon0 = lat, lon; self.kx = 111320*math.cos(math.radians(lat)); self.ky = 110540
     def __call__(self, lat, lon): return ((lon-self.lon0)*self.kx, (lat-self.lat0)*self.ky)
 
+# JavaScript's \s (and String.trim) whitespace, so the parser splits exactly as CourseOrder does
+_WS = '\t\n\v\f\r    -     　﻿'
+def _js_trim(t): return re.sub(f'^[{_WS}]+|[{_WS}]+$', '', t)
+
 def _parse_one(o, nm):
     """port of CourseOrder.parse: 'S12313F' or 'S 1 2 10 F' -> ['S', 1, ..., 'F'], None if blank/invalid"""
-    o = (o or '').upper().strip()
+    o = _js_trim((o or '').upper())
     if not o: return None
-    toks = [t for t in re.split(r'[\s,\-]+', o) if t] if re.search(r'[\s,\-]', o) else list(o)
+    sep = f'[{_WS},\\-]'
+    toks = [t for t in re.split(sep + '+', o) if t] if re.search(sep, o) else list(o)
     seq = []
     for t in toks:
         if t in ('S', 'F'): seq.append(t); continue
@@ -85,31 +90,35 @@ def _parse_one(o, nm):
         if (k == 'F' and i != len(seq)-1) or (i and k == seq[i-1]): return None
     return seq
 
-def _trim_sep(t): return re.sub(r'^[\s;]+|[\s;]+$', '', t)
+def _trim_sep(t): return re.sub(f'^[{_WS};]+|[{_WS};]+$', '', t)
+def _split_sep(t): return re.split(f'[{_WS};]+', t)
 def _order_word(w): return re.fullmatch(r'[SFsf0-9,\-]+', w) is not None
-def _js_len(t): return len(t.encode('utf-16-le')) // 2
+def _js_len(t): return len(t.encode('utf-16-le', 'surrogatepass')) // 2
 
 def parse_orders(o, nm):
     """port of CourseOrder.parseOrders: 'Div2: S123F Div4: S12F' (or one 'Name: ORDER' per line,
-    or ';' separated; names are one word) -> [(name, seq)], a plain order -> [(None, seq)];
-    None if blank/invalid"""
-    o = (o or '').strip()
+    or ';' separated; names are one word, and on one line an order ends at F before the next
+    name) -> [(name, seq)], a plain order -> [(None, seq)]; None if blank/invalid"""
+    o = _js_trim(o or '')
     if not o: return None
     if ':' not in o:
         seq = _parse_one(o, nm)
         return [(None, seq)] if seq else None
     pieces, out, seen = o.split(':'), [], set()
     name = _trim_sep(pieces[0])
-    if re.search(r'[\s;]', name): return None
+    if re.search(f'[{_WS};]', name): return None
     for i in range(1, len(pieces)):
         body, nxt = pieces[i], None
-        words = re.split(r'[\s;]+', _trim_sep(body))
         if i < len(pieces) - 1:
-            m = re.match(r'^([\s\S]*?)([^\s;]*)[\s;]*$', body)
+            m = re.match(f'^([\\s\\S]*?)([^{_WS};]*)[{_WS};]*$', body)
             body, nxt = m.group(1), m.group(2)
-            words = re.split(r'[\s;]+', _trim_sep(body))
-            if len(words) > 1 and not _order_word(words[-1]) and not re.search(r'[;\n][\s;]*$', body): return None
-        elif len(words) > 1 and not _order_word(words[-1]): return None
+            words = _split_sep(_trim_sep(body))
+            explicit = re.search(f'[;\\n][{_WS};]*$', body) is not None
+            if len(words) > 1 and not _order_word(words[-1]) and not explicit: return None
+            if not explicit and _trim_sep(body) and not re.search(r'[Ff]$', _trim_sep(body)): return None
+        else:
+            words = _split_sep(_trim_sep(body))
+            if len(words) > 1 and not _order_word(words[-1]): return None
         if not name or _js_len(name) > 24 or name.lower() in seen: return None
         seen.add(name.lower())
         b = _trim_sep(body)

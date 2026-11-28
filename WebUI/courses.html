@@ -914,7 +914,7 @@
 
     <script src="js/map-utils.js?v=4c62e6e7"></script>
     <script src="js/wmm.js?v=b995cae3"></script>
-    <script src="js/course-order.js?v=0600400e"></script>
+    <script src="js/course-order.js?v=e808712a"></script>
     <script src="js/course-time.js?v=d7202d30"></script>
     <script src="js/zip.js?v=3ef60fa5"></script>
     <script src="js/wind.js?v=e3592b4f"></script>
@@ -1076,37 +1076,64 @@
             redrawForWind(false);
         }
 
-        // Live wind speed for the estimates (1-25 kn), or null if there's no recent reading
+        // Live wind speed (whole knots), or null if there's no recent reading
         function liveWindKnots() {
             const w = typeof WindDisplay !== 'undefined' ? WindDisplay.current() : null;
-            return w && w.speed_kn >= 0.5 ? Math.max(1, Math.min(25, Math.round(w.speed_kn))) : null;
+            return w && w.speed_kn >= 0.5 ? Math.round(w.speed_kn) : null;
         }
 
-        // Wind for the estimates: {kn, live} or null (off, or live with no reading)
+        // Wind for the estimates: {kn (1-25, the time model's range), shown (as read), live} or
+        // null (off, or live with no reading)
         function estimateWind() {
-            if (selectedWind !== null) return { kn: selectedWind, live: false };
+            if (selectedWind !== null) return { kn: selectedWind, shown: selectedWind, live: false };
             if (windOff) return null;
             const kn = liveWindKnots();
-            return kn === null ? null : { kn, live: true };
+            return kn === null ? null : { kn: Math.max(1, Math.min(25, kn)), shown: kn, live: true };
         }
 
-        // Live wind changed: redraw the estimates (not while an editor is open: retried next update)
-        let shownLiveKn = null;
+        // Live wind changed: update the estimates shown
+        let shownLiveKn = null;   // live speed the estimates on screen were worked out with
         function liveWindUpdated() {
             if (selectedWind !== null || windOff) return;
-            const kn = liveWindKnots();
-            if (kn === shownLiveKn || editorBusy()) return;
+            if (liveWindKnots() === shownLiveKn) return;
             redrawForWind(false);
         }
 
+        // Only the estimate text changes: the course list, dropdown and info box are updated in
+        // place (no reload, so open popups, editors and the map view are left alone)
         function redrawForWind(live) {
-            shownLiveKn = selectedWind === null && !windOff ? liveWindKnots() : null;
             updateWindSubmenuSelection();
             clearTimeout(windRedrawTimer);
-            windRedrawTimer = setTimeout(() => {
-                lastCoursesJSON = null;  // Force rebuild (also re-runs selectCourse -> info box)
-                loadCourses(true);  // display-only toggle: preserve the user's pan/zoom
-            }, live ? 150 : 0);
+            windRedrawTimer = setTimeout(refreshCourseFigures, live ? 150 : 0);
+        }
+
+        // Length and time lines of a course in the list, drawn with the chosen order
+        function setCourseFigures(item, course) {
+            const shown = CourseOrder.forRoute(course, orderChoice);
+            const timeStr = CourseOrder.courseCount(course) > 1 ? '' : formatCourseTime(shown);
+            const box = item.querySelector('.course-figures');
+            box.textContent = '';
+            for (const t of [courseListLength(shown), timeStr]) {
+                if (!t) continue;
+                const d = document.createElement('div');
+                d.className = 'course-meta';
+                d.textContent = t;
+                box.appendChild(d);
+            }
+        }
+
+        // Re-work the lengths and estimates shown (wind or chosen order changed)
+        function refreshCourseFigures() {
+            document.querySelectorAll('#courseList .course-item').forEach(item => {
+                const c = allCourses[item.dataset.name];
+                if (c) setCourseFigures(item, c);
+            });
+            for (const opt of document.getElementById('courseDropdown').options) {
+                const c = allCourses[opt.value];
+                if (c) opt.textContent = `${opt.value} — ${courseListLength(CourseOrder.forRoute(c, orderChoice))}`;
+            }
+            if (infoShown) updateInfoBox(infoShown.name, infoShown.course);
+            if (selectedWind === null && !windOff) shownLiveKn = liveWindKnots();
         }
 
         // Wind direction for the estimates: null = the first leg is upwind (the usual course), else
@@ -1142,7 +1169,7 @@
         function updateWindSubmenuSelection() {
             const manual = selectedWind !== null, live = !manual && !windOff, lk = live ? liveWindKnots() : null;
             if (manual) document.getElementById('windSlider').value = selectedWind;
-            else if (lk !== null) document.getElementById('windSlider').value = lk;
+            else if (lk !== null) document.getElementById('windSlider').value = Math.max(1, Math.min(25, lk));
             document.getElementById('windSliderValue').textContent = manual ? `${selectedWind} kn`
                 : windOff ? 'Off' : lk !== null ? `Live ${lk} kn` : 'Live (none)';
             document.querySelector('.wind-slider-row').classList.toggle('off', !manual);
@@ -1331,7 +1358,9 @@
         // chosen speed; null = live wind, or off (windOff) when the user turned the estimates off
         let windOff = localStorage.getItem('windKnots') === 'off';
         let selectedWind = (() => {
-            const v = parseInt(localStorage.getItem('windKnots'), 10);
+            const stored = localStorage.getItem('windKnots');
+            if (stored !== null) localStorage.removeItem('windRange');  // a current choice replaces the old bracket
+            const v = parseInt(stored, 10);
             if (v >= 1 && v <= 25) return v;
             const old = { '3-7': 5, '8-12': 10, '13-17': 15, '18-25': 21 }[localStorage.getItem('windRange')];
             localStorage.removeItem('windRange');
@@ -1517,7 +1546,8 @@
             const h = Math.floor(minutes / 60), m = minutes % 60;
             const dur = h > 0 ? `${h}hr ${m}min` : `${m}min`;
             const from = selectedWindFrom === null ? '' : ` from ${String(selectedWindFrom).padStart(3, '0')}°T`;
-            return `Wind ${wind.kn}kn${wind.live ? ' (live)' : ''}${from}, ${dur}`;
+            if (wind.live) shownLiveKn = wind.shown;
+            return `Wind ${wind.shown}kn${wind.live ? ' (live)' : ''}${from}, ${dur}`;
         }
 
         const darkenColor = CourseOrder.darkenColor;
@@ -1805,7 +1835,8 @@
             }
             if (transformActive) updateTransformPreview();
             else if (lastDisplay) displayCourse(lastDisplay.course, false, lastDisplay.opts);
-            if (infoShown && !transformActive) updateInfoBox(infoShown.name, infoShown.course);
+            if (!transformActive) refreshCourseFigures();
+            if (movingMarkIndex !== null && lastDisplay) drawMoveAngles(lastDisplay.course);
             if (drawingMode) updateDrawingLine();
         }
 
@@ -2895,6 +2926,7 @@
         // --- Restoring deleted courses and earlier versions ---
 
         let restoreOpen = false;
+        let restoreChoice;   // the chosen order when the restore panel opened
 
         async function showRestore() {
             document.getElementById('menuPanel').classList.remove('visible');
@@ -2904,6 +2936,7 @@
             cancelMoveMark();
             closeEditMark();
             cancelDrawing();
+            if (!restoreOpen) restoreChoice = orderChoice;
             restoreOpen = true;
             document.getElementById('restorePanel').classList.add('visible');
             const delEl = document.getElementById('restoreDeleted'), histEl = document.getElementById('restoreHistory');
@@ -2977,6 +3010,8 @@
         function closeRestore() {
             if (!restoreOpen) return;
             restoreOpen = false;
+            // a division picked while previewing applied to the preview only
+            if (restoreChoice !== undefined) { orderChoice = restoreChoice; restoreChoice = undefined; refreshCourseFigures(); }
             document.getElementById('restorePanel').classList.remove('visible');
             if (courseData) { displayCourse(courseData, false); updateInfoBox(selectedCourseName, courseData); }
             else { clearCourseDisplay(); hideInfoBox(); }
@@ -3678,12 +3713,8 @@
                     const item = document.createElement('div');
                     item.className = 'course-item';
                     item.dataset.name = name;
-                    const timeStr = CourseOrder.courseCount(course) > 1 ? '' : formatCourseTime(course);
-                    item.innerHTML = `
-                        <div class="course-name">${escapeHtml(name)}</div>
-                        <div class="course-meta">${courseListLength(course)}</div>
-                        ${timeStr ? `<div class="course-meta">${timeStr}</div>` : ''}
-                    `;
+                    item.innerHTML = `<div class="course-name">${escapeHtml(name)}</div><div class="course-figures"></div>`;
+                    setCourseFigures(item, course);
                     item.addEventListener('click', () => { if (allCourses[name]) selectCourse(name, allCourses[name], true); });
                     listEl.appendChild(item);
                 });
@@ -3693,7 +3724,7 @@
                 names.forEach(name => {
                     const opt = document.createElement('option');
                     opt.value = name;
-                    opt.textContent = `${name} — ${courseListLength(allCourses[name])}`;
+                    opt.textContent = `${name} — ${courseListLength(CourseOrder.forRoute(allCourses[name], orderChoice))}`;
                     dropdown.appendChild(opt);
                 });
 

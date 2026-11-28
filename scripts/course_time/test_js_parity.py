@@ -36,7 +36,8 @@ ORDERS = ['S12313F', 'S 1 2 10 F', '-,', '', 'S1F2', 'Div2: S123S1234SF Div3: S1
           '420: S12F; 29er: S1F', 'A: S12F a: S1F', 'A: S19F', ': S12F', 'Long: S12F Short:', '420: S12F 470: S1F',
           'Short: S 1 2 F  Long: S 1 2 10 3 F',
           'Div 2: S12F', 'Div2: S12F Div 3: S1F', 'A;Fleet: S1F', 'Div2: S12F Div', 'A: S12F\nB C: S1F',
-          'A: S1F; B: S\u00b2F', 'A: S1F; B: S\uff12F', '\U0001f1e6' * 13 + ': S1F', 'A: S 1 2 F B: S 1 F', 'X: S1F Y: S2F Z: S3F W: S1F V: S2F U: S3F T: S1F R: S2F Q: S3F']
+          'A: S1F; B: S\u00b2F', 'Open: S 1\ufeff2 F; Junior: S1F', 'Open: S 1\x1c2 F; Junior: S1F', 'Open: S 1 2 4 F Mixed: S1F',
+          'Div2: S12 Div3: S1F', '\ud800x: S1F', 'A: S1F; B: S\uff12F', '\U0001f1e6' * 13 + ': S1F', 'A: S 1 2 F B: S 1 F', 'X: S1F Y: S2F Z: S3F W: S1F V: S2F U: S3F T: S1F R: S2F Q: S3F']
 CO = os.path.join(HERE, '..', '..', 'WebUI', 'js', 'course-order.js')
 js = """global.L={LayerGroup:{extend:()=>function(){}}};eval(require('fs').readFileSync(%r,'utf8')+';global.CO=CourseOrder');
 console.log(JSON.stringify(%s.map(o=>{const r=CO.parseOrders(o,10);return r.orders?r.orders.map(x=>[x.name,x.seq]):null})));""" % (
