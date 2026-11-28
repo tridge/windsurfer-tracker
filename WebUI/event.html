@@ -367,6 +367,19 @@
             color: #666;
         }
         
+        /* Named mark order buttons: under the event banner (top set from the banner) */
+        #orderButtons {
+            position: fixed;
+            top: 136px;
+            left: 10px;
+            z-index: 999;
+            justify-content: flex-start;
+            max-width: calc(100vw - 350px);
+        }
+        @media (max-width: 600px) {
+            #orderButtons { max-width: calc(100vw - 30px - min(320px, 62vw)); }
+        }
+
         /* Event name banner */
         .event-banner {
             position: fixed;
@@ -1219,6 +1232,8 @@
         <div class="event-name" id="eventBannerName"></div>
         <div class="info-icon">i</div>
     </div>
+    <!-- buttons choosing between named mark orders (e.g. per division), under the banner -->
+    <div id="orderButtons" style="display:none"></div>
 
     <!-- Finish recorder button (admin only) -->
     <button class="finish-btn" id="finishBtn" style="display:none" onclick="openFinishOverlay()" title="Finish Recorder">&#127937;</button>
@@ -1622,7 +1637,7 @@
     <script src="js/utils.js?v=1b6d5619"></script>
     <script src="js/modal.js?v=3260ad1a"></script>
     <script src="js/map-utils.js?v=4c62e6e7"></script>
-    <script src="js/course-order.js?v=f1dad15b"></script>
+    <script src="js/course-order.js?v=0600400e"></script>
     <script src="js/wmm.js?v=b995cae3"></script>
     <script src="js/wind.js?v=e3592b4f"></script>
     <script src="js/wind-graph.js?v=af09b227"></script>
@@ -1996,6 +2011,8 @@
 
         // Data paths for this event (positions, logs, etc.)
         const DATA_BASE = `${EVENT_ID}/`;
+        // named mark order shown (e.g. a division's course), ?order= in the URL; null = the first
+        let orderChoice = urlParams.get('order') || null;
         // live wind under the zoom buttons, when the event has a wind.json
         // live wind: bottom left, just above the map scale
         WindDisplay.init(map, { url: `${DATA_BASE}wind.json`, storageKey: `showWind_${EVENT_ID}`, menuItem: 'menuLiveWind',
@@ -2040,6 +2057,7 @@
                         document.title = `${event.name} - Windsurfer Tracker`;
                         document.getElementById('eventBannerName').textContent = event.name;
                         document.getElementById('eventBanner').style.display = 'block';
+                        positionOrderButtons();
                         applyAdminFeatureFlags();
 
                         // Center map on event home location if available
@@ -2599,6 +2617,9 @@
                 marks: drawingPoints.slice(1, -1),
                 finish: drawingPoints[drawingPoints.length - 1]
             };
+            // a redraw keeps the course's mark orders while they still fit its marks
+            const oldSub = courseData ? CourseOrder.subCourse(courseData, drawingSub) : null;
+            if (oldSub && oldSub.order && CourseOrder.keys({ ...oldSub, marks: drawn.marks })) drawn.order = oldSub.order;
             // with several courses only the one drawn is replaced
             let course = drawn;
             if (drawingMulti()) {
@@ -2653,6 +2674,7 @@
                 if (data.success) {
                     clearCourseDisplay();
                     courseData = null;
+                    updateOrderButtons();
                     updateCourseInfo();
                     updateCourseLengthDisplay();
                     alert('Course deleted');
@@ -2816,8 +2838,9 @@
         function updateCourseLengthDisplay() {
             const el = document.getElementById('courseLengthDisplay');
             if (courseData && courseData.start) {
-                const subs = CourseOrder.subCourses(courseData);
-                const length = calculateCourseLength(courseData);
+                const shown = CourseOrder.forRoute(courseData, orderChoice);
+                const subs = CourseOrder.subCourses(shown);
+                const length = calculateCourseLength(shown);
                 el.textContent = subs.length > 1
                     ? 'Courses: ' + subs.map(x => `${x.letter} ${calculateCourseLength(x.course).toFixed(1)}`).join(', ') + ' km'
                     : `Course: ${length.toFixed(1)} km / ${(length / 1.852).toFixed(1)} nm`;
@@ -2837,6 +2860,7 @@
                 } else {
                     courseData = null;
                     clearCourseDisplay();
+                    updateOrderButtons();
                 }
                 updateCourseInfo();
                 updateCourseLengthDisplay();
@@ -3029,8 +3053,34 @@
         const createMarkIcon = CourseOrder.markIcon;
         const createFinishIcon = CourseOrder.finishIcon;
 
+        // Buttons for a course with named orders (e.g. per division), under the event banner
+        function updateOrderButtons() {
+            const el = document.getElementById('orderButtons');
+            CourseOrder.orderButtons(el, courseData && courseData.start ? courseData : null, orderChoice, pickOrder);
+            positionOrderButtons();
+        }
+        function positionOrderButtons() {
+            const el = document.getElementById('orderButtons');
+            if (el.style.display === 'none') return;
+            const b = document.getElementById('eventBanner').getBoundingClientRect();
+            el.style.top = (b.height ? b.bottom + 8 : 90) + 'px';
+        }
+        window.addEventListener('resize', positionOrderButtons);
+        function pickOrder(name) {
+            orderChoice = name;
+            try {
+                const u = new URL(location.href);
+                u.searchParams.set('order', name);
+                if (u.href !== location.href) history.replaceState(null, '', u.href);
+            } catch (e) { /* e.g. a file: URL */ }
+            if (courseData && courseData.start) displayCourse(courseData);
+            updateCourseLengthDisplay();
+        }
+
         function displayCourse(course) {
             clearCourseDisplay();
+            updateOrderButtons();
+            course = CourseOrder.forRoute(course, orderChoice);
             const multi = CourseOrder.courseCount(course) > 1;
 
             // one longitude copy for every course in the file, so it draws compactly across ±180°
@@ -3068,7 +3118,9 @@
                         popup += legsIn(idx + 1);
                         popup += `<br><button class="popup-edit-btn" onclick="showEditMark(${idx}, ${q})">Edit</button>`;
                         popup += `<button class="popup-move-btn" onclick="startMoveMark(${idx}, ${q})">Move</button>`;
-                        popup += `<button class="popup-split-btn" onclick="splitCourseMark(${idx}, ${q})">Split</button>`;
+                        // split the leg into it: not offered for a mark this order doesn't visit
+                        if (CourseOrder.incomingLegs(c, idx + 1).length)
+                            popup += `<button class="popup-split-btn" onclick="splitCourseMark(${idx}, ${q})">Split</button>`;
                         popup += `<button class="popup-delete-btn" onclick="deleteCourseMark(${idx}, ${q})">Del</button>`;
                     }
                     add(mark, createMarkIcon(name, color, CourseOrder.commentHtml(mark.comment, true)), popup + '</div>');
@@ -3622,7 +3674,7 @@
             }
 
             // new mark in the middle of the leg sailed into this one
-            if (!CourseOrder.splitLeg(cd, markIndex)) return;
+            if (!CourseOrder.splitLeg(cd, markIndex, CourseOrder.resolveOrder(courseData, orderChoice))) return;
 
             // Save to server
             try {
@@ -3678,7 +3730,8 @@
             const cd = editSub();
             if (!cd) return [];
             const key = index === -1 ? 'S' : index === 'finish' ? 'F' : index + 1;
-            const seq = CourseOrder.sequence(cd), out = [];
+            // following the order shown
+            const seq = CourseOrder.sequence(CourseOrder.subCourse(CourseOrder.forRoute(courseData, orderChoice), activeSub)), out = [];
             seq.forEach((e, i) => {
                 if (e.key !== key) return;
                 for (const j of [i - 1, i + 1]) {

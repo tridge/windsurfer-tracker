@@ -122,6 +122,8 @@
             color: #aaa;
             margin-top: 2px;
         }
+        /* buttons choosing between named mark orders (e.g. per division) */
+        #orderButtons { margin-top: 8px; justify-content: flex-start; max-width: 320px; }
         .marker-label {
             position: absolute;
             left: 50%;
@@ -303,7 +305,8 @@
         .edit-user-dialog h3 { margin: 0 0 16px 0; font-size: 16px; }
         .edit-user-dialog label { display: block; font-size: 12px; color: #666; margin-bottom: 4px; }
         .edit-user-dialog input,
-        .edit-user-dialog select {
+        .edit-user-dialog select,
+        .edit-user-dialog #markOrderInput {
             width: 100%; padding: 8px 10px; border: 1px solid #ddd;
             border-radius: 6px; font-size: 14px; margin-bottom: 12px;
         }
@@ -394,6 +397,8 @@
         .admin-toolbar .btn-order { background: #d97706; color: white; }
         .admin-toolbar .btn-order:hover { background: #b45309; }
         .order-help { font-size: 12px; color: #666; margin: -6px 0 10px 0; line-height: 1.4; }
+        #markOrderInput { resize: vertical; font-family: inherit; display: block; box-sizing: border-box; }
+        .order-help code { background: #f1f5f9; padding: 0 3px; border-radius: 3px; }
         .order-error { font-size: 12px; color: #dc2626; font-weight: 600; min-height: 16px; }
         .leg-label div {
             position: absolute; transform: translate(-50%, -50%);
@@ -585,6 +590,7 @@
         <div class="info-detail" id="infoLength"></div>
         <div class="info-detail" id="infoTime" style="display:none"></div>
         <div class="info-detail" id="infoOrder" style="display:none"></div>
+        <div id="orderButtons" style="display:none"></div>
     </div>
 
     <div class="drawing-mode-indicator" id="drawingIndicator">
@@ -681,11 +687,14 @@
                 <select id="markOrderSub" onchange="markOrderSubChanged()"></select>
             </div>
             <label for="markOrderInput">Rounding order</label>
-            <input type="text" id="markOrderInput" placeholder="e.g. S12313F" autocomplete="off"
-                   oninput="validateMarkOrderInput()" onkeydown="if(event.key==='Enter')saveMarkOrder()">
+            <textarea id="markOrderInput" placeholder="e.g. S12313F" autocomplete="off" rows="2" spellcheck="false"
+                   oninput="validateMarkOrderInput()"
+                   onkeydown="if(event.key==='Enter'&&(event.ctrlKey||event.metaKey))saveMarkOrder()"></textarea>
             <div class="order-help">S = start, F = finish, 1-<span id="markOrderMax"></span> = marks.
                 S can be used again to cross the start line mid-race (S123S1234F).
-                Use spaces between numbers above 9 (S 1 10 2 F). Leave blank for S, 1, 2, ... F.</div>
+                Use spaces between numbers above 9 (S 1 10 2 F). Leave blank for S, 1, 2, ... F.<br>
+                Different orders for different groups: name each one, e.g.
+                <code>Div2: S123S1234SF Div4: S123SF</code> (or one per line). Buttons on the map then choose which is shown.</div>
             <div class="order-error" id="markOrderError"></div>
             <div class="btn-row">
                 <button class="btn-cancel" onclick="closeMarkOrder()">Cancel</button>
@@ -837,6 +846,7 @@
                        aria-label="Wind speed for race time estimates"
                        oninput="setWindKnots(+this.value, true)" onchange="setWindKnots(+this.value)">
                 <span id="windSliderValue" class="wind-slider-value">Off</span>
+                <button id="windLiveBtn" class="wind-off-btn" onclick="setWindLive()" title="Use the live wind speed">Live</button>
                 <button id="windOffBtn" class="wind-off-btn" onclick="setWindKnots(null)">Off</button>
             </div>
             <div class="wind-dir-row">
@@ -904,7 +914,7 @@
 
     <script src="js/map-utils.js?v=4c62e6e7"></script>
     <script src="js/wmm.js?v=b995cae3"></script>
-    <script src="js/course-order.js?v=f1dad15b"></script>
+    <script src="js/course-order.js?v=0600400e"></script>
     <script src="js/course-time.js?v=d7202d30"></script>
     <script src="js/zip.js?v=3ef60fa5"></script>
     <script src="js/wind.js?v=e3592b4f"></script>
@@ -915,6 +925,10 @@
         const API_IS_OURS = (() => { try { return new URL(API_BASE, location.href).origin === location.origin; } catch (e) { return false; } })();
         const EVENT_ID = parseInt(urlParams.get('eid')) || 1;
         const EVENT_API = `${API_BASE}/api/event/${EVENT_ID}`;
+        // named mark order shown (e.g. a division's course), ?order= in the URL; null = the first
+        let orderChoice = urlParams.get('order') || null;
+        // course `letter` of a course file as shown: drawn with the chosen order
+        const shownSub = (file, letter) => CourseOrder.subCourse(CourseOrder.forRoute(file, orderChoice), letter);
 
         // Update back link with eid
         document.getElementById('backLink').href = `event.html?eid=${EVENT_ID}`;
@@ -965,7 +979,7 @@
         // live wind bottom left, just above the map scale, when the event has a wind.json
         WindDisplay.init(map, { url: `${EVENT_ID}/wind.json`, storageKey: `showWind_${EVENT_ID}`,
                                 menuItem: 'menuLiveWind', menuCheck: 'chkLiveWind', aboveScale: 'customScale', avoid: ['courseInfoBox'],
-                                onUpdate: () => tfUpdateWindBtn() });
+                                onUpdate: () => { tfUpdateWindBtn(); liveWindUpdated(); } });
 
         const osmLayer = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
             attribution: '© OpenStreetMap contributors',
@@ -1044,13 +1058,49 @@
         }
         applyInfoBox(localStorage.getItem('courseInfoBox') !== '0');
 
-        // Wind speed for the race time estimates: 1-25 kn from the slider, or null (off).
+        // Wind speed for the race time estimates: 1-25 kn from the slider, or null (off, or live).
         // live: while dragging, redraw at most every 150 ms; the menu stays open.
         let windRedrawTimer = null;
         function setWindKnots(kn, live = false) {
             selectedWind = kn === null ? null : Math.max(1, Math.min(25, Math.round(kn)));
-            if (selectedWind === null) localStorage.removeItem('windKnots');
-            else localStorage.setItem('windKnots', String(selectedWind));
+            windOff = selectedWind === null;
+            localStorage.setItem('windKnots', windOff ? 'off' : String(selectedWind));
+            redrawForWind(live);
+        }
+
+        // Estimates from the live wind (the default until a speed is chosen)
+        function setWindLive() {
+            selectedWind = null;
+            windOff = false;
+            localStorage.removeItem('windKnots');
+            redrawForWind(false);
+        }
+
+        // Live wind speed for the estimates (1-25 kn), or null if there's no recent reading
+        function liveWindKnots() {
+            const w = typeof WindDisplay !== 'undefined' ? WindDisplay.current() : null;
+            return w && w.speed_kn >= 0.5 ? Math.max(1, Math.min(25, Math.round(w.speed_kn))) : null;
+        }
+
+        // Wind for the estimates: {kn, live} or null (off, or live with no reading)
+        function estimateWind() {
+            if (selectedWind !== null) return { kn: selectedWind, live: false };
+            if (windOff) return null;
+            const kn = liveWindKnots();
+            return kn === null ? null : { kn, live: true };
+        }
+
+        // Live wind changed: redraw the estimates (not while an editor is open: retried next update)
+        let shownLiveKn = null;
+        function liveWindUpdated() {
+            if (selectedWind !== null || windOff) return;
+            const kn = liveWindKnots();
+            if (kn === shownLiveKn || editorBusy()) return;
+            redrawForWind(false);
+        }
+
+        function redrawForWind(live) {
+            shownLiveKn = selectedWind === null && !windOff ? liveWindKnots() : null;
             updateWindSubmenuSelection();
             clearTimeout(windRedrawTimer);
             windRedrawTimer = setTimeout(() => {
@@ -1090,11 +1140,14 @@
         }
 
         function updateWindSubmenuSelection() {
-            const off = selectedWind === null;
-            if (!off) document.getElementById('windSlider').value = selectedWind;
-            document.getElementById('windSliderValue').textContent = off ? 'Off' : `${selectedWind} kn`;
-            document.querySelector('.wind-slider-row').classList.toggle('off', off);
-            document.getElementById('windOffBtn').style.display = off ? 'none' : '';
+            const manual = selectedWind !== null, live = !manual && !windOff, lk = live ? liveWindKnots() : null;
+            if (manual) document.getElementById('windSlider').value = selectedWind;
+            else if (lk !== null) document.getElementById('windSlider').value = lk;
+            document.getElementById('windSliderValue').textContent = manual ? `${selectedWind} kn`
+                : windOff ? 'Off' : lk !== null ? `Live ${lk} kn` : 'Live (none)';
+            document.querySelector('.wind-slider-row').classList.toggle('off', !manual);
+            document.getElementById('windOffBtn').style.display = windOff ? 'none' : '';
+            document.getElementById('windLiveBtn').style.display = live ? 'none' : '';
         }
 
         function refreshCourses() {
@@ -1256,8 +1309,6 @@
         }
 
         // --- Mark rounding order (shared implementation in js/course-order.js) ---
-        const parseMarkOrder = CourseOrder.parse;
-        const formatMarkOrder = CourseOrder.format;
         const courseOrderKeys = CourseOrder.keys;
         const courseSequence = CourseOrder.sequence;
         const autoRoundingSide = CourseOrder.autoSide;
@@ -1277,6 +1328,8 @@
         }
 
         // remembered like mapType; an old bracket choice becomes its midpoint
+        // chosen speed; null = live wind, or off (windOff) when the user turned the estimates off
+        let windOff = localStorage.getItem('windKnots') === 'off';
         let selectedWind = (() => {
             const v = parseInt(localStorage.getItem('windKnots'), 10);
             if (v >= 1 && v <= 25) return v;
@@ -1456,14 +1509,15 @@
         // leg (CourseTime, js/course-time.js), e.g. "Wind 12kn, 1hr 25min" ('' if none)
         // wind from selectedWindFrom (°T) if set in the Wind menu, else down the first leg
         function formatCourseTime(course) {
-            if (selectedWind === null) return '';
-            const secs = CourseTime.estimate(course, selectedWind, selectedWindFrom);
+            const wind = estimateWind();
+            if (!wind) return '';
+            const secs = CourseTime.estimate(course, wind.kn, selectedWindFrom);
             if (!(secs > 0) || !isFinite(secs)) return '';
             const minutes = Math.round(secs / 60);
             const h = Math.floor(minutes / 60), m = minutes % 60;
             const dur = h > 0 ? `${h}hr ${m}min` : `${m}min`;
             const from = selectedWindFrom === null ? '' : ` from ${String(selectedWindFrom).padStart(3, '0')}°T`;
-            return `Wind ${selectedWind}kn${from}, ${dur}`;
+            return `Wind ${wind.kn}kn${wind.live ? ' (live)' : ''}${from}, ${dur}`;
         }
 
         const darkenColor = CourseOrder.darkenColor;
@@ -1532,7 +1586,10 @@
 
         // opts.preview: non-interactive markers (live move preview)
         // opts.focus: letter of the course being worked on (others faded)
+        let lastDisplay = null;   // {course, opts} last drawn, to redraw with another order
         function displayCourse(course, fit = true, opts = {}) {
+            lastDisplay = { course, opts };
+            course = CourseOrder.forRoute(course, orderChoice);
             clearCourseDisplay();
             const interactive = !opts.preview;
             const ref = displayRef(course);
@@ -1597,7 +1654,9 @@
                     if (editable) {
                         popup += `<br><button class="popup-edit-btn" onclick="showEditMark(${idx}, ${q})">Edit</button>`;
                         popup += `<button class="popup-move-btn" onclick="startMoveMark(${idx}, ${q})">Move</button>`;
-                        popup += `<button class="popup-split-btn" onclick="splitCourseMark(${idx}, ${q})">Split</button>`;
+                        // split the leg into it: not offered for a mark this order doesn't visit
+                        if (CourseOrder.incomingLegs(c, idx + 1).length)
+                            popup += `<button class="popup-split-btn" onclick="splitCourseMark(${idx}, ${q})">Split</button>`;
                         popup += `<button class="popup-delete-btn" onclick="deleteCourseMark(${idx}, ${q})">Del</button>`;
                     }
                     add(mark, createMarkIcon(name, color, CourseOrder.commentHtml(mark.comment, true)), popup + '</div>');
@@ -1683,13 +1742,21 @@
             if (new URLSearchParams(location.search).get('course') === oldName) setCourseUrl(newName);
         }
 
-        // e.g. "Order: S-1-2-F", '' if no custom order
-        function orderSummary(c) {
+        // e.g. "Order: S-1-2-F" or "Order (Div4): S-1-2-S-F", '' if no custom order.
+        // active: the name chosen with the buttons (noted if this course has no such order)
+        function orderSummary(c, active) {
             const keys = courseOrderKeys(c);
-            return keys ? `Order: ${keys.join('-')}` : '';
+            if (!keys) return '';
+            const name = CourseOrder.routeName(c);
+            const note = name && active && name.toLowerCase() !== active.toLowerCase() ? `, no ${active} order` : '';
+            return `Order${name ? ` (${name}${note})` : ''}: ${keys.join('-')}`;
         }
 
-        function updateInfoBox(name, course) {
+        let infoShown = null;   // {name, course} the info box describes
+        function updateInfoBox(name, raw) {
+            infoShown = { name, course: raw };
+            const course = CourseOrder.forRoute(raw, orderChoice);
+            const active = CourseOrder.orderButtons(document.getElementById('orderButtons'), raw, orderChoice, pickOrder);
             const subs = CourseOrder.subCourses(course);
             const multi = subs.length > 1;
             const show = (id, text) => {
@@ -1705,14 +1772,41 @@
                 show('infoMarks', `${marks(course)} + start/finish`);
                 show('infoLength', `Length: ${formatCourseLength(length, 2)}`);
                 show('infoTime', formatCourseTime(course));
-                show('infoOrder', orderSummary(course));
+                show('infoOrder', orderSummary(course, active));
             } else {
                 show('infoMarks', `${subs.length} courses`);
                 show('infoLength', subs.map(s => `${s.letter}: ${marks(s.course)}, ${formatCourseLength(calculateCourseLength(s.course), 2)}`).join('\n'));
                 show('infoTime', subs.map(s => { const t = formatCourseTime(s.course); return t ? `${s.letter}: ${t}` : ''; }).filter(x => x).join('\n'));
-                show('infoOrder', subs.map(s => { const o = orderSummary(s.course); return o ? `${s.letter}: ${o}` : ''; }).filter(x => x).join('\n'));
+                show('infoOrder', subs.map(s => { const o = orderSummary(s.course, active); return o ? `${s.letter}: ${o}` : ''; }).filter(x => x).join('\n'));
             }
             document.getElementById('courseInfoBox').style.display = 'block';
+        }
+
+        // Nothing shown: hide the info box (and its order buttons), forget what was drawn
+        function hideInfoBox() {
+            document.getElementById('courseInfoBox').style.display = 'none';
+            infoShown = null;
+            lastDisplay = null;
+        }
+
+        // A named order button: redraw what's shown (course, preview or transform) with it
+        function pickOrder(name) {
+            orderChoice = name;
+            // a saved version being previewed isn't the library course: leave the link alone
+            const previewing = restoreOpen && document.querySelector('.restore-row.previewing');
+            if (!previewing && selectedCourseName) {
+                try {
+                    // the order belongs to this course: name it too, so the link doesn't follow the newest
+                    const u = new URL(location.href);
+                    u.searchParams.set('order', name);
+                    u.searchParams.set('course', selectedCourseName);
+                    if (u.href !== location.href) history.replaceState(null, '', u.href);
+                } catch (e) { /* e.g. a file: URL */ }
+            }
+            if (transformActive) updateTransformPreview();
+            else if (lastDisplay) displayCourse(lastDisplay.course, false, lastDisplay.opts);
+            if (infoShown && !transformActive) updateInfoBox(infoShown.name, infoShown.course);
+            if (drawingMode) updateDrawingLine();
         }
 
         function onCourseDropdownChange() {
@@ -1850,7 +1944,7 @@
             selectedCourseName = null;
             courseData = null;
             clearCourseDisplay();
-            document.getElementById('courseInfoBox').style.display = 'none';
+            hideInfoBox();
             setCourseUrl(null);
             refreshRaceInfo();
         }
@@ -2292,6 +2386,7 @@
             document.getElementById('btnDrawCourse').classList.add('active');
             document.getElementById('drawingIndicator').classList.add('visible');
             clearCourseDisplay();
+            hideInfoBox();
 
             map.on('click', onDrawingClick);
             map.on('dblclick', onDrawingComplete);
@@ -2322,7 +2417,7 @@
                     selectedCourseName = null;
                     courseData = null;
                     clearCourseDisplay();
-                    document.getElementById('courseInfoBox').style.display = 'none';
+                    hideInfoBox();
                     refreshRaceInfo();
                     await reloadAndReselect();
                 }
@@ -2575,7 +2670,7 @@
                 return;
             }
 
-            if (!CourseOrder.splitLeg(editSub(), markIndex)) return;
+            if (!CourseOrder.splitLeg(editSub(), markIndex, CourseOrder.resolveOrder(courseData, orderChoice))) return;
             await saveSelectedCourse();
         }
 
@@ -2641,7 +2736,7 @@
             clearMoveAngles();
             if (movingPin(movingMarkIndex)) return;  // a pin move doesn't change any leg
             const key = movingMarkIndex === -1 ? 'S' : movingMarkIndex === 'finish' ? 'F' : movingMarkIndex + 1;
-            const seq = courseSequence(CourseOrder.subCourse(course, activeSub));
+            const seq = courseSequence(shownSub(course, activeSub));
             const near = new Set();
             seq.forEach((e, i) => { if (e.key === key) { near.add(i - 1); near.add(i); near.add(i + 1); } });
             const R1 = 34;
@@ -2770,9 +2865,10 @@
         function validateMarkOrderInput() {
             const c = markOrderTarget && CourseOrder.subCourse(markOrderTarget.data, markOrderTarget.letter);
             const nm = c && c.marks ? c.marks.length : 0;
-            const r = parseMarkOrder(document.getElementById('markOrderInput').value, nm);
+            const r = CourseOrder.parseOrders(document.getElementById('markOrderInput').value, nm);
             const err = document.getElementById('markOrderError');
-            err.textContent = r.error || (r.seq ? `${r.seq.join(' → ')}` : 'Default order');
+            err.style.whiteSpace = 'pre-line';
+            err.textContent = r.error || (r.orders ? r.orders.map(o => (o.name ? `${o.name}: ` : '') + o.seq.join(' → ')).join('\n') : 'Default order');
             err.style.color = r.error ? '' : '#059669';
             document.getElementById('markOrderSave').disabled = !!r.error;
             return r;
@@ -2791,7 +2887,7 @@
             const c = CourseOrder.subCourse(courseData, t.letter);
             if (!c) return;
             activeSub = t.letter;
-            if (r.seq) c.order = formatMarkOrder(r.seq);
+            if (r.orders) c.order = CourseOrder.formatOrders(r.orders);
             else delete c.order;
             await saveSelectedCourse();
         }
@@ -2883,7 +2979,7 @@
             restoreOpen = false;
             document.getElementById('restorePanel').classList.remove('visible');
             if (courseData) { displayCourse(courseData, false); updateInfoBox(selectedCourseName, courseData); }
-            else clearCourseDisplay();
+            else { clearCourseDisplay(); hideInfoBox(); }
             editorClosed();
         }
 
@@ -3032,7 +3128,7 @@
         // Align to wind: rotate the course being transformed so its first leg points into the wind
         // (the wind's from-bearing). Only with a live reading under 10 minutes old.
         function tfFirstLegBearing() {
-            const pts = courseSequence(CourseOrder.subCourse(tfResized(), tfSession.target)).map(e => e.pt);
+            const pts = courseSequence(shownSub(tfResized(), tfSession.target)).map(e => e.pt);
             return pts.length >= 2 ? bearingDeg(pts[0], pts[1]) : null;
         }
 
@@ -3293,8 +3389,8 @@
             }
             displayCourse(transformPreview, false, { focus: s.count > 1 ? s.target : null });
             updateInfoBox(s.name, transformPreview);
-            const before = CourseOrder.subCourse(tfResized(), s.target);
-            const after = CourseOrder.subCourse(transformPreview, s.target);
+            const before = shownSub(tfResized(), s.target);
+            const after = shownSub(transformPreview, s.target);
             const decl = courseDeclination(after);
 
             const lenOld = calculateCourseLength(before);
@@ -3567,7 +3663,7 @@
                     closeEditMark();
                     listEl.innerHTML = '<div class="no-courses">No courses available</div>';
                     dropdown.innerHTML = '<option value="">No courses available</option>';
-                    document.getElementById('courseInfoBox').style.display = 'none';
+                    hideInfoBox();
                     clearCourseDisplay();
                     selectedCourseName = null;
                     setCourseUrl(null);

@@ -116,16 +116,129 @@ const CourseOrder = (() => {
         return seq.some(k => typeof k === 'number' && k > 9) ? seq.join(' ') : seq.join('');
     }
 
-    // Custom order of a course as keys, or null if none/invalid
-    function keys(course) {
-        if (!course || !course.order) return null;
-        return parse(course.order, course.marks ? course.marks.length : 0).seq || null;
+    // --- named orders, e.g. different courses for different divisions ---
+    // "Div2: S123S1234SF Div3: S123S1234SF Div4: S123SF", or one "Name: ORDER" per line (or
+    // separated by ';'). A name is one word (no spaces, ':' or ';'): the word just before a ':'.
+    const MAX_ORDERS = 8, ORDER_NAME_MAX = 24;
+    const orderWord = w => /^[SF0-9,\-]+$/i.test(w);
+    const trimSep = t => t.replace(/^[\s;]+|[\s;]+$/g, '');
+
+    // -> {orders: null} (blank) | {orders: [{name, seq}]} (name null for a plain order) | {error}
+    function parseOrders(str, numMarks) {
+        const s = (str || '').trim();
+        if (!s) return { orders: null };
+        if (!s.includes(':')) {
+            const r = parse(s, numMarks);
+            return r.error ? r : { orders: [{ name: null, seq: r.seq }] };
+        }
+        const pieces = s.split(':'), orders = [], seen = new Set();
+        const spaced = n => ({ error: `Names can't contain spaces: "${n}"` });
+        let name = trimSep(pieces[0]);
+        if (/[\s;]/.test(name)) return spaced(name.replace(/[\s;]+/g, ' '));
+        for (let i = 1; i < pieces.length; i++) {
+            let body = pieces[i], next = null;
+            if (i < pieces.length - 1) {
+                // the next name is the last word before the ':'
+                const m = body.match(/^([\s\S]*?)([^\s;]*)[\s;]*$/);
+                body = m[1]; next = m[2];
+                const words = trimSep(body).split(/[\s;]+/);
+                if (words.length > 1 && !orderWord(words[words.length - 1]) && !/[;\n][\s;]*$/.test(body))
+                    return spaced(`${words[words.length - 1]} ${next}`);
+            } else {
+                // still typing the next name: "Div2: S12F Div4"
+                const words = trimSep(body).split(/[\s;]+/), last = words[words.length - 1];
+                if (words.length > 1 && !orderWord(last)) return { error: `"${last}" needs a ":" and its order` };
+            }
+            if (!name) return { error: 'Missing name before ":"' };
+            if (name.length > ORDER_NAME_MAX) return { error: `Name "${name.slice(0, ORDER_NAME_MAX)}…" is too long (max ${ORDER_NAME_MAX})` };
+            if (seen.has(name.toLowerCase())) return { error: `"${name}" is used twice` };
+            seen.add(name.toLowerCase());
+            const bd = trimSep(body);
+            if (!bd) return { error: `${name}: no order given` };
+            const r = parse(bd, numMarks);
+            if (r.error) return { error: `${name}: ${r.error}` };
+            orders.push({ name, seq: r.seq });
+            if (orders.length > MAX_ORDERS) return { error: `At most ${MAX_ORDERS} orders` };
+            name = next;
+        }
+        return { orders };
     }
 
-    // Visiting sequence on the raw mark positions (no pin lines applied)
-    function rawSequence(course) {
+    // Stored form: a plain order as before, named orders one "Name: ORDER" per line
+    function formatOrders(orders) {
+        if (!orders || !orders.length) return '';
+        if (orders.length === 1 && !orders[0].name) return format(orders[0].seq);
+        return orders.map(o => `${o.name}: ${format(o.seq)}`).join('\n');
+    }
+
+    // Parsed orders of a course, or null if none/invalid
+    function orderList(course) {
+        if (!course || !course.order) return null;
+        return parseOrders(course.order, course.marks ? course.marks.length : 0).orders || null;
+    }
+
+    const sameName = (a, b) => !!a && !!b && a.toLowerCase() === b.toLowerCase();
+
+    // The route chosen for a view made by forRoute() (a course file can't set it)
+    const routeOf = new WeakMap();
+
+    // The order a course is drawn with: the one named by forRoute(), else the first
+    function pickOrder(course) {
+        const os = orderList(course);
+        if (!os) return null;
+        const want = routeOf.get(course);
+        return os.find(o => sameName(o.name, want)) || os[0];
+    }
+
+    // Names to choose between across every course in the file (first seen first);
+    // [] unless some course has more than one order
+    function orderNames(course) {
+        const names = [];
+        for (const s of subCourses(course)) {
+            const os = orderList(s.course);
+            if (!os || os.length < 2) continue;
+            os.forEach(o => { if (!names.some(n => sameName(n, o.name))) names.push(o.name); });
+        }
+        return names;
+    }
+
+    // The name a page's choice resolves to for a course file: the matching name
+    // (case-insensitive), else the file's first name; null if there's nothing to choose
+    function resolveOrder(course, chosen) {
+        const names = orderNames(course);
+        return names.find(n => sameName(n, chosen)) || names[0] || null;
+    }
+
+    // View of a course file (all its courses) drawn with the order the page's choice resolves
+    // to; courses without that name use their first order. For display only: never save it.
+    function forRoute(course, chosen) {
+        const name = course ? resolveOrder(course, chosen) : null;
+        if (!name) return course;
+        const view = c => {
+            const v = Object.assign({}, c);
+            routeOf.set(v, name);
+            return v;
+        };
+        const out = view(course);
+        if (Array.isArray(course.extraCourses)) out.extraCourses = course.extraCourses.map(view);
+        return out;
+    }
+
+    // Name of the order a course is drawn with (null for a plain order)
+    const routeName = course => { const o = pickOrder(course); return o ? o.name : null; };
+
+    // Custom order of a course as keys (the chosen named order), or null if none/invalid
+    function keys(course) {
+        const o = pickOrder(course);
+        return o ? o.seq : null;
+    }
+
+    // Visiting sequence on the raw mark positions (no pin lines applied).
+    // first: use the first order whatever is chosen (the physical start/finish lines)
+    function rawSequence(course, first) {
         const nm = course.marks ? course.marks.length : 0;
-        let ks = keys(course);
+        const os = first ? orderList(course) : null;
+        let ks = first ? (os ? os[0].seq : null) : keys(course);
         if (!ks) {
             ks = [];
             if (course.start) ks.push('S');
@@ -147,7 +260,8 @@ const CourseOrder = (() => {
     function pinLine(course, which) {
         const pt = which === 'S' ? course.start : course.finish;
         if (!pt || !pt.pin || !(pt.pin.dist > 0)) return null;
-        const seq = rawSequence(course);
+        // the line is laid once: square to the first order's legs, whichever order is drawn
+        const seq = rawSequence(course, true);
         const i = seq.findIndex(e => e.key === which);
         if (i < 0) return null;
         // nearest point along the course that isn't on top of this one; for the finish,
@@ -370,30 +484,42 @@ const CourseOrder = (() => {
     const sideName = r => ({ port: 'left', starboard: 'right', both: 'both', 'both-port': 'both (shown left)',
                              'both-starboard': 'both (shown right)' }[r] || r);
 
-    // Keep a custom order consistent after inserting a mark at 0-based index
-    // insertIndex between prevKey and nextKey (old numbering)
+    // Rewrite every order of a course with fn(seq) -> seq, keeping the names.
+    // Returns false (order left alone) if the course has no valid order.
+    function rewriteOrders(course, fn) {
+        const os = orderList(course);
+        if (!os) return false;
+        course.order = formatOrders(os.map(o => ({ name: o.name, seq: fn(o.seq) })));
+        return true;
+    }
+
+    // Keep the custom orders consistent after inserting a mark at 0-based index
+    // insertIndex: renumber, and put the new mark between prevKey and nextKey (old
+    // numbering) wherever an order sails that leg
     function insertMark(course, insertIndex, prevKey, nextKey) {
-        const ks = keys(course);
-        if (!ks) return;
         const num = insertIndex + 1;
         const shift = k => typeof k === 'number' && k >= num ? k + 1 : k;
-        const shifted = ks.map(shift);
         const pk = shift(prevKey), nk = shift(nextKey);
-        const out = [];
-        shifted.forEach((k, i) => {
-            out.push(k);
-            if (k === pk && shifted[i + 1] === nk) out.push(num);
+        rewriteOrders(course, ks => {
+            const shifted = ks.map(shift), out = [];
+            shifted.forEach((k, i) => {
+                out.push(k);
+                if (k === pk && shifted[i + 1] === nk) out.push(num);
+            });
+            return out;
         });
-        course.order = format(out);
     }
 
     // Split the leg sailed into a mark (0-based index, or 'finish') with a new mark at
-    // its middle. With a custom order this is the leg into the mark's first visit; the
-    // new mark goes into every occurrence of that leg. Returns false if nothing to split.
-    function splitLeg(course, target) {
+    // its middle. With a custom order this is the leg into the mark's first visit on the
+    // order called `name` (default the first); the new mark goes into every occurrence of
+    // that leg in every order. Returns false if nothing to split.
+    function splitLeg(course, target, name) {
         const key = target === 'finish' ? 'F' : target + 1;
         if (key !== 'F' && !(course.marks && course.marks[target])) return false;
-        const seq = sequence(course);
+        let view = course;
+        if (name) { view = Object.assign({}, course); routeOf.set(view, name); }
+        const seq = sequence(view);
         const i = seq.findIndex(e => e.key === key);
         if (i < 1) return false;
         const a = seq[i - 1].pt, b = seq[i].pt;
@@ -406,19 +532,20 @@ const CourseOrder = (() => {
         return true;
     }
 
-    // Keep a custom order consistent when deleting the 1-based mark num
+    // Keep the custom orders consistent when deleting the 1-based mark num
     // (call before removing the mark)
     function deleteMark(course, num) {
-        const ks = keys(course);
-        if (!ks) { delete course.order; return; }
-        const out = [];
-        for (const k of ks) {
-            if (k === num) continue;
-            const k2 = typeof k === 'number' && k > num ? k - 1 : k;
-            if (out.length && out[out.length - 1] === k2) continue;
-            out.push(k2);
-        }
-        course.order = format(out);
+        const ok = rewriteOrders(course, ks => {
+            const out = [];
+            for (const k of ks) {
+                if (k === num) continue;
+                const k2 = typeof k === 'number' && k > num ? k - 1 : k;
+                if (out.length && out[out.length - 1] === k2) continue;
+                out.push(k2);
+            }
+            return out;
+        });
+        if (!ok) delete course.order;
     }
 
     function legLengthText(a, b) {
@@ -671,9 +798,51 @@ const CourseOrder = (() => {
             if (pt) ends.push(box(lp(pt), 30, 30));
             if (pl) ends.push(box(lp(pl.pin), 16, 16));
         }
+        // every mark icon, including marks this order doesn't visit
+        (course.marks || []).forEach(m => ends.push(box(lp(m), 30, 30)));
         const obstacles = P.map(p => box(p, 30, 30)).concat(arrows.map(p => box(p, 18, 18)), ends);
         const shown = items.filter(it => it.html);
         placeLabels(map, shown, obstacles).forEach((c, i) => add(labelMarker(map, c, shown[i].html)));
+    }
+
+    // --- buttons to choose between named orders ---
+    let orderCss = false;
+    function addOrderCss() {
+        if (orderCss) return;
+        orderCss = true;
+        const st = document.createElement('style');
+        st.textContent = `
+.order-picker { display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; }
+.order-picker button { background: rgba(26, 26, 46, 0.9); color: #e0e0e0; border: 1px solid #555; border-radius: 6px;
+    padding: 0 12px; min-height: 32px; font: 600 13px/1 inherit; font-family: inherit; cursor: pointer; white-space: nowrap;
+    max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.order-picker button:hover { border-color: #aaa; }
+.order-picker button.active { background: #f97316; border-color: #f97316; color: #fff; }
+@media (pointer: coarse) { .order-picker button { min-height: 40px; padding: 0 14px; } }`;
+        document.head.appendChild(st);
+    }
+
+    // Fill el with a button per named order of the course file (hidden if there's no choice).
+    // chosen: the page's chosen name (null = first); onPick(name) on a click.
+    // Returns the name shown as active, or null.
+    function orderButtons(el, course, chosen, onPick) {
+        addOrderCss();
+        const names = orderNames(course);
+        el.classList.add('order-picker');
+        el.textContent = '';
+        el.style.display = names.length ? '' : 'none';
+        if (!names.length) return null;
+        const active = resolveOrder(course, chosen);
+        for (const n of names) {
+            const b = document.createElement('button');
+            b.type = 'button';
+            b.textContent = n;
+            b.title = `Show the ${n} course`;
+            if (n === active) { b.classList.add('active'); b.setAttribute('aria-pressed', 'true'); }
+            b.addEventListener('click', e => { e.stopPropagation(); onPick(n); });
+            el.appendChild(b);
+        }
+        return active;
     }
 
     // --- leg labels with overlap avoidance (screen space, so redrawn on zoom) ---
@@ -974,7 +1143,7 @@ const CourseOrder = (() => {
     const zoomLayer = fn => new (ZoomLayer || (ZoomLayer = makeZoomLayer()))(fn);
 
     return {
-        parse, format, keys, sequence, lengthKm, incomingLegs, incomingLegsHtml, autoSide, markSide, sideName, isBoth, insertMark, deleteMark,
+        parse, format, keys, parseOrders, formatOrders, orderList, orderNames, resolveOrder, forRoute, routeName, orderButtons, sequence, lengthKm, incomingLegs, incomingLegsHtml, autoSide, markSide, sideName, isBoth, insertMark, deleteMark,
         pinLine, pinLayers, pinText, movePinTo, splitLeg, escHtml, commentHtml, safeColor,
         darkenColor, startIcon, markIcon, finishIcon, checkCourse, setColorChoice, MAX_INFO,
         MAX_COURSES, COURSE_COLORS, letterOf, subCourses, subCourse, courseCount, plainCourse, removeCourse, markName,

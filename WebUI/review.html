@@ -8,7 +8,7 @@
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
     <link rel="stylesheet" href="css/common.css?v=192905ff" />
     <link rel="stylesheet" href="css/graphs.css?v=321b758e" />
-    <link rel="stylesheet" href="css/review.css?v=fd7d3151" />
+    <link rel="stylesheet" href="css/review.css?v=9455e08a" />
     <link rel="stylesheet" href="js/flatpickr/flatpickr.min.css?v=1b34a425" />
 </head>
 <body>
@@ -117,6 +117,8 @@
     </div>
 
     <div id="map"></div>
+    <!-- buttons choosing between named mark orders (e.g. per division) -->
+    <div id="orderButtons" style="display:none"></div>
     <button id="map-full-btn" aria-label="Full screen map" title="Full screen map">
         <svg class="icon-expand" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
         <svg class="icon-shrink" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></svg>
@@ -446,7 +448,7 @@
     <script src="js/utils.js?v=1b6d5619"></script>
     <script src="js/modal.js?v=3260ad1a"></script>
     <script src="js/map-utils.js?v=4c62e6e7"></script>
-    <script src="js/course-order.js?v=f1dad15b"></script>
+    <script src="js/course-order.js?v=0600400e"></script>
     <script src="js/zip.js?v=3ef60fa5"></script>
     <script src="js/export.js?v=e0b59685"></script>
     <script src="js/battery_cal.js?v=a78de02a"></script>
@@ -690,7 +692,32 @@
             const course = markEdit ? markEdit.course : (sub && sub.course) || plannedCourse;
             if (course) displayCourse(course, markEdit ? moveCoursePoint : undefined);
             else clearCourseDisplay();
+            CourseOrder.orderButtons(document.getElementById('orderButtons'), course && showCourse ? course : null,
+                                     orderChoice, pickOrder);
             updateMarkEditBar();
+            positionOrderButtons();
+        }
+
+        // A named order button: redraw the course with it (the choice stays for other races)
+        function pickOrder(name) {
+            orderChoice = name;
+            refreshCourseDisplay();
+        }
+
+        // The order buttons (top right of the map, top left on phones) move under the mark edit bar
+        // when it would cover them
+        function positionOrderButtons() {
+            const el = document.getElementById('orderButtons');
+            el.style.top = '';
+            if (el.style.display === 'none') return;
+            const bar = document.getElementById('mark-edit-bar');
+            const r = bar && bar.style.display !== 'none' ? bar.getBoundingClientRect() : null;
+            const o = el.getBoundingClientRect();
+            if (r && r.height && !(r.right <= o.left || o.right <= r.left || r.bottom <= o.top || o.bottom <= r.top)) {
+                // position: absolute on desktop (offset from the page), fixed on phones (viewport)
+                const off = getComputedStyle(el).position === 'fixed' ? 0 : window.pageYOffset;
+                el.style.top = (r.bottom + 6 + off) + 'px';
+            }
         }
 
         const normLon = lon => ((lon + 540) % 360 + 360) % 360 - 180;
@@ -725,6 +752,7 @@
             const sub = isAdmin && selectedSublogIndex().si >= 0 ? selectedSublog : null;
             if (!sub) {
                 bar.style.display = 'none';
+                positionOrderButtons();
                 return;
             }
             const editing = !!markEdit;
@@ -737,6 +765,7 @@
             document.getElementById('mark-edit-save').style.display = editing ? '' : 'none';
             document.getElementById('mark-edit-cancel').style.display = editing ? '' : 'none';
             document.getElementById('mark-edit-reset').style.display = !editing && sub.course ? '' : 'none';
+            positionOrderButtons();
         }
 
         async function startMarkEdit() {
@@ -879,6 +908,9 @@
 
             // Selected race/sublog (by start timestamp)
             if (selectedSublog) params.set('racets', selectedSublog.start_ts);
+
+            // Named mark order shown (e.g. a division's course)
+            if (orderChoice) params.set('order', orderChoice);
 
             // Selected users
             if (selectedUsers.size > 0) {
@@ -1233,6 +1265,9 @@
             return [BatteryCal.correct(entry)];
         }
 
+        // named mark order shown (e.g. a division's course), ?order= in the URL; null = the first
+        let orderChoice = new URLSearchParams(window.location.search).get('order') || null;
+
         // Course display functions
         function clearCourseDisplay() {
             courseMarkers.forEach(m => map.removeLayer(m));
@@ -1250,6 +1285,7 @@
         function displayCourse(course, onMove) {
             clearCourseDisplay();
             if (!showCourse) return;
+            course = CourseOrder.forRoute(course, orderChoice);
             const multi = CourseOrder.courseCount(course) > 1;
 
             // one longitude copy for every course in the file, so it draws compactly across ±180°
@@ -1738,6 +1774,10 @@
             userData = {};
             selectedUsers = new Set();
             document.getElementById('user-list').innerHTML = '<p style="color:#666">Select a log to see users</p>';
+            // and the previous date's course (and its order buttons)
+            currentCourseFile = null;
+            plannedCourse = null;
+            refreshCourseDisplay();
 
             try {
                 // Try to fetch summary file
@@ -6473,6 +6513,7 @@
                 }
                 updateGraphPositions();
                 redrawShownGraphs();
+                positionOrderButtons();
             });
         }
         if (window.ResizeObserver) {

@@ -69,7 +69,7 @@ class Proj:
         self.lat0, self.lon0 = lat, lon; self.kx = 111320*math.cos(math.radians(lat)); self.ky = 110540
     def __call__(self, lat, lon): return ((lon-self.lon0)*self.kx, (lat-self.lat0)*self.ky)
 
-def parse_order(o, nm):
+def _parse_one(o, nm):
     """port of CourseOrder.parse: 'S12313F' or 'S 1 2 10 F' -> ['S', 1, ..., 'F'], None if blank/invalid"""
     o = (o or '').upper().strip()
     if not o: return None
@@ -77,13 +77,54 @@ def parse_order(o, nm):
     seq = []
     for t in toks:
         if t in ('S', 'F'): seq.append(t); continue
-        if not t.isdigit() or not 1 <= int(t) <= nm: return None
+        if not re.fullmatch(r'[0-9]+', t) or not 1 <= int(t) <= nm: return None
         seq.append(int(t))
-    if seq[0] != 'S': seq.insert(0, 'S')
+    if not seq or seq[0] != 'S': seq.insert(0, 'S')
     if seq[-1] != 'F': seq.append('F')
     for i, k in enumerate(seq):
         if (k == 'F' and i != len(seq)-1) or (i and k == seq[i-1]): return None
     return seq
+
+def _trim_sep(t): return re.sub(r'^[\s;]+|[\s;]+$', '', t)
+def _order_word(w): return re.fullmatch(r'[SFsf0-9,\-]+', w) is not None
+def _js_len(t): return len(t.encode('utf-16-le')) // 2
+
+def parse_orders(o, nm):
+    """port of CourseOrder.parseOrders: 'Div2: S123F Div4: S12F' (or one 'Name: ORDER' per line,
+    or ';' separated; names are one word) -> [(name, seq)], a plain order -> [(None, seq)];
+    None if blank/invalid"""
+    o = (o or '').strip()
+    if not o: return None
+    if ':' not in o:
+        seq = _parse_one(o, nm)
+        return [(None, seq)] if seq else None
+    pieces, out, seen = o.split(':'), [], set()
+    name = _trim_sep(pieces[0])
+    if re.search(r'[\s;]', name): return None
+    for i in range(1, len(pieces)):
+        body, nxt = pieces[i], None
+        words = re.split(r'[\s;]+', _trim_sep(body))
+        if i < len(pieces) - 1:
+            m = re.match(r'^([\s\S]*?)([^\s;]*)[\s;]*$', body)
+            body, nxt = m.group(1), m.group(2)
+            words = re.split(r'[\s;]+', _trim_sep(body))
+            if len(words) > 1 and not _order_word(words[-1]) and not re.search(r'[;\n][\s;]*$', body): return None
+        elif len(words) > 1 and not _order_word(words[-1]): return None
+        if not name or _js_len(name) > 24 or name.lower() in seen: return None
+        seen.add(name.lower())
+        b = _trim_sep(body)
+        if not b: return None
+        seq = _parse_one(b, nm)
+        if not seq: return None
+        out.append((name, seq))
+        if len(out) > 8: return None
+        name = nxt
+    return out
+
+def parse_order(o, nm):
+    """the order a course is sailed: the first of its named orders (the JS default)"""
+    os_ = parse_orders(o, nm)
+    return os_[0][1] if os_ else None
 
 def course_seq(c, xy):
     """port of WebUI CourseOrder.sequence/pinLine: [(key, (x,y))] with start/finish pins at
