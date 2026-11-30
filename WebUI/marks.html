@@ -1,0 +1,761 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="theme-color" content="#ffffff">
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
+    <title>Mark Laying</title>
+    <style>
+        /* High contrast for sunlight: solid colours only, no translucency or pale text */
+        :root { --bg: #fff; --fg: #000; --line: #000; --btn: #000; --btnfg: #fff; --ok: #006b00; --warn: #a34a00; --bad: #b00000;
+                --chip: #e6e6e6; --arrow: #000; }
+        body.dark { --bg: #000; --fg: #fff; --line: #fff; --btn: #fff; --btnfg: #000; --ok: #3ddc3d; --warn: #ffb020; --bad: #ff5050;
+                    --chip: #333; --arrow: #fff; }
+        * { box-sizing: border-box; }
+        html, body { margin: 0; height: 100%; }
+        body { background: var(--bg); color: var(--fg); font: 700 18px/1.2 system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+               -webkit-text-size-adjust: 100%; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+        button, select { font: inherit; color: inherit; }
+        .btn { min-height: 56px; min-width: 56px; padding: 0 14px; border: 3px solid var(--line); border-radius: 10px;
+               background: var(--btn); color: var(--btnfg); font-weight: 800; font-size: 20px; cursor: pointer; }
+        .btn.ghost { background: var(--bg); color: var(--fg); }
+        .btn:disabled { opacity: 0.4; }
+        #app { display: flex; flex-direction: column; min-height: 100%; padding: 8px; gap: 8px; }
+        .topbar { display: flex; align-items: center; gap: 8px; }
+        .topbar .title { flex: 1; min-width: 0; }
+        .title .name { font-size: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .title .sub { font-size: 14px; font-weight: 600; }
+        .letters { display: flex; gap: 6px; }
+        .letters button { flex: 1; min-height: 52px; border: 3px solid var(--line); border-radius: 10px; background: var(--bg);
+                          color: var(--fg); font-size: 24px; font-weight: 900; }
+        .letters button.on { background: var(--btn); color: var(--btnfg); }
+        .targetrow { display: flex; gap: 6px; }
+        .targetrow select { flex: 1; min-width: 0; min-height: 56px; border: 3px solid var(--line); border-radius: 10px;
+                            background: var(--bg); font-size: 22px; font-weight: 800; padding: 0 8px; }
+        .readout { flex: 1; display: grid; grid-template-columns: 1fr; gap: 6px; align-content: start; text-align: center; }
+        .tname { font-size: clamp(26px, 8vw, 44px); font-weight: 900; display: flex; align-items: center; justify-content: center; gap: 10px; }
+        .swatch { width: 0.8em; height: 0.8em; border-radius: 50%; border: 3px solid var(--line); flex: none; }
+        .comment { font-size: 17px; font-weight: 600; white-space: pre-wrap; }
+        .dist { font-size: clamp(64px, 24vw, 150px); font-weight: 900; line-height: 1; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+        .dist small { font-size: 0.4em; }
+        .dist2 { font-size: 20px; font-variant-numeric: tabular-nums; }
+        .brg { font-size: clamp(40px, 13vw, 80px); font-weight: 900; line-height: 1; font-variant-numeric: tabular-nums; }
+        .brgT { font-size: 18px; font-weight: 700; }
+        .arrowbox { position: relative; display: flex; flex-direction: column; align-items: center; }
+        #arrow { width: min(46vw, 34vh, 240px); height: min(46vw, 34vh, 240px); }
+        .arrowlbl { font-size: 16px; font-weight: 800; }
+        .rows { font-size: 18px; display: flex; flex-direction: column; gap: 4px; }
+        .station { background: var(--ok); color: #fff; font-size: clamp(28px, 9vw, 48px); font-weight: 900; border-radius: 10px; padding: 8px; }
+        body.dark .station { color: #000; }
+        .banner { border: 4px solid var(--warn); border-radius: 10px; padding: 10px; font-size: 19px; text-align: left; }
+        .banner.bad { border-color: var(--bad); }
+        .banner .btn { margin-top: 8px; }
+        .status { font-size: 16px; font-weight: 700; border-top: 3px solid var(--line); padding-top: 6px; display: flex; flex-wrap: wrap; gap: 4px 14px; }
+        .linkbtn { background: none; border: 0; padding: 0; font: inherit; text-decoration: underline; cursor: pointer; color: inherit; }
+        .ok { color: var(--ok); } .warn { color: var(--warn); } .bad { color: var(--bad); }
+        .weak .dist, .weak .brg { color: var(--warn); }
+        .wind { display: flex; align-items: center; justify-content: center; gap: 10px; border: 3px solid var(--line); border-radius: 10px; padding: 6px; }
+        .wind svg { width: 64px; height: 64px; flex: none; }
+        .wind .wtxt { text-align: left; font-size: 18px; }
+        .wind.old { border-style: dashed; }
+        .coords { font-size: 18px; font-variant-numeric: tabular-nums; }
+        .overlay { position: fixed; inset: 0; background: var(--bg); color: var(--fg); z-index: 10; display: flex; flex-direction: column;
+                   justify-content: flex-start; align-items: stretch; gap: 14px; padding: 20px; text-align: center; overflow: auto; }
+        .overlay > :first-child { margin-top: auto; }   /* centred, but scrolls from the top when tall */
+        .overlay > :last-child { margin-bottom: auto; }
+        .overlay h1 { font-size: 30px; margin: 0; }
+        .overlay p, .overlay li { font-size: 19px; font-weight: 600; text-align: left; }
+        .overlay .btn { min-height: 72px; font-size: 26px; }
+        .hidden { display: none !important; }
+        /* landscape: readout in two columns */
+        .head { display: flex; flex-direction: column; gap: 8px; }
+        @media (orientation: landscape) and (max-height: 600px) {
+            .head { display: grid; grid-template-columns: 1fr 1fr; }
+            .head .letters:not(.hidden) ~ .targetrow { grid-column: 1 / -1; }
+            .tname { display: none; }
+            .comment { font-size: 15px; }
+            .readout { grid-template-columns: 1fr 1fr; align-items: center; }
+            .readout > .full { grid-column: 1 / -1; }
+            .dist { font-size: clamp(48px, 17vh, 120px); }
+            .brg { font-size: clamp(32px, 11vh, 70px); }
+            #arrow { width: min(40vh, 200px); height: min(40vh, 200px); }
+        }
+    </style>
+</head>
+<body>
+<div id="app">
+    <div class="head">
+    <div class="topbar">
+        <a class="btn ghost" id="backBtn" href="courses.html" style="display:flex;align-items:center;text-decoration:none">◀ Course</a>
+        <div class="title"><div class="name" id="courseName">Mark Laying</div><div class="sub" id="courseSub"></div></div>
+        <button class="btn ghost" id="themeBtn" onclick="toggleTheme()" title="Light / dark" aria-label="Light or dark display">☀</button>
+    </div>
+    <div class="letters hidden" id="letters"></div>
+    <div class="targetrow">
+        <button class="btn" onclick="stepTarget(-1)" aria-label="Previous mark">◀</button>
+        <select id="targetSel" onchange="selectTarget(this.value)" aria-label="Mark to lay"></select>
+        <button class="btn" onclick="stepTarget(1)" aria-label="Next mark">▶</button>
+    </div>
+    </div>
+    <div id="moved" class="banner hidden"></div>
+    <div class="readout" id="readout">
+        <div class="full">
+            <div class="tname"><span class="swatch" id="tSwatch"></span><span id="tName">—</span></div>
+            <div class="comment" id="tComment"></div>
+        </div>
+        <div class="full station hidden" id="station">ON STATION</div>
+        <div>
+            <div class="dist" id="dist">—</div>
+            <div class="dist2" id="dist2"></div>
+            <div class="brg" id="brg">—</div>
+            <div class="brgT" id="brgT"></div>
+        </div>
+        <div class="arrowbox">
+            <svg id="arrow" viewBox="-100 -100 200 200" aria-hidden="true">
+                <circle r="94" fill="none" stroke="var(--line)" stroke-width="5"/>
+                <g id="arrowG"><path d="M0,-86 L40,-10 L14,-14 L14,70 L-14,70 L-14,-14 L-40,-10 Z" fill="var(--arrow)"/></g>
+                <g id="northG" class="hidden"><text x="-98" y="-74" font-size="28" font-weight="900" fill="var(--fg)">N↑</text></g>
+            </svg>
+            <div class="arrowlbl" id="arrowLbl"></div>
+        </div>
+        <div class="full rows">
+            <div id="headRow"></div>
+            <div id="compassRow"></div>
+        </div>
+        <div class="full wind hidden" id="wind">
+            <svg viewBox="-20 -20 40 40" aria-hidden="true"><circle r="18" fill="none" stroke="var(--line)" stroke-width="2"/>
+                <path id="windArrow" d="M0,15 L7,-1 L2,-1 L2,-15 L-2,-15 L-2,-1 L-7,-1 Z" fill="var(--fg)"/></svg>
+            <div class="wtxt" id="windTxt"></div>
+        </div>
+        <div class="full">
+            <button class="btn ghost" id="coordsBtn" onclick="toggleCoords()">Show lat/lon</button>
+            <div class="coords hidden" id="coords"></div>
+        </div>
+    </div>
+    <div class="status" id="status"><span id="gpsStatus">GPS: not started</span><button class="linkbtn hidden" id="gpsAction"></button><span id="wakeStatus"></span></div>
+</div>
+
+<div class="overlay hidden" id="startCard">
+    <h1>Mark Laying</h1>
+    <p>This page uses your phone's GPS to steer to each mark, and its compass to show which way the phone is pointing.
+       Hold the phone flat, screen up, with its top towards the bow.</p>
+    <button class="btn" id="startBtn" onclick="startTapped()">Start</button>
+    <p id="startNote"></p>
+</div>
+
+<div class="overlay hidden" id="helpCard">
+    <h1 id="helpTitle">Location is blocked</h1>
+    <div id="helpBody"></div>
+    <button class="btn" onclick="retryLocation()">Try again</button>
+    <button class="btn ghost" onclick="hideHelp()">Continue without GPS</button>
+</div>
+
+<script src="js/wmm.js?v=b995cae3"></script>
+<script src="js/course-order.js?v=20d965d7"></script>
+<script src="js/wind.js?v=6a727a83"></script>
+<script>
+    const params = new URLSearchParams(location.search);
+    const API_BASE = params.get('api') || location.origin;
+    const EVENT_ID = parseInt(params.get('eid')) || 1;
+    const EVENT_API = `${API_BASE}/api/event/${EVENT_ID}`;
+    const COURSE_NAME = params.get('course');           // null: the live course
+    const ORDER = params.get('order');
+    const ON_STATION_M = 5, OFF_STATION_M = 6.5;        // arrival, with hysteresis
+    const GOOD_ACC_M = 20;                              // worse than this: no ON STATION, readout amber
+    const FIX_OLD_S = 30;                               // a still phone may report less often
+    const COMPASS_OLD_MS = 3000;
+    const COG_ON_MS = 0.514, COG_OFF_MS = 0.36;         // 1 kn / 0.7 kn
+    const esc = CourseOrder.escHtml;
+    const wrap = a => ((a % 360) + 360) % 360;
+    const fmt3 = a => String(Math.round(wrap(a)) % 360).padStart(3, '0');
+    const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    const isAndroid = /Android/.test(navigator.userAgent);
+    const num = v => typeof v === 'number' && Number.isFinite(v);
+
+    let file = null, fileTs = null, courseMissing = false, fetchSeq = 0, lastFetchOk = null;
+    let letter = 'A';               // course letter whose marks are listed
+    let target = null;              // accepted target {key, letter, label, pt, color, comment, unavailableWhy}
+    let pending = null;             // {kind: 'moved'|'gone'|'link'}: guidance paused until acknowledged
+    let fix = null;                 // {lat, lon, acc, ts, speed, cog}
+    let gpsError = null, watchId = null;
+    let heading = null;             // {mag, true, ts, src, acc}
+    let headVec = null, headSrc = null, compassSeen = false, compassStarted = 0;
+    let onStation = false, cogOn = false, wakeLock = null, wakeWanted = false;
+
+    // ---------- theme ----------
+    function applyTheme() {
+        const dark = localStorage.getItem('marksDark') === '1';
+        document.body.classList.toggle('dark', dark);
+        document.getElementById('themeBtn').textContent = dark ? '☾' : '☀';
+        document.querySelector('meta[name=theme-color]').content = dark ? '#000000' : '#ffffff';
+    }
+    function toggleTheme() {
+        localStorage.setItem('marksDark', localStorage.getItem('marksDark') === '1' ? '0' : '1');
+        applyTheme();
+    }
+    applyTheme();
+
+    // ---------- back link ----------
+    (() => {
+        const q = new URLSearchParams({ eid: EVENT_ID });
+        if (params.get('api')) q.set('api', params.get('api'));
+        if (COURSE_NAME) q.set('course', COURSE_NAME);
+        if (COURSE_NAME && ORDER) q.set('order', ORDER);
+        const b = document.getElementById('backBtn');
+        b.href = `courses.html?${q}`;
+        b.textContent = COURSE_NAME ? '◀ Course' : '◀ Courses';
+    })();
+
+    // ---------- course and targets ----------
+    async function loadCourse() {
+        const seq = ++fetchSeq;
+        try {
+            let c = null, ts = null, missing = false;
+            if (COURSE_NAME) {
+                const r = await fetch(`${EVENT_API}/courses`, { cache: 'no-cache' });
+                if (!r.ok) throw new Error(`HTTP ${r.status}`);
+                const j = await r.json();
+                const all = j && typeof j.courses === 'object' && j.courses ? j.courses : {};
+                if (Object.prototype.hasOwnProperty.call(all, COURSE_NAME)) { c = all[COURSE_NAME]; ts = c && c.saved; }
+                else missing = true;
+            } else {
+                const r = await fetch(`${EVENT_API}/course`, { cache: 'no-cache' });
+                if (!r.ok) throw new Error(`HTTP ${r.status}`);
+                const j = await r.json();
+                if (j && j.start) { c = j; ts = j.updated; }
+            }
+            if (seq !== fetchSeq) return;   // a newer fetch has started
+            lastFetchOk = Date.now();
+            courseMissing = missing;
+            setFile(c && typeof c === 'object' ? c : null, num(ts) ? ts : null);
+        } catch (e) {
+            if (seq !== fetchSeq) return;
+            console.log('course fetch failed', e);
+            renderHeader(`Can't load the course (${e.message || e})` + (file ? ', showing the last one' : ''));
+        }
+    }
+
+    function subs() { return file ? CourseOrder.subCourses(file) : []; }
+
+    // Positions to lay for one course: its marks, then start, start pin, finish, finish pin
+    function targetsFor(l) {
+        const all = subs(), s = all.find(x => x.letter === l);
+        if (!s) return [];
+        const c = s.course, multi = all.length > 1, out = [];
+        const ok = p => p && num(p.lat) && num(p.lon);
+        (c.marks || []).forEach((m, i) => {
+            const n = CourseOrder.markName(l, i + 1, multi);
+            out.push({ key: `m${i}`, letter: l, label: `Mark ${n}`, short: n, pt: ok(m) ? { lat: m.lat, lon: m.lon } : null,
+                       color: CourseOrder.safeColor(m.color, '#f97316'), comment: m.comment });
+        });
+        const pre = multi ? `${l} ` : '';
+        for (const [w, name, key] of [['S', 'Start', 'start'], ['F', 'Finish', 'finish']]) {
+            const p = w === 'S' ? c.start : c.finish;
+            if (!ok(p)) continue;
+            out.push({ key, letter: l, label: `${pre}${name}`, short: `${pre}${name}`, pt: { lat: p.lat, lon: p.lon },
+                       color: CourseOrder.safeColor(p.color, w === 'S' ? '#22c55e' : '#ec4899'), comment: p.comment });
+            if (p.pin && p.pin.dist > 0) {
+                const pl = CourseOrder.pinLine(c, w);
+                out.push({ key: `${key}pin`, letter: l, label: `${pre}${name} pin`, short: `${pre}${name} pin`,
+                           pt: pl ? { lat: pl.pin.lat, lon: pl.pin.lon } : null,
+                           color: CourseOrder.safeColor(p.pin.color, CourseOrder.safeColor(p.color, '#3b82f6')),
+                           comment: pl ? `${Math.round(p.pin.dist)} m from the ${name.toLowerCase()} mark` : null,
+                           unavailableWhy: pl ? null : `The ${name.toLowerCase()} pin position can't be worked out (no next mark to square the line to)` });
+            }
+        }
+        return out;
+    }
+
+    // Accepted target: the position being steered to. A course update that moves or removes
+    // it pauses guidance until the crew acknowledges (or picks another mark).
+    function sameTarget(a, b) {
+        return a && b && a.key === b.key && a.letter === b.letter &&
+               !!a.pt === !!b.pt && (!a.pt || CourseOrder.distanceKm(a.pt, b.pt) * 1000 <= 1);
+    }
+    function accept(t) {
+        if (t) linkWanted = null;
+        if (!sameTarget(t, target)) onStation = false;
+        target = t || null;
+        if (t) letter = t.letter;
+        try {
+            const u = new URL(location.href);
+            if (subs().length > 1) u.searchParams.set('sub', letter); else u.searchParams.delete('sub');
+            if (t) u.searchParams.set('mark', t.key); else u.searchParams.delete('mark');
+            if (u.href !== location.href) history.replaceState(null, '', u.href);
+        } catch (e) { /* file: URL */ }
+    }
+
+    let linkWanted = { sub: params.get('sub'), mark: params.get('mark') };   // first load only
+    function setFile(c, ts) {
+        file = c; fileTs = ts;
+        const letters = subs().map(x => x.letter);
+        const firstOf = l => targetsFor(l)[0] || null;
+        if (linkWanted && file) {
+            // the link's mark: kept (and left in the URL) until it resolves or the crew picks one
+            const w = linkWanted;
+            const l = (w.sub || 'A').toUpperCase();
+            const t = letters.includes(l) ? (w.mark ? targetsFor(l).find(x => x.key === w.mark) : firstOf(l)) : null;
+            if (t) { linkWanted = null; letter = l; accept(t); }
+            else if (w.sub || w.mark) {
+                letter = letters.includes(l) ? l : letters[0];
+                target = null;
+                pending = { kind: 'link', text: `The mark in this link (${esc(w.sub && letters.length > 1 ? w.sub + ' ' : '')}${esc(w.mark || '')}) isn't in the course now. Choose a mark to lay.` };
+            } else { linkWanted = null; letter = letters[0]; accept(firstOf(letter)); }
+        } else if (linkWanted) {
+            letter = 'A';
+        } else if (target) {
+            const cur = letters.includes(target.letter) ? targetsFor(target.letter).find(x => x.key === target.key) : null;
+            if (!cur) pending = { kind: 'gone', label: target.label };
+            else if (!sameTarget(cur, target)) pending = { kind: 'moved', cur, from: target.pt,
+                m: cur.pt && target.pt ? CourseOrder.distanceKm(target.pt, cur.pt) * 1000 : null };
+            else {
+                if (pending && pending.kind !== 'link') pending = null;   // put back as it was
+                letter = cur.letter;
+                // names/comments may change; the accepted position stays the baseline, so small
+                // edits can't add up to a move without a prompt
+                target = { ...cur, pt: target.pt };
+            }
+            if (!letters.includes(letter)) letter = letters[0] || 'A';
+        } else {
+            if (!letters.includes(letter)) letter = letters[0] || 'A';
+            if (!pending && file) accept(firstOf(letter));
+        }
+        renderLetters();
+        renderTargets();
+        renderHeader();
+        renderMoved();
+        update();
+    }
+
+    function renderHeader(err) {
+        const n = document.getElementById('courseName'), sub = document.getElementById('courseSub');
+        if (courseMissing) {
+            n.textContent = `Course "${COURSE_NAME}" not found`;
+            sub.innerHTML = `It may have been renamed or deleted. <a href="${esc(liveHref())}" style="color:inherit">Use the live course</a> or go back to choose one.`;
+            return;
+        }
+        n.textContent = !file ? (COURSE_NAME ? COURSE_NAME : 'No live course') : (COURSE_NAME || 'Live course');
+        const t = fileTs ? new Date(fileTs * 1000) : null;
+        const when = t ? `${COURSE_NAME ? 'saved' : 'updated'} ${t.toLocaleDateString([], { day: 'numeric', month: 'short' })} ${t.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : '';
+        const checked = lastFetchOk ? `, last checked ${new Date(lastFetchOk).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : '';
+        sub.textContent = err ? `${when ? when + ' · ' : ''}${err}${file ? checked : ''}` : when;
+        sub.className = 'sub' + (err ? ' bad' : '');
+    }
+
+    function liveHref() {
+        const q = new URLSearchParams({ eid: EVENT_ID });
+        if (params.get('api')) q.set('api', params.get('api'));
+        return `marks.html?${q}`;
+    }
+
+    function renderLetters() {
+        const el = document.getElementById('letters'), all = subs();
+        el.classList.toggle('hidden', all.length < 2);
+        el.innerHTML = all.map(s => `<button class="${s.letter === letter ? 'on' : ''}" onclick="selectLetter('${s.letter}')"
+            style="border-color:${s.color}" aria-label="Course ${s.letter}">${s.letter}</button>`).join('');
+    }
+
+    function selectLetter(l) {
+        if (l === letter && target && target.letter === l && !pending) return;
+        letter = l;
+        pending = null;
+        const list = targetsFor(letter);
+        accept(list[0] || null);
+        renderLetters();
+        renderTargets();
+        renderMoved();
+        update();
+    }
+
+    function renderTargets() {
+        const sel = document.getElementById('targetSel'), list = targetsFor(letter);
+        sel.innerHTML = list.length ? list.map(t => `<option value="${esc(t.key)}">${esc(t.label)}${t.pt ? '' : ' (no position)'}</option>`).join('')
+                                    : `<option value="">${file ? 'No marks in this course' : courseMissing ? 'Course not found' : 'No course'}</option>`;
+        // nothing selected while the accepted target isn't in this list (removed, or another course)
+        sel.value = target && target.letter === letter && !(pending && pending.kind === 'gone') ? target.key : '';
+        if (sel.value === '' && list.length) sel.selectedIndex = -1;
+    }
+
+    function selectTarget(key) {
+        const t = targetsFor(letter).find(x => x.key === key);
+        if (!t) return;
+        pending = null;
+        accept(t);
+        renderTargets();
+        renderMoved();
+        update();
+    }
+
+    function stepTarget(d) {
+        const list = targetsFor(letter);
+        if (!list.length) return;
+        const i = target && target.letter === letter ? list.findIndex(t => t.key === target.key) : -1;
+        selectTarget(list[i < 0 ? (d > 0 ? 0 : list.length - 1) : (i + d + list.length) % list.length].key);
+    }
+
+    const ptText = p => p ? `${ddm(p.lat, 'N', 'S')} ${ddm(p.lon, 'E', 'W')}` : 'no position';
+    function renderMoved() {
+        const el = document.getElementById('moved');
+        el.classList.toggle('hidden', !pending);
+        document.getElementById('readout').classList.toggle('hidden', !!pending);
+        if (!pending) return;
+        if (pending.kind === 'moved') {
+            el.innerHTML = `${esc(pending.cur.label)} has ${pending.m !== null ? `moved ${Math.round(pending.m)} m` : 'changed'} in the course.` +
+                `<br>Was: ${ptText(pending.from)}<br>Now: ${ptText(pending.cur.pt)}` +
+                `<br><button class="btn" onclick="ackMoved()">OK, steer to the new position</button>`;
+        } else if (pending.kind === 'gone') {
+            el.innerHTML = `${esc(pending.label)} is no longer in the course. Choose a mark to lay.`;
+        } else {
+            el.innerHTML = pending.text;
+        }
+        el.className = 'banner' + (pending.kind === 'moved' ? '' : ' bad');
+    }
+
+    function ackMoved() {
+        if (!pending || pending.kind !== 'moved') return;
+        const t = pending.cur;
+        pending = null;
+        accept(t);
+        renderTargets();
+        renderMoved();
+        update();
+    }
+
+    // ---------- GPS ----------
+    function startWatch() {
+        if (!window.isSecureContext) { gpsError = { code: 'insecure' }; update(); return; }
+        if (!('geolocation' in navigator)) { gpsError = { code: 'none' }; update(); return; }
+        if (watchId !== null) navigator.geolocation.clearWatch(watchId);
+        gpsError = null;
+        watchId = navigator.geolocation.watchPosition(onPos, onPosErr, { enableHighAccuracy: true, maximumAge: 0, timeout: 30000 });
+        update();
+    }
+
+    function onPos(p) {
+        const c = p.coords;
+        fix = { lat: c.latitude, lon: c.longitude, acc: c.accuracy, ts: p.timestamp || Date.now(),
+                speed: num(c.speed) ? c.speed : null, cog: num(c.heading) ? c.heading : null };
+        gpsError = null;
+        hideHelp(true);
+        update();
+    }
+
+    function onPosErr(e) {
+        gpsError = { code: e.code, message: e.message };
+        if (e.code === 1) { fix = null; onStation = false; showHelp(); }   // permission gone: nothing to steer by
+        update();
+    }
+
+    function showHelp() {
+        const b = document.getElementById('helpBody');
+        const android = `<ol><li>Tap the icon to the left of the web address, then <b>Permissions</b> (or Site settings) → <b>Location</b> → <b>Allow</b>.</li>
+            <li>Check the phone's Location is on (swipe down from the top), and in Settings → Apps → Chrome → Permissions → Location: <b>Allow while using</b>, with <b>Precise</b> on.</li>
+            <li>Then tap Try again (or reload the page).</li></ol>`;
+        const ios = `<ol><li>Settings → Privacy &amp; Security → <b>Location Services</b>: on; and in that list <b>Safari Websites</b>: <b>While Using</b>, with <b>Precise Location</b> on.</li>
+            <li>In Safari tap <b>aA</b> (or the icon by the address) → Website Settings → <b>Location</b> → <b>Allow</b> (or Ask).</li>
+            <li>Then tap Try again (or reload the page).</li></ol>`;
+        b.innerHTML = `<p>The browser isn't letting this page use your location, which it needs to steer to the marks.</p>` +
+            (isIOS ? ios : isAndroid ? android : `<p><b>Android:</b></p>${android}<p><b>iPhone:</b></p>${ios}`);
+        document.getElementById('helpCard').classList.remove('hidden');
+    }
+    function hideHelp() { document.getElementById('helpCard').classList.add('hidden'); }
+    function retryLocation() { hideHelp(); startWatch(); }
+
+    // ---------- compass ----------
+    // Screen rotation, clockwise degrees (0 portrait)
+    function screenAngle() {
+        const a = screen.orientation && num(screen.orientation.angle) ? screen.orientation.angle
+                : num(window.orientation) ? window.orientation : 0;
+        return wrap(a);
+    }
+
+    // Heading of the screen's top edge (screen rotated by angle) from an orientation (alpha, beta, gamma):
+    // device vector -> earth (x east, y north, z up) is Rz(alpha) Rx(beta) Ry(gamma). Null when the
+    // top edge points steeply up or down: the phone should be held flat-ish.
+    const MIN_TOP_H = 0.34;   // cos 70°
+    function headingFromEuler(alpha, beta, gamma, angle = screenAngle()) {
+        const r = Math.PI / 180, ca = Math.cos(alpha * r), sa = Math.sin(alpha * r), cb = Math.cos(beta * r), sb = Math.sin(beta * r),
+              cg = Math.cos(gamma * r), sg = Math.sin(gamma * r);
+        const R = [[ca * cg - sa * sb * sg, -sa * cb, ca * sg + sa * sb * cg],
+                   [sa * cg + ca * sb * sg, ca * cb, sa * sg - ca * sb * cg],
+                   [-cb * sg, sb, cb * cg]];
+        const toEarth = v => R.map(row => row[0] * v[0] + row[1] * v[1] + row[2] * v[2]);
+        const s = angle * r;
+        const e = toEarth([Math.sin(s), Math.cos(s), 0]);         // top edge of the screen as shown
+        if (Math.hypot(e[0], e[1]) < MIN_TOP_H) return null;       // tilted over 70°: no reliable heading
+        return wrap(Math.atan2(e[0], e[1]) / r);
+    }
+
+    function onOrientation(ev, src) {
+        let mag = null, acc = null;
+        if (num(ev.webkitCompassHeading) && ev.webkitCompassHeading >= 0) {
+            // iOS: magnetic, of the phone's natural top (tilt compensated by iOS)
+            if (num(ev.webkitCompassAccuracy) && ev.webkitCompassAccuracy < 0) return;
+            // landscape: turn by the attitude from the natural top to the screen top (just the
+            // screen angle when flat); alpha here is relative, so only the difference is used
+            const a = screenAngle();
+            let turn = a;
+            if (a && num(ev.alpha) && num(ev.beta) && num(ev.gamma)) {
+                const h0 = headingFromEuler(ev.alpha, ev.beta, ev.gamma, 0), h1 = headingFromEuler(ev.alpha, ev.beta, ev.gamma, a);
+                if (h0 !== null && h1 !== null) turn = h1 - h0;
+            }
+            mag = wrap(ev.webkitCompassHeading + turn);
+            acc = num(ev.webkitCompassAccuracy) ? ev.webkitCompassAccuracy : null;
+            src = 'ios';
+        } else if (src === 'abs' && num(ev.alpha) && num(ev.beta) && num(ev.gamma)) {
+            // Android absolute orientation: referenced to magnetic north (the sensor's geomagnetic frame)
+            mag = headingFromEuler(ev.alpha, ev.beta, ev.gamma);
+            if (mag === null) { tiltedAt = Date.now(); heading = null; scheduleUpdate(); return; }
+        } else if (src === 'abs' && num(ev.alpha)) {
+            mag = wrap(360 - ev.alpha + screenAngle());
+        }
+        if (mag === null) return;
+        compassSeen = true;
+        if (headSrc !== src || !heading || Date.now() - heading.ts > COMPASS_OLD_MS) headVec = null;   // fresh start after a gap
+        headSrc = src;
+        // smooth on the unit vector (no 359/0 jump)
+        const v = [Math.sin(mag * Math.PI / 180), Math.cos(mag * Math.PI / 180)];
+        headVec = headVec ? [headVec[0] * 0.7 + v[0] * 0.3, headVec[1] * 0.7 + v[1] * 0.3] : v;
+        heading = { mag: wrap(Math.atan2(headVec[0], headVec[1]) * 180 / Math.PI), ts: Date.now(), src, acc };
+        scheduleUpdate();
+    }
+
+    let compassListening = false;
+    function listenCompass() {
+        if (compassListening) return;
+        compassListening = true;
+        compassStarted = Date.now();
+        if ('ondeviceorientationabsolute' in window) window.addEventListener('deviceorientationabsolute', e => onOrientation(e, 'abs'));
+        else window.addEventListener('deviceorientation', e => onOrientation(e, e.absolute ? 'abs' : 'rel'));
+        const onRot = () => { headVec = null; heading = null; scheduleUpdate(); };
+        if (screen.orientation && screen.orientation.addEventListener) screen.orientation.addEventListener('change', onRot);
+        window.addEventListener('orientationchange', onRot);
+    }
+
+    const needsIOSPermission = () => isIOS && window.DeviceOrientationEvent && typeof DeviceOrientationEvent.requestPermission === 'function';
+    let compassDenied = false, compassError = false, tiltedAt = 0;
+    function askCompass() {
+        // must be called straight from a tap, before any await
+        compassError = false;
+        if (!needsIOSPermission()) { listenCompass(); return Promise.resolve(); }
+        return DeviceOrientationEvent.requestPermission().then(p => {
+            compassDenied = p !== 'granted';
+            if (!compassDenied) listenCompass();
+            update();
+        }).catch(e => { compassError = true; console.log('compass permission', e); update(); });
+    }
+
+    // ---------- screen wake lock ----------
+    let wakeAsking = false;
+    async function requestWake() {
+        wakeWanted = true;
+        if (!('wakeLock' in navigator)) { renderWake(); return; }
+        if (wakeLock || wakeAsking || document.visibilityState !== 'visible') return;
+        wakeAsking = true;
+        try {
+            const l = await navigator.wakeLock.request('screen');
+            wakeLock = l;
+            l.addEventListener('release', () => { if (wakeLock === l) wakeLock = null; renderWake(); });
+        } catch (e) { console.log('wake lock', e); }
+        wakeAsking = false;
+        renderWake();
+    }
+    function renderWake() {
+        const el = document.getElementById('wakeStatus');
+        el.textContent = !wakeWanted ? '' : wakeLock ? 'Screen kept on' : 'Screen may sleep';
+        el.className = wakeLock ? '' : 'warn';
+    }
+
+    // ---------- start ----------
+    function startTapped() {
+        const p = askCompass();            // iOS: first, inside the tap
+        document.getElementById('startCard').classList.add('hidden');
+        startWatch();
+        requestWake();
+        return p;
+    }
+
+    async function init() {
+        let granted = false;
+        try {
+            if (navigator.permissions && navigator.permissions.query) {
+                const st = await navigator.permissions.query({ name: 'geolocation' });
+                granted = st.state === 'granted';
+            }
+        } catch (e) { /* not supported: ask with the Start button */ }
+        if (granted) {
+            startWatch();
+            if (!needsIOSPermission()) listenCompass();
+            requestWake();
+        } else {
+            document.getElementById('startCard').classList.remove('hidden');
+        }
+    }
+
+    document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') {
+            if (wakeWanted) requestWake();
+            loadCourse();
+            WindDisplay.poll();
+            update();
+        }
+    });
+    window.addEventListener('pageshow', () => { if (wakeWanted) requestWake(); });
+
+    // ---------- display ----------
+    let updateQueued = false;
+    function scheduleUpdate() {
+        if (updateQueued) return;
+        updateQueued = true;
+        setTimeout(() => { updateQueued = false; update(); }, 200);   // at most 5 a second
+    }
+
+    function fmtDist(m) {
+        if (m < 1000) return { big: `${Math.round(m)}<small> m</small>`, small: '' };
+        return { big: `${(m / 1852).toFixed(2)}<small> nm</small>`, small: `${Math.round(m)} m` };
+    }
+
+    // degrees and decimal minutes, e.g. 37°59.765′S; longitude normalised to ±180
+    function ddm(v, pos, neg) {
+        if (pos === 'E') v = ((v + 180) % 360 + 360) % 360 - 180;
+        const thou = Math.round(Math.abs(v) * 60000), d = Math.floor(thou / 60000), m = (thou - d * 60000) / 1000;
+        return `${d}°${m.toFixed(3).padStart(6, '0')}′${v < 0 ? neg : pos}`;
+    }
+    const normLon = v => ((v + 180) % 360 + 360) % 360 - 180;
+    // set innerHTML only when it changes, so a focused or half-tapped button isn't replaced
+    function setHtml(el, h, cls) {
+        if (el._h !== h) { el.innerHTML = h; el._h = h; }
+        if (cls !== undefined) el.className = cls;
+    }
+
+    let coordsShown = false;
+    function toggleCoords() { coordsShown = !coordsShown; update(); }
+
+    function update() {
+        const now = Date.now();
+        const t = target, pt = t && t.pt;
+        // target heading
+        document.getElementById('tName').textContent = t ? t.label : file ? '—' : '';
+        document.getElementById('tSwatch').style.background = t ? t.color : 'transparent';
+        document.getElementById('tSwatch').classList.toggle('hidden', !t);
+        const cm = t && (t.unavailableWhy || t.comment);
+        document.getElementById('tComment').innerHTML = cm ? CourseOrder.commentHtml(cm) || '' : '';
+        document.getElementById('coordsBtn').textContent = coordsShown ? 'Hide lat/lon' : 'Show lat/lon';
+        document.getElementById('coords').classList.toggle('hidden', !coordsShown);
+        document.getElementById('coords').innerHTML = pt
+            ? `${ddm(pt.lat, 'N', 'S')} ${ddm(pt.lon, 'E', 'W')}<br>${pt.lat.toFixed(6)}, ${normLon(pt.lon).toFixed(6)}` : 'No position';
+
+        // fix quality
+        const age = fix ? Math.max(0, (now - fix.ts) / 1000) : null;
+        const fresh = fix && age <= FIX_OLD_S;
+        const good = fresh && num(fix.acc) && fix.acc <= GOOD_ACC_M;
+        const gs = document.getElementById('gpsStatus');
+        let gq = '', gqc = '', action = null;
+        if (gpsError && gpsError.code === 'insecure') setHtml(gs, 'GPS needs a secure (https) page', 'bad');
+        else if (gpsError && gpsError.code === 'none') setHtml(gs, 'This browser has no GPS access', 'bad');
+        else if (gpsError && gpsError.code === 1) { setHtml(gs, 'Location blocked', 'bad'); action = 'help'; }
+        else if (!fix) {
+            setHtml(gs, watchId === null ? 'GPS: not started' : gpsError ? 'No GPS fix yet: check Location is on and the sky is clear' : 'Waiting for GPS…', 'warn');
+            if (gpsError) action = 'restart';
+        } else {
+            gq = `GPS ±${Math.round(fix.acc)} m` + (age >= 3 ? ` · ${Math.round(age)} s ago` : '') + (!fresh ? ' · OLD' : !good ? ' · WEAK' : '');
+            gqc = fresh && good ? 'ok' : fresh ? 'warn' : 'bad';
+            setHtml(gs, gq, gqc);
+            if (!fresh || gpsError) action = 'restart';
+        }
+        const ga = document.getElementById('gpsAction');
+        ga.classList.toggle('hidden', !action);
+        if (action && ga.dataset.act !== action) {
+            ga.dataset.act = action;
+            ga.textContent = action === 'help' ? 'How to fix' : 'Restart GPS';
+            ga.onclick = action === 'help' ? showHelp : retryLocation;
+        }
+        document.getElementById('readout').classList.toggle('weak', !!fix && !good);
+
+        const D = fix ? wmmDeclination(fix.lat, fix.lon) : null;
+        // heading sources
+        const compassFresh = heading && now - heading.ts <= COMPASS_OLD_MS;
+        const hTrue = compassFresh && D !== null ? wrap(heading.mag + D) : null;
+        if (fix && num(fix.speed)) cogOn = cogOn ? fix.speed >= COG_OFF_MS : fix.speed >= COG_ON_MS;
+        else cogOn = false;
+        const cog = fresh && cogOn && num(fix.cog) ? fix.cog : null;
+
+        const dist = document.getElementById('dist'), dist2 = document.getElementById('dist2'),
+              brg = document.getElementById('brg'), brgT = document.getElementById('brgT');
+        let rel = null, lbl = '', north = false;
+        if (pt && fix) {
+            const m = CourseOrder.distanceKm(fix, pt) * 1000, bT = CourseOrder.bearingDeg(fix, pt);
+            const f = fmtDist(m);
+            dist.innerHTML = f.big;
+            setHtml(dist2, [f.small, gq ? `<span class="${gqc}">${gq}</span>` : ''].filter(Boolean).join(' · '));
+            brg.textContent = D !== null ? `${fmt3(bT - D)}°M` : `${fmt3(bT)}°T`;
+            brgT.textContent = D !== null ? `${fmt3(bT)}°T · variation ${Math.abs(D).toFixed(1)}°${D >= 0 ? 'E' : 'W'}` : 'magnetic variation unknown';
+            // ON STATION only on a fresh, good fix
+            onStation = good && (onStation ? m <= OFF_STATION_M : m <= ON_STATION_M);
+            const inside = num(fix.acc) && m < fix.acc;
+            if (!fresh) { lbl = 'GPS position is old: no arrow'; }
+            else if (inside) { lbl = `Within GPS error (±${Math.round(fix.acc)} m)`; }
+            else if (hTrue !== null) { rel = bT - hTrue; lbl = 'Arrow: relative to the phone'; }
+            else if (cog !== null) { rel = bT - cog; lbl = 'Arrow: relative to boat track'; }
+            else { rel = bT; north = true; lbl = 'Arrow: north up (no compass)'; }
+        } else {
+            onStation = false;
+            dist.textContent = '—'; setHtml(dist2, '');
+            brg.textContent = '—'; brgT.textContent = t && !pt ? 'This mark has no position' : '';
+            lbl = '';
+        }
+        document.getElementById('station').classList.toggle('hidden', !onStation);
+        document.getElementById('station').textContent = onStation ? `ON STATION · ±${Math.round(fix.acc)} m` : '';
+        document.getElementById('arrowG').setAttribute('transform', `rotate(${rel === null ? 0 : wrap(rel)})`);
+        document.getElementById('arrowG').classList.toggle('hidden', rel === null);
+        document.getElementById('northG').classList.toggle('hidden', !north);
+        document.getElementById('arrowLbl').textContent = lbl;
+
+        // heading rows
+        const hr = [];
+        if (compassFresh) hr.push(`Phone ${fmt3(heading.mag)}°M` + (heading.acc > 20 ? ` (±${Math.round(heading.acc)}°)` : ''));
+        if (fresh && cogOn && num(fix.cog)) hr.push(`Track ${D !== null ? fmt3(fix.cog - D) + '°M' : fmt3(fix.cog) + '°T'} · ${(fix.speed / 0.514444).toFixed(1)} kn`);
+        else if (fresh && num(fix.speed)) hr.push(`${(fix.speed / 0.514444).toFixed(1)} kn`);
+        document.getElementById('headRow').textContent = hr.join(' · ');
+        const cr = document.getElementById('compassRow');
+        if (needsIOSPermission() && !compassListening) {
+            setHtml(cr, compassDenied ? 'Compass access refused. To allow it, close Safari completely and reopen this page (if that doesn\'t help: Settings → Apps → Safari → Advanced → Website Data, remove this site)'
+                : (compassError ? "Couldn't turn on the compass. " : '') + '<button class="btn" onclick="askCompass()">Enable compass</button>',
+                compassDenied ? 'bad' : 'warn');
+        } else if (compassListening && !compassFresh && now - tiltedAt < 1500) {
+            setHtml(cr, 'Hold the phone flatter for the compass', 'warn');
+        } else if (compassListening && !compassFresh && now - compassStarted > COMPASS_OLD_MS) {
+            setHtml(cr, compassSeen ? 'Compass not updating' : 'No compass on this device: the arrow uses the boat track when moving', 'warn');
+        } else setHtml(cr, '', 'warn');
+
+        renderWind(hTrue);
+    }
+
+    // ---------- wind ----------
+    function renderWind(hTrue) {
+        const el = document.getElementById('wind'), w = WindDisplay.reading();
+        el.classList.toggle('hidden', !w);
+        if (!w) return;
+        const st = w.station, Dw = num(st.lat) && num(st.lon) ? wmmDeclination(st.lat, st.lon) : (fix ? wmmDeclination(fix.lat, fix.lon) : null);
+        // arrow head down at 0: the way the wind blows; turned to the phone heading when there is one
+        const rot = hTrue !== null ? wrap(w.dir - hTrue) : wrap(w.dir);
+        document.getElementById('windArrow').setAttribute('transform', `rotate(${rot})`);
+        const ageTxt = w.age === null ? 'time unknown' : w.age < 90 ? 'now' : `${Math.round(w.age / 60)} min old`;
+        document.getElementById('windTxt').innerHTML =
+            `Wind ${w.speed_kn.toFixed(1)} kn` + (w.gust_kn !== null ? `, gust ${w.gust_kn.toFixed(1)}` : '') +
+            `<br>from ${Dw !== null ? `${fmt3(w.dir - Dw)}°M (${fmt3(w.dir)}°T)` : `${fmt3(w.dir)}°T`}` +
+            `<br><span class="${w.old ? 'warn' : ''}">${st.name ? esc(st.name) + ' · ' : ''}${ageTxt}${!w.obsKnown && w.age !== null ? ' (fetch)' : ''}</span>` +
+            `<br><span style="font-size:14px">arrow: the way the wind blows, ${hTrue !== null ? 'relative to the phone' : 'north up'}</span>`;
+        el.classList.toggle('old', w.old);
+    }
+
+    WindDisplay.init(null, { url: `${EVENT_ID}/wind.json`, onUpdate: () => update() });
+    loadCourse();
+    setInterval(loadCourse, 60000);
+    setInterval(update, 1000);       // fix and compass ages
+    update();
+    init();
+</script>
+</body>
+</html>

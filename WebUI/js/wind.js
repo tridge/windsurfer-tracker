@@ -11,8 +11,12 @@
 //   aboveScale: id of a scale element at the bottom left: keep the box just above it
 //   avoid:      ids of other boxes to stay clear of (moves up above any visible one it would overlap)
 //   onUpdate:   called after each poll/age refresh (e.g. to show controls that use current())
+//   With map null there's no box: just the polling, onUpdate and reading() (e.g. marks.html).
 // WindDisplay.current(): { dir, speed_kn, age } while the reading is under 10 minutes old, else null.
 //   dir is where the wind comes from, °T: the 10 minute average when the station gives one.
+// WindDisplay.reading(): the latest reading for display, however old, or null if there is none:
+//   { dir (instantaneous, °T from), avg (10 min average or null), speed_kn, gust_kn, age (s, null if
+//     unknown), obsKnown, old (over 10 minutes), station: {name, lat, lon} }
 const WindDisplay = (() => {
     const POLL_MS = 60000;
     const OLD_S = 600;            // older than this: shown as "N minutes old", faded, not used
@@ -91,6 +95,20 @@ const WindDisplay = (() => {
         if (chk) chk.textContent = shown ? '✓' : '';
     }
 
+    function reading() {
+        const d = data;
+        if (!d || !num(d.dir_deg) || !num(d.speed_kn)) return null;
+        const sane = t => num(t) && t - Date.now() / 1000 <= AHEAD_S;
+        const obsKnown = sane(d.obs_ts);
+        const when = obsKnown ? d.obs_ts : sane(d.fetched) ? d.fetched : null;
+        const age = when === null ? null : Math.max(0, Date.now() / 1000 - when);
+        const st = d.station && typeof d.station === 'object' ? d.station : {};
+        return { dir: d.dir_deg, avg: num(d.dir_avg10m_deg) ? d.dir_avg10m_deg : null, speed_kn: d.speed_kn,
+                 gust_kn: num(d.gust_kn) ? d.gust_kn : null, age, obsKnown, old: age === null || age > OLD_S,
+                 station: { name: typeof st.name === 'string' ? st.name : null,
+                            lat: num(st.lat) ? st.lat : null, lon: num(st.lon) ? st.lon : null } };
+    }
+
     function current() {
         const d = data;
         // only a reading whose observation time is known and recent
@@ -131,11 +149,18 @@ const WindDisplay = (() => {
         if (typeof opts.onUpdate === 'function') opts.onUpdate();
     }
 
-    async function poll() {
+    let polling = null;
+    // one fetch at a time: a poll while one is running shares it (no out-of-order replies)
+    function poll() {
+        if (!polling) polling = doPoll().finally(() => { polling = null; });
+        return polling;
+    }
+    async function doPoll() {
         try {
             const r = await fetch(opts.url, { cache: 'no-cache' });
-            data = r.ok ? await r.json() : null;
-            if (data && (typeof data !== 'object' || !num(data.dir_deg))) data = null;
+            // no feed (404): nothing to show; another HTTP error is transient like a network one
+            const d = r.ok ? await r.json() : r.status === 404 ? null : undefined;
+            if (d !== undefined) data = d && typeof d === 'object' && num(d.dir_deg) ? d : null;
         } catch (e) {
             // keep the last reading on a transient error; its age shows it's getting old
         }
@@ -148,25 +173,27 @@ const WindDisplay = (() => {
         map = m;
         opts = o || {};
         addStyle();
-        shown = localStorage.getItem(opts.storageKey) !== 'false';
-        const Ctl = L.Control.extend({
-            onAdd() {
-                el = L.DomUtil.create('div', 'wind-box leaflet-control');
-                L.DomEvent.disableClickPropagation(el);
-                el.addEventListener('click', () => { if (link) window.open(link, '_blank', 'noopener'); });
-                return el;
-            }
-        });
-        control = new Ctl({ position: opts.position || 'topleft' }).addTo(map);
-        control.getContainer().style.display = 'none';
-        if (opts.aboveScale) {
-            if (opts.position === undefined) control.setPosition('bottomleft');
-            window.addEventListener('resize', placeAboveScale);
-            if (window.ResizeObserver) {
-                const ro = new ResizeObserver(() => placeAboveScale());
-                [document.getElementById(opts.aboveScale), control.getContainer(),
-                 map.getContainer().querySelector('.leaflet-top.leaflet-left'),
-                 ...(opts.avoid || []).map(id => document.getElementById(id))].forEach(e => e && ro.observe(e));
+        shown = !opts.storageKey || localStorage.getItem(opts.storageKey) !== 'false';
+        if (m) {
+            const Ctl = L.Control.extend({
+                onAdd() {
+                    el = L.DomUtil.create('div', 'wind-box leaflet-control');
+                    L.DomEvent.disableClickPropagation(el);
+                    el.addEventListener('click', () => { if (link) window.open(link, '_blank', 'noopener'); });
+                    return el;
+                }
+            });
+            control = new Ctl({ position: opts.position || 'topleft' }).addTo(map);
+            control.getContainer().style.display = 'none';
+            if (opts.aboveScale) {
+                if (opts.position === undefined) control.setPosition('bottomleft');
+                window.addEventListener('resize', placeAboveScale);
+                if (window.ResizeObserver) {
+                    const ro = new ResizeObserver(() => placeAboveScale());
+                    [document.getElementById(opts.aboveScale), control.getContainer(),
+                     map.getContainer().querySelector('.leaflet-top.leaflet-left'),
+                     ...(opts.avoid || []).map(id => document.getElementById(id))].forEach(e => e && ro.observe(e));
+                }
             }
         }
         poll();
@@ -182,5 +209,5 @@ const WindDisplay = (() => {
         updated();
     }
 
-    return { init, toggle, current, place: placeAboveScale, isShown: () => shown, container: () => control && control.getContainer() };
+    return { init, toggle, current, reading, poll, place: placeAboveScale, isShown: () => shown, container: () => control && control.getContainer() };
 })();
