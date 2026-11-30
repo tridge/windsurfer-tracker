@@ -337,3 +337,31 @@ def test_bin_migration_edge_cases(http_client, server):
     status, _ = http_client.get(f"/api/event/{eid}/admin/deleted-courses", headers=headers)
     assert status == 200 and not pub.exists()
     assert list(priv.parent.glob("deleted_courses.json.bad-*"))
+
+
+def test_course_at_picks_version_by_time(http_client):
+    """course-at returns the live course in effect at ts, after later saves rotate it."""
+    import time
+    eid = create_event(http_client, name="Course At", admin_password="courseat")
+    hdr = {"X-Admin-Password": "courseat"}
+
+    status, body = http_client.get(f"/api/event/{eid}/course-at?ts={time.time()}")
+    assert status == 200 and body["course"] is None
+
+    first = {"start": {"lat": -36.85, "lon": 174.76}, "marks": [{"name": "First", "lat": -36.84, "lon": 174.77}]}
+    http_client.post(f"/api/event/{eid}/admin/course", data=first, headers=hdr)
+    time.sleep(0.05)
+    mid = time.time()
+    time.sleep(0.05)
+    second = {"start": {"lat": -36.85, "lon": 174.76}, "marks": [{"name": "Second", "lat": -36.84, "lon": 174.77}]}
+    http_client.post(f"/api/event/{eid}/admin/course", data=second, headers=hdr)
+
+    status, body = http_client.get(f"/api/event/{eid}/course-at?ts={mid}")
+    assert status == 200 and body["course"]["marks"][0]["name"] == "First"
+    status, body = http_client.get(f"/api/event/{eid}/course-at?ts={time.time()}")
+    assert body["course"]["marks"][0]["name"] == "Second"
+    status, body = http_client.get(f"/api/event/{eid}/course-at?ts={mid - 3600}")
+    assert body["course"] is None
+    for bad in ("", "?ts=abc", "?ts=nan", "?ts=inf"):
+        status, _ = http_client.get(f"/api/event/{eid}/course-at{bad}")
+        assert status == 400

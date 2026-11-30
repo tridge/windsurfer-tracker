@@ -3141,6 +3141,30 @@ class AdminHTTPHandler(BaseHTTPRequestHandler):
             else:
                 self._send_json({"course": None})
 
+        elif subpath == '/course-at':
+            # The live course in effect at ?ts= (public): Review's planned course for a
+            # race. By time, as a summary's course filename goes stale once course.json
+            # is rotated by a later save.
+            try:
+                ts = float(parse_qs(urlparse(self.path).query).get('ts', [''])[0])
+                if not math.isfinite(ts):
+                    raise ValueError
+            except ValueError:
+                self._send_json({"error": "ts required"}, 400)
+                return
+            tracker = get_event_tracker(eid)
+            course = None
+            if tracker:
+                with course_lock(eid):
+                    found = find_applicable_course(tracker.data_dir, ts)
+                    if found:
+                        try:
+                            with open(tracker.data_dir / found[0], 'r') as f:
+                                course = json.load(f)
+                        except (OSError, ValueError):
+                            course = None
+            self._send_json({"course": course if isinstance(course, dict) else None})
+
         elif subpath == '/courses':
             # Return all named courses for this event (public)
             tracker = get_event_tracker(eid)

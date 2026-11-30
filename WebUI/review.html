@@ -689,7 +689,7 @@
             if (markEdit && !(sub && currentLogFile === markEdit.logFile && sub.start_ts === markEdit.startTs)) {
                 markEdit = null;  // selection changed: drop the unsaved edit
             }
-            const course = markEdit ? markEdit.course : (sub && sub.course) || plannedCourse;
+            const course = markEdit ? markEdit.course : (sub && sub.course) || plannedCourse();
             if (course) displayCourse(course, markEdit ? moveCoursePoint : undefined);
             else clearCourseDisplay();
             CourseOrder.orderButtons(document.getElementById('orderButtons'), course && showCourse ? course : null,
@@ -776,7 +776,7 @@
 
         async function startMarkEdit() {
             if (!isAdmin || selectedSublogIndex().si < 0) return;
-            let base = selectedSublog.course || plannedCourse;
+            let base = selectedSublog.course || plannedCourse();
             if (!base) {
                 // no course for this log: start from the current one
                 try {
@@ -1233,8 +1233,8 @@
         let courseMarkers = [];  // Course marker layers
         let courseLines = [];    // Course line layers
         let showCourse = true;   // Whether to display course
-        let currentCourseFile = null;  // Currently loaded course filename
-        let plannedCourse = null;      // Course data from currentCourseFile
+        let legacyCourse = false;      // no summary for the date: show the current course
+        const plannedCourses = new Map();  // planned course by time ('current' when legacy), null if none
         let dateGen = 0;               // bumped on each date change
         let courseGen = 0;             // bumped on each date/log selection: loads for an older one are ignored
         let markEdit = null;           // Admin mark edit: {course, logFile, startTs}
@@ -1335,27 +1335,43 @@
             }
         }
 
-        // gen: the selection this course belongs to (dropped if the date/log changed since)
-        async function loadCourse(courseFilename, gen = courseGen) {
-            if (gen !== courseGen) return;
-            if (!courseFilename || courseFilename === currentCourseFile) {
-                refreshCourseDisplay();
-                return;
+        // When the planned course is looked up: the middle of the selected race (so a
+        // course set just after the race marker, or for the next race just before it
+        // ends, isn't picked), else the end of the log, as the summary does
+        function plannedCourseKey() {
+            if (legacyCourse) return 'current';
+            const { li, si } = selectedSublogIndex();
+            if (li < 0) return null;
+            const log = currentSummary.logs[li];
+            if (si >= 0) {
+                const s = log.sublogs[si];
+                return Math.round((s.start_ts + s.end_ts) / 2);
             }
-            try {
-                const courseUrl = `${DATA_BASE}${courseFilename}`;
-                const response = await fetch(courseUrl);
-                const c = response.ok ? await response.json() : null;
-                if (gen !== courseGen) return;   // the date or log changed meanwhile
-                plannedCourse = c;
-                currentCourseFile = c ? courseFilename : null;
-            } catch (e) {
-                if (gen !== courseGen) return;
-                console.log('Error loading course:', e);
-                plannedCourse = null;
-                currentCourseFile = null;
+            return log.end_ts;
+        }
+
+        // The course in effect at the race (or log) time; fetched on first use, the
+        // display refreshes when it arrives
+        const plannedLoading = new Set();
+        function plannedCourse() {
+            const key = plannedCourseKey();
+            if (key == null) return null;
+            if (plannedCourses.has(key)) return plannedCourses.get(key);
+            if (!plannedLoading.has(key)) {
+                plannedLoading.add(key);
+                const url = key === 'current' ? `${DATA_BASE}course.json`
+                    : `/api/event/${EVENT_ID}/course-at?ts=${key}`;
+                fetch(url, { cache: 'no-cache' })
+                    .then(r => r.ok ? r.json() : (key === 'current' && r.status === 404 ? null : Promise.reject(r.status)))
+                    .then(j => {
+                        const c = key === 'current' ? j : j && j.course;
+                        plannedCourses.set(key, c && typeof c === 'object' && c.start ? c : null);
+                        if (plannedCourseKey() === key) refreshCourseDisplay();
+                    })
+                    .catch(e => console.log('Error loading course:', e))
+                    .finally(() => plannedLoading.delete(key));
             }
-            refreshCourseDisplay();
+            return null;
         }
 
         // Mobile drawer toggle
@@ -1785,8 +1801,8 @@
             document.getElementById('user-list').innerHTML = '<p style="color:#666">Select a log to see users</p>';
             // and the previous date's course (and its order buttons); a course still loading is dropped
             const gen = ++courseGen, myDate = ++dateGen;
-            currentCourseFile = null;
-            plannedCourse = null;
+            legacyCourse = false;
+            plannedCourses.delete('current');
             selectedSublog = null;
             refreshCourseDisplay();
 
@@ -2101,15 +2117,7 @@
                 // Fit map to data
                 fitMapToData();
 
-                // Load course if available in log entry
-                if (logEntry.course) {
-                    await loadCourse(logEntry.course, gen);
-                } else {
-                    currentCourseFile = null;
-                    plannedCourse = null;
-                    refreshCourseDisplay();
-                }
-                if (stale()) return false;
+                refreshCourseDisplay();   // the planned course for this log or race loads by time
 
                 document.getElementById('loading').style.display = 'none';
                 document.getElementById('status').textContent = `Loaded ${allData.length} points from ${Object.keys(userData).length} users`;
@@ -2246,9 +2254,9 @@
             // Fit map to data
             fitMapToData();
 
-            // Try to load current course (legacy mode has no course info in summary)
-            await loadCourse('course.json', gen);
-            if (stale()) return;
+            // Legacy mode has no log times in a summary: show the current course
+            legacyCourse = true;
+            refreshCourseDisplay();
 
             document.getElementById('loading').style.display = 'none';
             document.getElementById('status').textContent = `Loaded ${allData.length} points from ${Object.keys(userData).length} users`;
