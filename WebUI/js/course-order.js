@@ -122,9 +122,13 @@ const CourseOrder = (() => {
     const MAX_ORDERS = 8, ORDER_NAME_MAX = 24;
     const orderWord = w => /^[SF0-9,\-]+$/i.test(w);
     const trimSep = t => t.replace(/^[\s;]+|[\s;]+$/g, '');
+    // an unpaired UTF-16 surrogate can't go in a URL (?order=) intact
+    const loneSurrogate = t => /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?:^|[^\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(t);
 
     // -> {orders: null} (blank) | {orders: [{name, seq}]} (name null for a plain order) | {error}
-    function parseOrders(str, numMarks) {
+    // strict (the Mark Order editor): on one line an order must end with F before the next
+    // name. Stored strings are read leniently so ones saved before that rule keep working.
+    function parseOrders(str, numMarks, strict) {
         const s = (str || '').trim();
         if (!s) return { orders: null };
         if (!s.includes(':')) {
@@ -141,11 +145,11 @@ const CourseOrder = (() => {
                 // the next name is the last word before the ':'
                 const m = body.match(/^([\s\S]*?)([^\s;]*)[\s;]*$/);
                 body = m[1]; next = m[2];
-                const words = trimSep(body).split(/[\s;]+/), explicit = /[;\n][\s;]*$/.test(body);
+                const words = trimSep(body).split(/[\s;]+/), explicit = /[;\n\r\u2028\u2029][\s;]*$/.test(body);
                 if (words.length > 1 && !orderWord(words[words.length - 1]) && !explicit)
                     return spaced(`${words[words.length - 1]} ${next}`);
                 // on one line the order must end at F, so where it stops and the next name starts is clear
-                if (!explicit && !/F$/i.test(trimSep(body)) && trimSep(body))
+                if (strict && !explicit && !/F$/i.test(trimSep(body)) && trimSep(body))
                     return { error: `${name || '?'}: end the order with F before "${next}:" (or put each order on its own line)` };
             } else {
                 // still typing the next name: "Div2: S12F Div4"
@@ -153,6 +157,7 @@ const CourseOrder = (() => {
                 if (words.length > 1 && !orderWord(last)) return { error: `"${last}" needs a ":" and its order` };
             }
             if (!name) return { error: 'Missing name before ":"' };
+            if (loneSurrogate(name)) return { error: `Name "${name}" has an invalid character` };
             if (name.length > ORDER_NAME_MAX) return { error: `Name "${name.slice(0, ORDER_NAME_MAX)}…" is too long (max ${ORDER_NAME_MAX})` };
             if (seen.has(name.toLowerCase())) return { error: `"${name}" is used twice` };
             seen.add(name.toLowerCase());
@@ -832,17 +837,22 @@ const CourseOrder = (() => {
         addOrderCss();
         const names = orderNames(course);
         el.classList.add('order-picker');
-        el.textContent = '';
         el.style.display = names.length ? '' : 'none';
+        el._orderPick = onPick;
+        const active = names.length ? resolveOrder(course, chosen) : null;
+        // same buttons as already shown: keep them (and keyboard focus)
+        const key = JSON.stringify([names, active]);
+        if (el._orderKey === key && el.childElementCount === names.length) return active;
+        el._orderKey = key;
+        el.textContent = '';
         if (!names.length) return null;
-        const active = resolveOrder(course, chosen);
         for (const n of names) {
             const b = document.createElement('button');
             b.type = 'button';
             b.textContent = n;
             b.title = `Show the ${n} course`;
             if (n === active) { b.classList.add('active'); b.setAttribute('aria-pressed', 'true'); }
-            b.addEventListener('click', e => { e.stopPropagation(); onPick(n); });
+            b.addEventListener('click', e => { e.stopPropagation(); el._orderPick(n); });
             el.appendChild(b);
         }
         return active;

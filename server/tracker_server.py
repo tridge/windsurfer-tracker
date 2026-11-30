@@ -3790,6 +3790,28 @@ class AdminHTTPHandler(BaseHTTPRequestHandler):
             except Exception as e:
                 self._send_json({"error": str(e)}, 500)
 
+        elif subpath == '/admin/home':
+            # Set the event's home map location (event admin)
+            try:
+                content_length = int(self.headers.get('Content-Length', 0))
+                data = json.loads(self.rfile.read(content_length).decode('utf-8'))
+                lat = float(data.get('lat'))
+                lon = float(data.get('lon'))
+                if not (math.isfinite(lat) and math.isfinite(lon)
+                        and -90 <= lat <= 90 and -180 <= lon <= 180):
+                    raise ValueError
+            except json.JSONDecodeError:
+                self._send_json({"error": "Invalid JSON"}, 400)
+                return
+            except (TypeError, ValueError):
+                self._send_json({"error": "lat/lon required"}, 400)
+                return
+            lat, lon = round(lat, 6), round(lon, 6)
+            if _event_manager.update_event(eid, {'home_lat': lat, 'home_lon': lon}):
+                self._send_json({"success": True, "home_lat": lat, "home_lon": lon})
+            else:
+                self._send_json({"error": f"Event {eid} not found"}, 404)
+
         elif subpath == '/admin/info':
             # Save custom event info
             try:

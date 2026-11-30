@@ -914,7 +914,7 @@
 
     <script src="js/map-utils.js?v=4c62e6e7"></script>
     <script src="js/wmm.js?v=b995cae3"></script>
-    <script src="js/course-order.js?v=e808712a"></script>
+    <script src="js/course-order.js?v=135240af"></script>
     <script src="js/course-time.js?v=d7202d30"></script>
     <script src="js/zip.js?v=3ef60fa5"></script>
     <script src="js/wind.js?v=e3592b4f"></script>
@@ -1109,7 +1109,7 @@
 
         // Length and time lines of a course in the list, drawn with the chosen order
         function setCourseFigures(item, course) {
-            const shown = CourseOrder.forRoute(course, orderChoice);
+            const shown = CourseOrder.forRoute(course, libraryChoice());
             const timeStr = CourseOrder.courseCount(course) > 1 ? '' : formatCourseTime(shown);
             const box = item.querySelector('.course-figures');
             box.textContent = '';
@@ -1122,16 +1122,25 @@
             }
         }
 
-        // Re-work the lengths and estimates shown (wind or chosen order changed)
-        function refreshCourseFigures() {
+        let restoreChoice;   // the library's chosen order while a saved version is previewed
+        // The library's chosen order: a pick while previewing a saved version is for the preview only
+        const libraryChoice = () => restoreChoice !== undefined ? restoreChoice : orderChoice;
+
+        // Re-work the lengths and estimates in the course list and dropdown
+        function refreshLibraryFigures() {
             document.querySelectorAll('#courseList .course-item').forEach(item => {
                 const c = allCourses[item.dataset.name];
                 if (c) setCourseFigures(item, c);
             });
             for (const opt of document.getElementById('courseDropdown').options) {
                 const c = allCourses[opt.value];
-                if (c) opt.textContent = `${opt.value} — ${courseListLength(CourseOrder.forRoute(c, orderChoice))}`;
+                if (c) opt.textContent = `${opt.value} — ${courseListLength(CourseOrder.forRoute(c, libraryChoice()))}`;
             }
+        }
+
+        // Re-work the lengths and estimates shown (wind or chosen order changed)
+        function refreshCourseFigures() {
+            refreshLibraryFigures();
             if (infoShown) updateInfoBox(infoShown.name, infoShown.course);
             if (selectedWind === null && !windOff) shownLiveKn = liveWindKnots();
         }
@@ -1142,8 +1151,7 @@
             selectedWindFrom = deg === null ? null : ((Math.round(deg) % 360) + 360) % 360;
             if (selectedWindFrom === null) localStorage.removeItem('windFrom');
             else localStorage.setItem('windFrom', String(selectedWindFrom));
-            clearTimeout(windRedrawTimer);
-            windRedrawTimer = setTimeout(() => { lastCoursesJSON = null; loadCourses(true); }, 150);
+            redrawForWind(true);   // only the estimate text changes
         }
 
         function windFirstLegChanged() {
@@ -1539,6 +1547,8 @@
         // wind from selectedWindFrom (°T) if set in the Wind menu, else down the first leg
         function formatCourseTime(course) {
             const wind = estimateWind();
+            // the live reading the text on screen reflects, none included (see liveWindUpdated)
+            if (selectedWind === null && !windOff) shownLiveKn = wind ? wind.shown : null;
             if (!wind) return '';
             const secs = CourseTime.estimate(course, wind.kn, selectedWindFrom);
             if (!(secs > 0) || !isFinite(secs)) return '';
@@ -1546,7 +1556,6 @@
             const h = Math.floor(minutes / 60), m = minutes % 60;
             const dur = h > 0 ? `${h}hr ${m}min` : `${m}min`;
             const from = selectedWindFrom === null ? '' : ` from ${String(selectedWindFrom).padStart(3, '0')}°T`;
-            if (wind.live) shownLiveKn = wind.shown;
             return `Wind ${wind.shown}kn${wind.live ? ' (live)' : ''}${from}, ${dur}`;
         }
 
@@ -1835,7 +1844,8 @@
             }
             if (transformActive) updateTransformPreview();
             else if (lastDisplay) displayCourse(lastDisplay.course, false, lastDisplay.opts);
-            if (!transformActive) refreshCourseFigures();
+            refreshLibraryFigures();
+            if (!transformActive && infoShown) updateInfoBox(infoShown.name, infoShown.course);
             if (movingMarkIndex !== null && lastDisplay) drawMoveAngles(lastDisplay.course);
             if (drawingMode) updateDrawingLine();
         }
@@ -2875,7 +2885,9 @@
         function loadMarkOrderInput() {
             const c = CourseOrder.subCourse(markOrderTarget.data, markOrderTarget.letter);
             document.getElementById('markOrderMax').textContent = c.marks.length;
-            document.getElementById('markOrderInput').value = c.order || '';
+            // a valid stored order in the canonical form (one "Name: ORDER" per line)
+            const os = CourseOrder.orderList(c);
+            document.getElementById('markOrderInput').value = os ? CourseOrder.formatOrders(os) : (c.order || '');
             validateMarkOrderInput();
         }
 
@@ -2896,7 +2908,7 @@
         function validateMarkOrderInput() {
             const c = markOrderTarget && CourseOrder.subCourse(markOrderTarget.data, markOrderTarget.letter);
             const nm = c && c.marks ? c.marks.length : 0;
-            const r = CourseOrder.parseOrders(document.getElementById('markOrderInput').value, nm);
+            const r = CourseOrder.parseOrders(document.getElementById('markOrderInput').value, nm, true);
             const err = document.getElementById('markOrderError');
             err.style.whiteSpace = 'pre-line';
             err.textContent = r.error || (r.orders ? r.orders.map(o => (o.name ? `${o.name}: ` : '') + o.seq.join(' → ')).join('\n') : 'Default order');
@@ -2926,7 +2938,6 @@
         // --- Restoring deleted courses and earlier versions ---
 
         let restoreOpen = false;
-        let restoreChoice;   // the chosen order when the restore panel opened
 
         async function showRestore() {
             document.getElementById('menuPanel').classList.remove('visible');
@@ -2936,7 +2947,6 @@
             cancelMoveMark();
             closeEditMark();
             cancelDrawing();
-            if (!restoreOpen) restoreChoice = orderChoice;
             restoreOpen = true;
             document.getElementById('restorePanel').classList.add('visible');
             const delEl = document.getElementById('restoreDeleted'), histEl = document.getElementById('restoreHistory');
@@ -2997,6 +3007,7 @@
                 pv.onclick = () => {
                     document.querySelectorAll('.restore-row.previewing').forEach(x => x.classList.remove('previewing'));
                     row.classList.add('previewing');
+                    if (restoreChoice === undefined) restoreChoice = orderChoice;   // picks from here on are the preview's
                     displayCourse(r.course, true, { preview: true });
                     updateInfoBox(r.name || `Saved ${r.title}`, r.course);
                 };
@@ -3011,7 +3022,7 @@
             if (!restoreOpen) return;
             restoreOpen = false;
             // a division picked while previewing applied to the preview only
-            if (restoreChoice !== undefined) { orderChoice = restoreChoice; restoreChoice = undefined; refreshCourseFigures(); }
+            if (restoreChoice !== undefined) { orderChoice = restoreChoice; restoreChoice = undefined; refreshLibraryFigures(); }
             document.getElementById('restorePanel').classList.remove('visible');
             if (courseData) { displayCourse(courseData, false); updateInfoBox(selectedCourseName, courseData); }
             else { clearCourseDisplay(); hideInfoBox(); }

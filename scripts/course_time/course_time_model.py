@@ -95,10 +95,11 @@ def _split_sep(t): return re.split(f'[{_WS};]+', t)
 def _order_word(w): return re.fullmatch(r'[SFsf0-9,\-]+', w) is not None
 def _js_len(t): return len(t.encode('utf-16-le', 'surrogatepass')) // 2
 
-def parse_orders(o, nm):
+def parse_orders(o, nm, strict=False):
     """port of CourseOrder.parseOrders: 'Div2: S123F Div4: S12F' (or one 'Name: ORDER' per line,
     or ';' separated; names are one word, and on one line an order ends at F before the next
-    name) -> [(name, seq)], a plain order -> [(None, seq)]; None if blank/invalid"""
+    name, only enforced when strict as stored strings are read leniently)
+    -> [(name, seq)], a plain order -> [(None, seq)]; None if blank/invalid"""
     o = _js_trim(o or '')
     if not o: return None
     if ':' not in o:
@@ -113,13 +114,13 @@ def parse_orders(o, nm):
             m = re.match(f'^([\\s\\S]*?)([^{_WS};]*)[{_WS};]*$', body)
             body, nxt = m.group(1), m.group(2)
             words = _split_sep(_trim_sep(body))
-            explicit = re.search(f'[;\\n][{_WS};]*$', body) is not None
+            explicit = re.search(f'[;\\n\\r\u2028\u2029][{_WS};]*$', body) is not None
             if len(words) > 1 and not _order_word(words[-1]) and not explicit: return None
-            if not explicit and _trim_sep(body) and not re.search(r'[Ff]$', _trim_sep(body)): return None
+            if strict and not explicit and _trim_sep(body) and not re.search(r'[Ff]$', _trim_sep(body)): return None
         else:
             words = _split_sep(_trim_sep(body))
             if len(words) > 1 and not _order_word(words[-1]): return None
-        if not name or _js_len(name) > 24 or name.lower() in seen: return None
+        if not name or any(0xD800 <= ord(ch) <= 0xDFFF for ch in name) or _js_len(name) > 24 or name.lower() in seen: return None
         seen.add(name.lower())
         b = _trim_sep(body)
         if not b: return None

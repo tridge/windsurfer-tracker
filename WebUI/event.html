@@ -800,6 +800,18 @@
         .drawing-mode-indicator.visible {
             display: block;
         }
+        .home-bar { white-space: nowrap; max-width: calc(100vw - 16px); }
+        .home-bar.visible { display: flex; align-items: center; gap: 8px; }
+        .home-bar span { white-space: normal; }
+        @media (max-width: 600px) {
+            .home-bar.visible { flex-wrap: wrap; justify-content: center; border-radius: 14px; width: max-content; }
+            .home-bar span { flex-basis: 100%; text-align: center; }
+        }
+        .home-bar button {
+            border: 1px solid #fff; border-radius: 14px; padding: 6px 14px;
+            background: transparent; color: #fff; cursor: pointer; font-size: 14px;
+        }
+        .home-marker { font-size: 28px; line-height: 32px; text-align: center; cursor: move; filter: drop-shadow(0 1px 2px rgba(0,0,0,0.6)); }
         
         .course-info {
             font-size: 12px;
@@ -1290,6 +1302,7 @@
                 <p style="font-size:12px;color:#666;margin-top:8px;">URLs will be made clickable. Use blank lines for paragraphs.</p>
             </div>
             <div class="event-modal-footer" style="text-align:right;">
+                <button onclick="startSetHome()" title="Choose the event's home location on the map (where pages open)" style="float:left;padding:8px 16px;cursor:pointer;">📍 Set Home</button>
                 <button onclick="hideEditEventInfo()" style="margin-right:10px;padding:8px 16px;cursor:pointer;">Cancel</button>
                 <button onclick="saveEventInfo()" style="background:#2196F3;color:white;border:none;padding:8px 16px;border-radius:4px;cursor:pointer;">Save</button>
             </div>
@@ -1495,6 +1508,12 @@
         </div>
     </div>
     
+    <div class="drawing-mode-indicator home-bar" id="homeBar">
+        <span>Drag 🏠 or tap the map to set the event home</span>
+        <button onclick="saveHome()" style="background:#fff;color:#0066cc;font-weight:bold;">Save</button>
+        <button onclick="cancelSetHome()">Cancel</button>
+    </div>
+
     <div class="drawing-mode-indicator" id="drawingIndicator">
         🎯 Tap map: Start → Marks → Finish (long-press to save)
     </div>
@@ -1637,7 +1656,7 @@
     <script src="js/utils.js?v=1b6d5619"></script>
     <script src="js/modal.js?v=3260ad1a"></script>
     <script src="js/map-utils.js?v=4c62e6e7"></script>
-    <script src="js/course-order.js?v=e808712a"></script>
+    <script src="js/course-order.js?v=135240af"></script>
     <script src="js/wmm.js?v=b995cae3"></script>
     <script src="js/wind.js?v=e3592b4f"></script>
     <script src="js/wind-graph.js?v=af09b227"></script>
@@ -2157,6 +2176,55 @@
             }
         }
 
+        // Set Home: drag a marker (or tap the map) to choose the event's home location
+        let homeMarker = null;
+        function onHomeMapClick(e) { if (homeMarker) homeMarker.setLatLng(e.latlng); }
+        function onHomeKey(e) { if (e.key === 'Escape') cancelSetHome(); }
+        function startSetHome() {
+            if (drawingMode) { alert('Finish or cancel course drawing first'); return; }
+            hideEditEventInfo();
+            document.getElementById('eventModalOverlay').classList.remove('visible');
+            if (homeMarker) return;
+            const ev = currentEventInfo || {};
+            const start = (ev.home_lat != null && ev.home_lon != null) ? [ev.home_lat, ev.home_lon] : map.getCenter();
+            homeMarker = L.marker(start, {
+                draggable: true, zIndexOffset: 2000,
+                icon: L.divIcon({ className: 'home-marker', html: '🏠', iconSize: [32, 32], iconAnchor: [16, 16] })
+            }).addTo(map);
+            if (!map.getBounds().contains(homeMarker.getLatLng())) map.panTo(homeMarker.getLatLng());
+            map.on('click', onHomeMapClick);
+            document.addEventListener('keydown', onHomeKey);
+            document.getElementById('homeBar').classList.add('visible');
+        }
+        function cancelSetHome() {
+            if (!homeMarker) return;
+            map.off('click', onHomeMapClick);
+            document.removeEventListener('keydown', onHomeKey);
+            map.removeLayer(homeMarker);
+            homeMarker = null;
+            document.getElementById('homeBar').classList.remove('visible');
+        }
+        async function saveHome() {
+            if (!homeMarker) return;
+            const ll = homeMarker.getLatLng();
+            try {
+                const response = await fetch(`${EVENT_API}/admin/home`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'X-Admin-Password': adminPassword },
+                    body: JSON.stringify({ lat: ll.lat, lon: ll.lng })
+                });
+                const data = await response.json().catch(() => ({}));
+                if (!response.ok) { alert('Failed to set home: ' + (data.error || response.status)); return; }
+                if (currentEventInfo) {
+                    currentEventInfo.home_lat = data.home_lat;
+                    currentEventInfo.home_lon = data.home_lon;
+                }
+                cancelSetHome();
+            } catch (e) {
+                alert('Error setting home: ' + e.message);
+            }
+        }
+
         async function toggleAdminMode() {
             // Close menu first
             menuOpen = false;
@@ -2165,6 +2233,7 @@
             if (adminMode) {
                 // Exit admin mode
                 adminMode = false;
+                cancelSetHome();
                 adminGen++;                 // cancels an enter still waiting on its password check
                 sessionStorage.setItem(`adminOff_${EVENT_ID}`, '1');  // a refresh keeps the normal view
                 document.getElementById('adminBtn').classList.remove('active');
@@ -2360,6 +2429,7 @@
         const courseSig = c => c ? JSON.stringify(c, (k, v) => ['saved', 'updated', 'updated_iso'].includes(k) ? undefined : v) : 'none';
 
         function startDrawingCourse() {
+            cancelSetHome();
             if (drawingMode) {
                 cancelDrawing();
                 return;
@@ -3702,6 +3772,7 @@
 
         // Move course point functions
         function startMoveMark(index, letter = 'A') {
+            cancelSetHome();
             activeSub = letter;
             if (!editSub()) return;
             moveSig = courseSig(courseData);

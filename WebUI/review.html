@@ -8,7 +8,7 @@
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
     <link rel="stylesheet" href="css/common.css?v=192905ff" />
     <link rel="stylesheet" href="css/graphs.css?v=321b758e" />
-    <link rel="stylesheet" href="css/review.css?v=a027b7f0" />
+    <link rel="stylesheet" href="css/review.css?v=e7a2fbae" />
     <link rel="stylesheet" href="js/flatpickr/flatpickr.min.css?v=1b34a425" />
 </head>
 <body>
@@ -448,7 +448,7 @@
     <script src="js/utils.js?v=1b6d5619"></script>
     <script src="js/modal.js?v=3260ad1a"></script>
     <script src="js/map-utils.js?v=4c62e6e7"></script>
-    <script src="js/course-order.js?v=e808712a"></script>
+    <script src="js/course-order.js?v=135240af"></script>
     <script src="js/zip.js?v=3ef60fa5"></script>
     <script src="js/export.js?v=e0b59685"></script>
     <script src="js/battery_cal.js?v=a78de02a"></script>
@@ -838,7 +838,7 @@
 
             // If a different log is loaded, load it first then apply sublog range
             if (currentLogFile !== logEntry.file) {
-                loadRace(logEntry).then(() => applySublogTimeRange(logEntry, sublog));
+                loadRace(logEntry).then(ok => { if (ok) applySublogTimeRange(logEntry, sublog); });
             } else {
                 applySublogTimeRange(logEntry, sublog);
             }
@@ -1235,7 +1235,8 @@
         let showCourse = true;   // Whether to display course
         let currentCourseFile = null;  // Currently loaded course filename
         let plannedCourse = null;      // Course data from currentCourseFile
-        let courseGen = 0;             // bumped on a date change: a course load for the old date is ignored
+        let dateGen = 0;               // bumped on each date change
+        let courseGen = 0;             // bumped on each date/log selection: loads for an older one are ignored
         let markEdit = null;           // Admin mark edit: {course, logFile, startTs}
         let batteryGraphMetric = 'pct';  // battery graph y-axis: 'pct' or 'volt' (corrected bat_v)
 
@@ -1334,20 +1335,22 @@
             }
         }
 
-        async function loadCourse(courseFilename) {
+        // gen: the selection this course belongs to (dropped if the date/log changed since)
+        async function loadCourse(courseFilename, gen = courseGen) {
+            if (gen !== courseGen) return;
             if (!courseFilename || courseFilename === currentCourseFile) {
                 refreshCourseDisplay();
                 return;
             }
             try {
-                const gen = courseGen;
                 const courseUrl = `${DATA_BASE}${courseFilename}`;
                 const response = await fetch(courseUrl);
                 const c = response.ok ? await response.json() : null;
-                if (gen !== courseGen) return;   // the date changed meanwhile: not this date's course
+                if (gen !== courseGen) return;   // the date or log changed meanwhile
                 plannedCourse = c;
                 currentCourseFile = c ? courseFilename : null;
             } catch (e) {
+                if (gen !== courseGen) return;
                 console.log('Error loading course:', e);
                 plannedCourse = null;
                 currentCourseFile = null;
@@ -1761,6 +1764,7 @@
         });
 
         // Load summary for a date (phase 1)
+        // -> true if this date is still the one chosen when done
         async function loadSummary() {
             const dateStr = document.getElementById('date-picker').value;
             if (!dateStr) return;
@@ -1780,7 +1784,7 @@
             selectedUsers = new Set();
             document.getElementById('user-list').innerHTML = '<p style="color:#666">Select a log to see users</p>';
             // and the previous date's course (and its order buttons); a course still loading is dropped
-            courseGen++;
+            const gen = ++courseGen, myDate = ++dateGen;
             currentCourseFile = null;
             plannedCourse = null;
             selectedSublog = null;
@@ -1790,23 +1794,27 @@
                 // Try to fetch summary file
                 const summaryUrl = `${DATA_BASE}logs/${logDate}_summary.json`;
                 const response = await fetch(summaryUrl, { cache: 'no-cache' });
+                const summary = response.ok ? await response.json() : null;
+                if (gen !== courseGen) return;   // another date or log was chosen meanwhile
 
-                if (response.ok) {
-                    currentSummary = await response.json();
+                if (summary) {
+                    currentSummary = summary;
                     updateRaceList(true);
                     document.getElementById('loading').style.display = 'none';
                     document.getElementById('status').textContent = `Found ${currentSummary.logs.length} log(s) for this date`;
                 } else {
                     // No summary file - fall back to direct loading
                     document.getElementById('race-list').innerHTML = '<p style="color:#666">No summary available - loading all data...</p>';
-                    await loadTracksLegacy(logDate);
+                    await loadTracksLegacy(logDate, gen);
                 }
             } catch (e) {
+                if (gen !== courseGen) return;
                 console.error('Error loading summary:', e);
                 document.getElementById('loading').style.display = 'none';
                 document.getElementById('status').textContent = 'Error loading data';
                 document.getElementById('race-list').innerHTML = '<p style="color:#666">Error loading logs</p>';
             }
+            return myDate === dateGen;
         }
 
         // Update race list UI; autoSelect: select the log/race given in the page URL
@@ -1920,7 +1928,8 @@
                 const logDiv = container.querySelector(`[data-index="${index}"]`);
                 if (logDiv) {
                     logDiv.classList.add('selected');
-                    loadRace(matchingLog).then(() => {
+                    loadRace(matchingLog).then(ok => {
+                        if (!ok) return;
                         restoreDataDependentState(urlParams);
                         redrawAll();
                         // Restore map position after loadRace's fitMapToData overwrote it
@@ -1998,10 +2007,14 @@
         }
 
         // Load a specific race/log file (phase 2)
+        // -> true once loaded, false if it failed or another date/log was chosen meanwhile
         async function loadRace(logEntry) {
+            const gen = ++courseGen;
+            const stale = () => gen !== courseGen;
             document.getElementById('loading').style.display = 'block';
             document.getElementById('status').textContent = `Loading ${logEntry.file}...`;
             await BatteryCal.load();  // per-unit voltage offsets before expandEntry corrects records
+            if (stale()) return false;
 
             currentLogFile = logEntry.file;
             currentLogStartTs = logEntry.start_ts;
@@ -2011,24 +2024,28 @@
             selectedUsers = new Set();
 
             try {
+                const data = [];
                 const ok = await streamLogLines(`${DATA_BASE}logs/${logEntry.file}`, (line) => {
+                    if (stale()) return;
                     try {
                         const entry = JSON.parse(line);
                         // Expand pos array entries (new format) or use directly (old format)
                         const expanded = expandEntry(entry);
                         for (const e of expanded) {
                             if (e.lat && e.lon && e.ts) {
-                                allData.push(e);
+                                data.push(e);
                             }
                         }
                     } catch (e) {}
                 });
+                if (stale()) return false;
                 if (!ok) throw new Error('Failed to load');
+                allData = data;
 
                 if (allData.length === 0) {
                     document.getElementById('loading').style.display = 'none';
                     document.getElementById('status').textContent = 'No data found in this log';
-                    return;
+                    return false;
                 }
 
                 // Sort by timestamp
@@ -2086,28 +2103,35 @@
 
                 // Load course if available in log entry
                 if (logEntry.course) {
-                    await loadCourse(logEntry.course);
+                    await loadCourse(logEntry.course, gen);
                 } else {
                     currentCourseFile = null;
                     plannedCourse = null;
                     refreshCourseDisplay();
                 }
+                if (stale()) return false;
 
                 document.getElementById('loading').style.display = 'none';
                 document.getElementById('status').textContent = `Loaded ${allData.length} points from ${Object.keys(userData).length} users`;
+                return true;
 
             } catch (e) {
+                if (stale()) return false;
                 console.error('Error loading log:', e);
                 document.getElementById('loading').style.display = 'none';
                 document.getElementById('status').textContent = 'Failed to load log';
+                return false;
             }
         }
 
         // Legacy function for when no summary exists
-        async function loadTracksLegacy(logDate) {
+        async function loadTracksLegacy(logDate, gen) {
+            const stale = () => gen !== courseGen;
             allData = [];
             userData = {};
             await BatteryCal.load();  // per-unit voltage offsets before expandEntry corrects records
+            if (stale()) return;
+            const data = [];
 
             // Try to load main file and rotated files
             const baseUrl = `${DATA_BASE}logs/${logDate}.jsonl`;
@@ -2123,7 +2147,7 @@
                             const expanded = expandEntry(entry);
                             for (const e of expanded) {
                                 if (e.lat && e.lon && e.ts) {
-                                    allData.push(e);
+                                    data.push(e);
                                 }
                             }
                         } catch (e) {}
@@ -2137,6 +2161,7 @@
                 const file = `${baseUrl}.${i}`;
                 try {
                     const text = await fetchLogFile(file);
+                    if (stale()) return;
                     if (!text) break;  // If file N doesn't exist, N+1 won't either
 
                     const lines = text.trim().split('\n');
@@ -2146,7 +2171,7 @@
                             const expanded = expandEntry(entry);
                             for (const e of expanded) {
                                 if (e.lat && e.lon && e.ts) {
-                                    allData.push(e);
+                                    data.push(e);
                                 }
                             }
                         } catch (e) {}
@@ -2157,6 +2182,8 @@
                 }
             }
 
+            if (stale()) return;
+            allData = data;
             if (allData.length === 0) {
                 document.getElementById('loading').style.display = 'none';
                 document.getElementById('status').textContent = 'No data found for this date';
@@ -2220,7 +2247,8 @@
             fitMapToData();
 
             // Try to load current course (legacy mode has no course info in summary)
-            await loadCourse('course.json');
+            await loadCourse('course.json', gen);
+            if (stale()) return;
 
             document.getElementById('loading').style.display = 'none';
             document.getElementById('status').textContent = `Loaded ${allData.length} points from ${Object.keys(userData).length} users`;
@@ -5553,14 +5581,14 @@
             datePicker.setDate(dateFormatted, false);
 
             // Load summary for that date
-            await loadSummary();
+            if (!await loadSummary()) return;   // another date was chosen meanwhile
 
             // Find the log entry by file name
             if (currentSummary && currentSummary.logs) {
                 const logIndex = currentSummary.logs.findIndex(log => log.file === logFile);
                 if (logIndex >= 0) {
                     const logEntry = currentSummary.logs[logIndex];
-                    await loadRace(logEntry);
+                    if (!await loadRace(logEntry)) return;
 
                     document.querySelectorAll('.race-item, .sublog-item').forEach(el => el.classList.remove('selected'));
 
