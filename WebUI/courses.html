@@ -921,7 +921,7 @@
     <script src="js/course-order.js?v=20d965d7"></script>
     <script src="js/course-time.js?v=d7202d30"></script>
     <script src="js/zip.js?v=3ef60fa5"></script>
-    <script src="js/wind.js?v=6a727a83"></script>
+    <script src="js/wind.js?v=868cbdfe"></script>
     <script>
         const urlParams = new URLSearchParams(window.location.search);
         const API_BASE = urlParams.get('api') || window.location.origin;
@@ -1011,7 +1011,7 @@
         }
 
         function toggleMenu() {
-            document.getElementById('menuMarkLaying').href = markLayingHref();   // also for open-in-new-tab
+            document.getElementById('menuMarkLaying').href = markLayingHref();
             document.getElementById('menuPanel').classList.toggle('visible');
         }
 
@@ -1019,18 +1019,26 @@
         function markLayingHref() {
             const q = new URLSearchParams({ eid: EVENT_ID });
             if (urlParams.get('api')) q.set('api', urlParams.get('api'));
-            if (selectedCourseName) {
-                q.set('course', selectedCourseName);
+            // still loading: the course this page was opened for
+            const name = selectedCourseName || (Object.keys(allCourses).length ? null : new URLSearchParams(location.search).get('course'));
+            if (name) {
+                q.set('course', name);
                 if (orderChoice) q.set('order', orderChoice);
                 if (activeSub && activeSub !== 'A') q.set('sub', activeSub);
             }
             return `marks.html?${q}`;
         }
+        // the link's real href too, for open-in-new-tab / copy link (refreshed as it's touched)
+        ['pointerdown', 'focus', 'contextmenu', 'mouseenter'].forEach(t =>
+            document.getElementById('menuMarkLaying').addEventListener(t, e => { e.currentTarget.href = markLayingHref(); }));
         function openMarkLaying() {
-            const previewing = (restoreOpen && document.querySelector('.restore-row.previewing')) || transformActive;
+            const previewing = (restoreOpen && document.querySelector('.restore-row.previewing')) || transformActive || movingMarkIndex !== null;
             if (previewing && !confirm(`The map is showing a preview. Mark Laying shows the saved course${selectedCourseName ? ` "${selectedCourseName}"` : ''}, not the preview. Open it?`)) return;
-            if (selectedCourseName && pendingSaves.has(selectedCourseName) &&
-                !confirm('This course is still being saved. Mark Laying shows the version on the server, which may not have the latest changes yet. Open it anyway?')) return;
+            if (pendingSaves.size) {
+                // leaving now could drop a save still queued: wait for it
+                alert('A course is still being saved. Try Mark Laying again in a moment.');
+                return;
+            }
             location.href = markLayingHref();
         }
 

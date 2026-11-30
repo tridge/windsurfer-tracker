@@ -33,10 +33,10 @@
         .targetrow { display: flex; gap: 6px; }
         .targetrow select { flex: 1; min-width: 0; min-height: 56px; border: 3px solid var(--line); border-radius: 10px;
                             background: var(--bg); font-size: 22px; font-weight: 800; padding: 0 8px; }
-        .readout { flex: 1; display: grid; grid-template-columns: 1fr; gap: 6px; align-content: start; text-align: center; }
+        .readout { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; align-content: start; text-align: center; }
         .tname { font-size: clamp(26px, 8vw, 44px); font-weight: 900; display: flex; align-items: center; justify-content: center; gap: 10px; }
         .swatch { width: 0.8em; height: 0.8em; border-radius: 50%; border: 3px solid var(--line); flex: none; }
-        .comment { font-size: 17px; font-weight: 600; white-space: pre-wrap; }
+        .comment { font-size: 17px; font-weight: 600; white-space: pre-wrap; overflow-wrap: anywhere; }
         .dist { font-size: clamp(64px, 24vw, 150px); font-weight: 900; line-height: 1; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
         .dist small { font-size: 0.4em; }
         .dist2 { font-size: 20px; font-variant-numeric: tabular-nums; }
@@ -75,7 +75,7 @@
             .head .letters:not(.hidden) ~ .targetrow { grid-column: 1 / -1; }
             .tname { display: none; }
             .comment { font-size: 15px; }
-            .readout { grid-template-columns: 1fr 1fr; align-items: center; }
+            .readout { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; }
             .readout > .full { grid-column: 1 / -1; }
             .dist { font-size: clamp(48px, 17vh, 120px); }
             .brg { font-size: clamp(32px, 11vh, 70px); }
@@ -99,6 +99,7 @@
     </div>
     </div>
     <div id="moved" class="banner hidden"></div>
+    <div id="courseStale" class="banner hidden"></div>
     <div class="readout" id="readout">
         <div class="full">
             <div class="tname"><span class="swatch" id="tSwatch"></span><span id="tName">—</span></div>
@@ -114,7 +115,7 @@
         <div class="arrowbox">
             <svg id="arrow" viewBox="-100 -100 200 200" aria-hidden="true">
                 <circle r="94" fill="none" stroke="var(--line)" stroke-width="5"/>
-                <g id="arrowG"><path d="M0,-86 L40,-10 L14,-14 L14,70 L-14,70 L-14,-14 L-40,-10 Z" fill="var(--arrow)"/></g>
+                <g id="arrowG" class="hidden"><path d="M0,-86 L40,-10 L14,-14 L14,70 L-14,70 L-14,-14 L-40,-10 Z" fill="var(--arrow)"/></g>
                 <g id="northG" class="hidden"><text x="-98" y="-74" font-size="28" font-weight="900" fill="var(--fg)">N↑</text></g>
             </svg>
             <div class="arrowlbl" id="arrowLbl"></div>
@@ -153,7 +154,7 @@
 
 <script src="js/wmm.js?v=b995cae3"></script>
 <script src="js/course-order.js?v=20d965d7"></script>
-<script src="js/wind.js?v=6a727a83"></script>
+<script src="js/wind.js?v=868cbdfe"></script>
 <script>
     const params = new URLSearchParams(location.search);
     const API_BASE = params.get('api') || location.origin;
@@ -165,6 +166,7 @@
     const GOOD_ACC_M = 20;                              // worse than this: no ON STATION, readout amber
     const FIX_OLD_S = 30;                               // a still phone may report less often
     const COMPASS_OLD_MS = 3000;
+    const MAX_COMPASS_ERR = 30;                         // iOS reported compass accuracy, degrees
     const COG_ON_MS = 0.514, COG_OFF_MS = 0.36;         // 1 kn / 0.7 kn
     const esc = CourseOrder.escHtml;
     const wrap = a => ((a % 360) + 360) % 360;
@@ -173,7 +175,8 @@
     const isAndroid = /Android/.test(navigator.userAgent);
     const num = v => typeof v === 'number' && Number.isFinite(v);
 
-    let file = null, fileTs = null, courseMissing = false, fetchSeq = 0, lastFetchOk = null;
+    let file = null, fileTs = null, courseMissing = false, lastFetchOk = null;
+    const COURSE_OLD_MS = 5 * 60000;     // course not re-checked for this long: warn (guidance carries on)
     let letter = 'A';               // course letter whose marks are listed
     let target = null;              // accepted target {key, letter, label, pt, color, comment, unavailableWhy}
     let pending = null;             // {kind: 'moved'|'gone'|'link'}: guidance paused until acknowledged
@@ -184,14 +187,17 @@
     let onStation = false, cogOn = false, wakeLock = null, wakeWanted = false;
 
     // ---------- theme ----------
+    const store = { get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } },
+                    set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* storage blocked */ } } };
+    let dark = store.get('marksDark') === '1';
     function applyTheme() {
-        const dark = localStorage.getItem('marksDark') === '1';
         document.body.classList.toggle('dark', dark);
         document.getElementById('themeBtn').textContent = dark ? '☾' : '☀';
         document.querySelector('meta[name=theme-color]').content = dark ? '#000000' : '#ffffff';
     }
     function toggleTheme() {
-        localStorage.setItem('marksDark', localStorage.getItem('marksDark') === '1' ? '0' : '1');
+        dark = !dark;
+        store.set('marksDark', dark ? '1' : '0');
         applyTheme();
     }
     applyTheme();
@@ -208,31 +214,39 @@
     })();
 
     // ---------- course and targets ----------
-    async function loadCourse() {
-        const seq = ++fetchSeq;
+    // one fetch at a time: a poll while one is running shares it, so a slow connection still
+    // applies each reply (a newer request never discards an older one's result)
+    let courseLoading = null;
+    function loadCourse() {
+        if (!courseLoading) courseLoading = fetchCourse().finally(() => { courseLoading = null; });
+        return courseLoading;
+    }
+    async function fetchCourse() {
+        const ac = typeof AbortController === 'function' ? new AbortController() : null;
+        const timer = ac ? setTimeout(() => ac.abort(), 50000) : null;   // under the 60 s poll
         try {
             let c = null, ts = null, missing = false;
             if (COURSE_NAME) {
-                const r = await fetch(`${EVENT_API}/courses`, { cache: 'no-cache' });
+                const r = await fetch(`${EVENT_API}/courses`, { cache: 'no-cache', signal: ac && ac.signal });
                 if (!r.ok) throw new Error(`HTTP ${r.status}`);
                 const j = await r.json();
                 const all = j && typeof j.courses === 'object' && j.courses ? j.courses : {};
                 if (Object.prototype.hasOwnProperty.call(all, COURSE_NAME)) { c = all[COURSE_NAME]; ts = c && c.saved; }
                 else missing = true;
             } else {
-                const r = await fetch(`${EVENT_API}/course`, { cache: 'no-cache' });
+                const r = await fetch(`${EVENT_API}/course`, { cache: 'no-cache', signal: ac && ac.signal });
                 if (!r.ok) throw new Error(`HTTP ${r.status}`);
                 const j = await r.json();
                 if (j && j.start) { c = j; ts = j.updated; }
             }
-            if (seq !== fetchSeq) return;   // a newer fetch has started
             lastFetchOk = Date.now();
             courseMissing = missing;
             setFile(c && typeof c === 'object' ? c : null, num(ts) ? ts : null);
         } catch (e) {
-            if (seq !== fetchSeq) return;
             console.log('course fetch failed', e);
-            renderHeader(`Can't load the course (${e.message || e})` + (file ? ', showing the last one' : ''));
+            renderHeader(`Can't load the course (${e.name === 'AbortError' ? 'timed out' : e.message || e})` + (file ? ', showing the last one' : ''));
+        } finally {
+            if (timer) clearTimeout(timer);
         }
     }
 
@@ -247,19 +261,20 @@
         (c.marks || []).forEach((m, i) => {
             const n = CourseOrder.markName(l, i + 1, multi);
             out.push({ key: `m${i}`, letter: l, label: `Mark ${n}`, short: n, pt: ok(m) ? { lat: m.lat, lon: m.lon } : null,
-                       color: CourseOrder.safeColor(m.color, '#f97316'), comment: m.comment });
+                       color: CourseOrder.safeColor(m.color, multi ? s.color : '#f97316'), comment: m.comment });
         });
         const pre = multi ? `${l} ` : '';
         for (const [w, name, key] of [['S', 'Start', 'start'], ['F', 'Finish', 'finish']]) {
             const p = w === 'S' ? c.start : c.finish;
             if (!ok(p)) continue;
             out.push({ key, letter: l, label: `${pre}${name}`, short: `${pre}${name}`, pt: { lat: p.lat, lon: p.lon },
-                       color: CourseOrder.safeColor(p.color, w === 'S' ? '#22c55e' : '#ec4899'), comment: p.comment });
+                       // as drawn on the map: start always green, finish its fill colour or chequered
+                       color: w === 'S' ? '#22c55e' : CourseOrder.safeColor(p.color, 'checker'), comment: p.comment });
             if (p.pin && p.pin.dist > 0) {
                 const pl = CourseOrder.pinLine(c, w);
                 out.push({ key: `${key}pin`, letter: l, label: `${pre}${name} pin`, short: `${pre}${name} pin`,
                            pt: pl ? { lat: pl.pin.lat, lon: pl.pin.lon } : null,
-                           color: CourseOrder.safeColor(p.pin.color, CourseOrder.safeColor(p.color, '#3b82f6')),
+                           color: CourseOrder.safeColor(p.pin.color),
                            comment: pl ? `${Math.round(p.pin.dist)} m from the ${name.toLowerCase()} mark` : null,
                            unavailableWhy: pl ? null : `The ${name.toLowerCase()} pin position can't be worked out (no next mark to square the line to)` });
             }
@@ -273,7 +288,12 @@
         return a && b && a.key === b.key && a.letter === b.letter &&
                !!a.pt === !!b.pt && (!a.pt || CourseOrder.distanceKm(a.pt, b.pt) * 1000 <= 1);
     }
+    const ACCEPT_KEY = `marksAccepted_${API_BASE}_${EVENT_ID}_${COURSE_NAME === null ? '' : COURSE_NAME}`;
+    function sessionGet() { try { return JSON.parse(sessionStorage.getItem(ACCEPT_KEY)); } catch (e) { return null; } }
     function accept(t) {
+        try {
+            if (t) sessionStorage.setItem(ACCEPT_KEY, JSON.stringify({ letter: t.letter, key: t.key, pt: t.pt }));
+        } catch (e) { /* storage blocked */ }
         if (t) linkWanted = null;
         if (!sameTarget(t, target)) onStation = false;
         target = t || null;
@@ -296,7 +316,21 @@
             const w = linkWanted;
             const l = (w.sub || 'A').toUpperCase();
             const t = letters.includes(l) ? (w.mark ? targetsFor(l).find(x => x.key === w.mark) : firstOf(l)) : null;
-            if (t) { linkWanted = null; letter = l; accept(t); }
+            const was = sessionGet();   // accepted earlier in this tab (before a reload)
+            if (t && was && was.letter === t.letter && was.key === t.key && !sameTarget(t, { ...t, pt: was.pt })) {
+                // it moved while the page was away: still needs an OK
+                linkWanted = null;
+                letter = l;
+                target = { ...t, pt: was.pt };
+                pending = { kind: 'moved', cur: t, from: was.pt,
+                            m: t.pt && was.pt ? CourseOrder.distanceKm(was.pt, t.pt) * 1000 : null };
+            } else if (t) {
+                linkWanted = null;
+                if (pending && pending.kind === 'link') pending = null;
+                letter = l;
+                // same place as accepted before a reload: keep that as the baseline (as a refresh does)
+                accept(was && was.letter === t.letter && was.key === t.key && was.pt ? { ...t, pt: was.pt } : t);
+            }
             else if (w.sub || w.mark) {
                 letter = letters.includes(l) ? l : letters[0];
                 target = null;
@@ -417,6 +451,7 @@
         const t = pending.cur;
         pending = null;
         accept(t);
+        renderLetters();
         renderTargets();
         renderMoved();
         update();
@@ -489,16 +524,21 @@
 
     function onOrientation(ev, src) {
         let mag = null, acc = null;
-        if (num(ev.webkitCompassHeading) && ev.webkitCompassHeading >= 0) {
+        if ('webkitCompassHeading' in ev && !(num(ev.webkitCompassHeading) && ev.webkitCompassHeading >= 0 &&
+                                              !(num(ev.webkitCompassAccuracy) && ev.webkitCompassAccuracy < 0))) {
+            // iOS without a usable reading (uncalibrated: negative accuracy or heading)
+            heading = null; headVec = null; scheduleUpdate(); return;
+        }
+        if (num(ev.webkitCompassHeading)) {
             // iOS: magnetic, of the phone's natural top (tilt compensated by iOS)
-            if (num(ev.webkitCompassAccuracy) && ev.webkitCompassAccuracy < 0) return;
             // landscape: turn by the attitude from the natural top to the screen top (just the
             // screen angle when flat); alpha here is relative, so only the difference is used
             const a = screenAngle();
             let turn = a;
-            if (a && num(ev.alpha) && num(ev.beta) && num(ev.gamma)) {
-                const h0 = headingFromEuler(ev.alpha, ev.beta, ev.gamma, 0), h1 = headingFromEuler(ev.alpha, ev.beta, ev.gamma, a);
-                if (h0 !== null && h1 !== null) turn = h1 - h0;
+            if (num(ev.alpha) && num(ev.beta) && num(ev.gamma)) {
+                const h0 = headingFromEuler(ev.alpha, ev.beta, ev.gamma, 0), h1 = a ? headingFromEuler(ev.alpha, ev.beta, ev.gamma, a) : h0;
+                if (h0 === null || h1 === null) { tiltedAt = Date.now(); heading = null; scheduleUpdate(); return; }
+                turn = h1 - h0;
             }
             mag = wrap(ev.webkitCompassHeading + turn);
             acc = num(ev.webkitCompassAccuracy) ? ev.webkitCompassAccuracy : null;
@@ -512,6 +552,13 @@
         }
         if (mag === null) return;
         compassSeen = true;
+        if (acc > MAX_COMPASS_ERR) {
+            // too inaccurate to steer by: shown, but kept out of the filter (a good reading starts afresh)
+            headVec = null;
+            heading = { mag, ts: Date.now(), src, acc };
+            scheduleUpdate();
+            return;
+        }
         if (headSrc !== src || !heading || Date.now() - heading.ts > COMPASS_OLD_MS) headVec = null;   // fresh start after a gap
         headSrc = src;
         // smooth on the unit vector (no 359/0 jump)
@@ -637,7 +684,8 @@
         const t = target, pt = t && t.pt;
         // target heading
         document.getElementById('tName').textContent = t ? t.label : file ? '—' : '';
-        document.getElementById('tSwatch').style.background = t ? t.color : 'transparent';
+        document.getElementById('tSwatch').style.background = !t ? 'transparent' : t.color === 'checker'
+            ? 'repeating-conic-gradient(#333 0 25%, #fff 0 50%) 0 0 / 50% 50%' : t.color;
         document.getElementById('tSwatch').classList.toggle('hidden', !t);
         const cm = t && (t.unavailableWhy || t.comment);
         document.getElementById('tComment').innerHTML = cm ? CourseOrder.commentHtml(cm) || '' : '';
@@ -672,11 +720,18 @@
             ga.onclick = action === 'help' ? showHelp : retryLocation;
         }
         document.getElementById('readout').classList.toggle('weak', !!fix && !good);
+        const cs = document.getElementById('courseStale');
+        // by time since the last good check (also while a check is still on its way, e.g. on waking)
+        const staleMin = file && lastFetchOk ? Math.floor((now - lastFetchOk) / 60000) : 0;
+        cs.classList.toggle('hidden', !(staleMin * 60000 >= COURSE_OLD_MS));
+        if (staleMin * 60000 >= COURSE_OLD_MS) cs.textContent = `Course not checked for ${staleMin} min (no connection?): marks moved on shore won't show`;
 
         const D = fix ? wmmDeclination(fix.lat, fix.lon) : null;
         // heading sources
         const compassFresh = heading && now - heading.ts <= COMPASS_OLD_MS;
-        const hTrue = compassFresh && D !== null ? wrap(heading.mag + D) : null;
+        // a compass reporting poor accuracy isn't used to steer (boat track or north up instead)
+        const compassOk = compassFresh && !(heading.acc > MAX_COMPASS_ERR);
+        const hTrue = compassOk && D !== null ? wrap(heading.mag + D) : null;
         if (fix && num(fix.speed)) cogOn = cogOn ? fix.speed >= COG_OFF_MS : fix.speed >= COG_ON_MS;
         else cogOn = false;
         const cog = fresh && cogOn && num(fix.cog) ? fix.cog : null;
@@ -689,13 +744,15 @@
             const f = fmtDist(m);
             dist.innerHTML = f.big;
             setHtml(dist2, [f.small, gq ? `<span class="${gqc}">${gq}</span>` : ''].filter(Boolean).join(' · '));
-            brg.textContent = D !== null ? `${fmt3(bT - D)}°M` : `${fmt3(bT)}°T`;
-            brgT.textContent = D !== null ? `${fmt3(bT)}°T · variation ${Math.abs(D).toFixed(1)}°${D >= 0 ? 'E' : 'W'}` : 'magnetic variation unknown';
+            // inside the GPS error (or on top of it) the bearing is noise: not shown
+            const noBrg = m < Math.max(1, num(fix.acc) ? fix.acc : 0);
+            brg.textContent = noBrg ? '—' : D !== null ? `${fmt3(bT - D)}°M` : `${fmt3(bT)}°T`;
+            brgT.textContent = noBrg ? 'bearing within GPS error'
+                : D !== null ? `${fmt3(bT)}°T · variation ${Math.abs(D).toFixed(1)}°${D >= 0 ? 'E' : 'W'}` : 'magnetic variation unknown';
             // ON STATION only on a fresh, good fix
             onStation = good && (onStation ? m <= OFF_STATION_M : m <= ON_STATION_M);
-            const inside = num(fix.acc) && m < fix.acc;
             if (!fresh) { lbl = 'GPS position is old: no arrow'; }
-            else if (inside) { lbl = `Within GPS error (±${Math.round(fix.acc)} m)`; }
+            else if (noBrg) { lbl = m < 1 && !(fix.acc > 1) ? 'Less than 1 m from the target' : `Within GPS error (±${Math.round(fix.acc)} m)`; }
             else if (hTrue !== null) { rel = bT - hTrue; lbl = 'Arrow: relative to the phone'; }
             else if (cog !== null) { rel = bT - cog; lbl = 'Arrow: relative to boat track'; }
             else { rel = bT; north = true; lbl = 'Arrow: north up (no compass)'; }
@@ -715,6 +772,7 @@
         // heading rows
         const hr = [];
         if (compassFresh) hr.push(`Phone ${fmt3(heading.mag)}°M` + (heading.acc > 20 ? ` (±${Math.round(heading.acc)}°)` : ''));
+        if (compassFresh && !compassOk) hr.push('compass inaccurate: move the phone in a figure 8');
         if (fresh && cogOn && num(fix.cog)) hr.push(`Track ${D !== null ? fmt3(fix.cog - D) + '°M' : fmt3(fix.cog) + '°T'} · ${(fix.speed / 0.514444).toFixed(1)} kn`);
         else if (fresh && num(fix.speed)) hr.push(`${(fix.speed / 0.514444).toFixed(1)} kn`);
         document.getElementById('headRow').textContent = hr.join(' · ');

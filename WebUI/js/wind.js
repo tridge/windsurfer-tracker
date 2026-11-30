@@ -156,13 +156,18 @@ const WindDisplay = (() => {
         return polling;
     }
     async function doPoll() {
+        // a stalled request is given up, so it can't hold up later polls
+        const ac = typeof AbortController === 'function' ? new AbortController() : null;
+        const timer = ac ? setTimeout(() => ac.abort(), 20000) : null;
         try {
-            const r = await fetch(opts.url, { cache: 'no-cache' });
+            const r = await fetch(opts.url, { cache: 'no-cache', signal: ac ? ac.signal : undefined });
             // no feed (404): nothing to show; another HTTP error is transient like a network one
             const d = r.ok ? await r.json() : r.status === 404 ? null : undefined;
             if (d !== undefined) data = d && typeof d === 'object' && num(d.dir_deg) ? d : null;
         } catch (e) {
             // keep the last reading on a transient error; its age shows it's getting old
+        } finally {
+            if (timer) clearTimeout(timer);
         }
         render();
         updateMenu();
