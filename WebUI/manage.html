@@ -380,6 +380,7 @@
                         <button class="btn btn-primary" id="btnRegister" onclick="registerSelected()" disabled title="Onboard (assign TERIID) the selected trackers">Register</button>
                         <button class="btn" id="btnHide" onclick="hideSelected(true)" disabled title="Hide selected from the event map">Hide</button>
                         <button class="btn" id="btnUnhide" onclick="hideSelected(false)" disabled title="Unhide selected">Unhide</button>
+                        <button class="btn" id="btnFwUpdate" onclick="firmwareUpdateSelected()" disabled title="Update firmware (OTA to latest) on the selected online trackers">Update FW</button>
                         <button class="btn btn-danger" id="btnClean" onclick="cleanSelected()" disabled title="Remove the record of selected trackers (stale/ghost rows)">Clean</button>
                         <span id="gt06SelCount" style="color:#888;font-size:12px;margin-left:4px"></span>
                     </div>
@@ -1580,7 +1581,7 @@
                     : `<b>${esc(t.sailor_id || '')}</b><br><span style="color:#999">${esc(t.imei || '')}</span>`;
                 const hiddenAttr = t.hidden ? ' title="currently hidden" style="outline:2px solid #d97706;border-radius:2px"' : '';
                 html += `<tr style="border-bottom:1px solid #eee${pending ? ';background:#fff7f7' : ''}">`
-                    + `<td style="text-align:center"><input type="checkbox" class="gt06sel" data-sid="${esc(t.sailor_id || '')}" data-target="${esc(tgt)}" data-onboard="${canOnboard ? 1 : 0}" data-online="${t.online ? 1 : 0}" data-prov="${t.provisioned ? 1 : 0}"${hiddenAttr} onchange="updateBulkButtons()"></td>`
+                    + `<td style="text-align:center"><input type="checkbox" class="gt06sel" data-sid="${esc(t.sailor_id || '')}" data-target="${esc(tgt)}" data-onboard="${canOnboard ? 1 : 0}" data-online="${t.online ? 1 : 0}" data-prov="${t.provisioned ? 1 : 0}" data-fw="${(t.online && !pending && t.imei) ? esc(t.imei) : ''}"${hiddenAttr} onchange="updateBulkButtons()"></td>`
                     + `<td>${dot}${badge}</td>`
                     + `<td>${idCell}</td>`
                     + `<td style="${fwStyle}">${esc(fwShort)}</td>`
@@ -1673,6 +1674,7 @@
             const set = (id, on) => { const b = document.getElementById(id); if (b) b.disabled = !on; };
             set('btnRegister', anyOnboard); set('btnHide', anySid); set('btnUnhide', anySid);
             set('btnClean', sels.length > 0);   // Clean works on any selected row
+            set('btnFwUpdate', !fwBatchRunning && sels.some(c => c.dataset.fw));
         }
 
         function toggleAllGt06Sel(master) {
@@ -1802,6 +1804,54 @@
                       + '\n\nThe tracker will go offline while it downloads and reboots.');
                 setTimeout(loadTrackers, 5000);
             } catch (e) { alert('Firmware update failed: ' + e.message); }
+        }
+
+        // Bulk OTA of the selected online trackers, one request at a time with a short gap so
+        // the downloads and reboots are staggered.
+        // Only online, authenticated rows (by IMEI): a pending login id could match another unit.
+        var fwBatchRunning = false;
+        async function firmwareUpdateSelected() {
+            if (fwBatchRunning) return;
+            const sels = [...document.querySelectorAll('#trackerList .gt06sel:checked')];
+            const todo = [...new Set(sels.map(c => c.dataset.fw).filter(Boolean))];
+            const skipped = sels.length - sels.filter(c => c.dataset.fw).length;
+            if (!todo.length) return;
+            const fwOf = tgt => {
+                const t = (window._trackers || []).find(x => x.imei === tgt);
+                return (t && t.firmware) ? t.firmware.replace('_MG133_10F8G_B53', '') : 'unknown';
+            };
+            const list = todo.map(imei => '  ' + imei + ' (' + fwOf(imei) + ')').join('\n');
+            if (!confirm('Update firmware on ' + todo.length + ' tracker(s)?\n\n' + list
+                         + (skipped ? '\n\n' + skipped + ' selected tracker(s) are offline or unregistered and will be skipped.' : '')
+                         + '\n\nEach will download and reboot (a few minutes offline). '
+                         + 'Check the Firmware column afterwards to confirm.')) return;
+            fwBatchRunning = true;
+            updateBulkButtons();
+            const cnt = document.getElementById('gt06SelCount');
+            let ok = 0, url = ''; const fail = [];
+            try {
+            for (let i = 0; i < todo.length; i++) {
+                const tgt = todo[i];
+                if (cnt) cnt.textContent = 'updating ' + (i + 1) + '/' + todo.length + '…';
+                try {
+                    const r = await fetch(`${API_BASE}/api/manage/gt06/tracker/${encodeURIComponent(tgt)}/firmware-update`, {
+                        method: 'POST', headers: { 'X-Manager-Password': managerPassword }
+                    });
+                    const d = await r.json();
+                    if (d.success) { ok++; url = d.url || url; } else fail.push(tgt + ': ' + (d.error || r.status));
+                } catch (e) { fail.push(tgt + ': ' + e.message); }
+                if (i + 1 < todo.length) await new Promise(res => setTimeout(res, 1000));
+            }
+            } finally {
+                fwBatchRunning = false;
+                updateBulkButtons();
+            }
+            alert('Update queued on ' + ok + ' of ' + todo.length + ' tracker(s).'
+                  + (url ? '\n\n' + url : '')
+                  + (fail.length ? '\n\nFailed:\n' + fail.join('\n') : '')
+                  + (skipped ? '\n\nSkipped ' + skipped + ' offline/unregistered.' : '')
+                  + '\n\nThey will go offline while they download and reboot.');
+            setTimeout(loadTrackers, 5000);
         }
 
         function showTrackerSettings(imei) {
