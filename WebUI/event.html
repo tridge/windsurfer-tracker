@@ -3129,7 +3129,16 @@
             CourseOrder.orderButtons(el, courseData && courseData.start ? courseData : null, orderChoice, pickOrder);
             positionOrderButtons();
         }
+        // the event banner sits below the top-left map controls (zoom, finish recorder button)
+        function positionEventBanner() {
+            const corner = map.getContainer().querySelector('.leaflet-top.leaflet-left');
+            if (!corner) return;
+            const c = corner.getBoundingClientRect();
+            document.getElementById('eventBanner').style.top = Math.max(90, Math.round(c.bottom + 8)) + 'px';
+        }
+        if (window.ResizeObserver) new ResizeObserver(positionOrderButtons).observe(map.getContainer().querySelector('.leaflet-top.leaflet-left'));
         function positionOrderButtons() {
+            positionEventBanner();
             const el = document.getElementById('orderButtons');
             if (el.style.display === 'none') return;
             const b = document.getElementById('eventBanner').getBoundingClientRect();
