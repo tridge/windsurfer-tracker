@@ -462,6 +462,17 @@
             <div id="paramError" class="error-message" style="display:none"></div>
             <span id="paramMsg" style="font-size:13px"></span>
             <div id="paramList" class="event-list"></div>
+            <!-- static (outside paramList) so a re-render while polling doesn't wipe the typed command -->
+            <div id="paramRaw" style="display:none;margin-top:16px;padding-top:10px;border-top:2px solid #ddd">
+                <b>Raw command</b>
+                <div style="color:#666;font-size:12px;margin:2px 0 6px">Sent as-is over the live link (e.g. <code>cxzt#</code>, <code>YCSJ,&lt;url&gt;,80#</code>). Unchecked: a wrong command can take the tracker off the air. The reply is not shown here; it appears in the server log.</div>
+                <div style="display:flex;gap:8px;align-items:center">
+                    <input type="text" id="paramRawCmd" spellcheck="false" autocomplete="off" placeholder="command#"
+                           style="flex:1;font-family:monospace;padding:4px 6px" onkeydown="if(event.key==='Enter')sendRawCommand()">
+                    <button class="btn" id="paramRawBtn" onclick="sendRawCommand()">Send</button>
+                </div>
+                <span id="paramRawMsg" style="font-size:13px"></span>
+            </div>
         </div>
     </div>
 
@@ -1889,8 +1900,13 @@
         let paramPoll = null;
 
         function openParams(imei) {
+            if (imei !== paramImei) {   // don't carry a typed command over to another tracker
+                document.getElementById('paramRawCmd').value = '';
+                document.getElementById('paramRawMsg').textContent = '';
+            }
             paramImei = imei;
             paramData = null;
+            rawCmdButtonState();
             showTab('params');
         }
 
@@ -1901,6 +1917,7 @@
             const err = document.getElementById('paramError');
             err.style.display = 'none';
             document.getElementById('paramFetchBtn').disabled = !paramImei;
+            document.getElementById('paramRaw').style.display = paramImei ? 'block' : 'none';
             if (!paramImei) {
                 document.getElementById('paramSubject').textContent = '';
                 list.innerHTML = '<p style="color:#888">Choose a tracker with the ≡ button on the '
@@ -1937,6 +1954,7 @@
                 (t && t.sailor_id ? t.sailor_id + ' — ' : '') + paramImei
                 + ' (' + d.firmware_kind + ', ' + (d.online ? 'online' : 'OFFLINE') + ')';
             document.getElementById('paramFetchBtn').disabled = !d.online;
+            rawCmdButtonState();
 
             let html = '';
             if (!d.online) {
@@ -1983,6 +2001,37 @@
                      + 'Values above keep their original timestamps.</p>';
             }
             document.getElementById('paramList').innerHTML = html;
+        }
+
+        var rawCmdBusy = false;
+        function rawCmdButtonState() {
+            const b = document.getElementById('paramRawBtn');
+            if (b) b.disabled = rawCmdBusy || !(paramData && paramData.online);
+        }
+
+        async function sendRawCommand() {
+            if (rawCmdBusy || !(paramData && paramData.online)) return;
+            const imei = paramImei;
+            const inp = document.getElementById('paramRawCmd');
+            const cmd = inp.value.trim();
+            if (!imei || !cmd) return;
+            const t = (window._trackers || []).find(x => x.imei === imei);
+            const who = (t && t.sailor_id ? t.sailor_id + ' (' + imei + ')' : imei);
+            if (!confirm('Send this command to ' + who + '?\n\n' + cmd)) return;
+            rawCmdBusy = true; rawCmdButtonState();
+            try {
+                const r = await fetch(`${API_BASE}/api/manage/gt06/tracker/${encodeURIComponent(imei)}/command`, {
+                    method: 'POST',
+                    headers: { 'X-Manager-Password': managerPassword, 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ cmd })
+                });
+                const d = await r.json().catch(() => ({}));
+                if (imei !== paramImei) return;   // switched tracker meanwhile
+                if (r.ok && d.success) gt06Msg('paramRawMsg', 'Queued: ' + cmd, true);
+                else gt06Msg('paramRawMsg', 'Failed: ' + (d.error || ('HTTP ' + r.status)), false);
+            } catch (e) {
+                if (imei === paramImei) gt06Msg('paramRawMsg', 'Failed: ' + e.message, false);
+            } finally { rawCmdBusy = false; rawCmdButtonState(); }
         }
 
         async function fetchParams() {
