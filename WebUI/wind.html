@@ -1,0 +1,462 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wind</title>
+<style>
+    * { box-sizing: border-box; }
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; margin: 0;
+           background: #f5f6f8; color: #2c3e50; }
+    .wrap { max-width: 1100px; margin: 0 auto; padding: 12px; }
+    h1 { margin: 4px 0 2px; font-size: 22px; }
+    .subtitle { margin: 0 0 10px; color: #7f8c8d; font-size: 14px; }
+    .subtitle a, .sources a, .back a { color: #2980b9; }
+    .back { font-size: 13px; margin-bottom: 6px; }
+    .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; }
+    button { padding: 6px 12px; border: none; border-radius: 4px; background: #3498db; color: #fff;
+             font-size: 14px; cursor: pointer; }
+    button:disabled { background: #bdc3c7; cursor: default; }
+    button.active { background: #1f6fa8; }
+    #dateDisplay { font-weight: bold; min-width: 130px; text-align: center; }
+    .card { background: #fff; border-radius: 8px; padding: 14px; margin-bottom: 12px;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.08); }
+    .card h3 { margin: 0 0 8px; font-size: 16px; }
+    .chart-box { position: relative; height: 300px; }
+    .chart-box.short { height: 220px; }
+    .now { display: flex; flex-wrap: wrap; gap: 18px; align-items: center; }
+    .now .big { font-size: 30px; font-weight: 700; }
+    .now .lbl { color: #7f8c8d; font-size: 12px; }
+    .now svg { display: block; }
+    .now .old { color: #b45309; font-size: 13px; }
+    .stats { display: flex; flex-wrap: wrap; gap: 18px; font-size: 14px; }
+    .stats b { font-size: 18px; }
+    .msg { color: #7f8c8d; font-size: 14px; }
+    .sources { font-size: 13px; color: #7f8c8d; line-height: 1.6; }
+    /* weekly table, as on lbgweather.au */
+    .weekly-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 10px; }
+    .weekly-head h3 { margin: 0; }
+    .weekly-step button { padding: 4px 10px; background: #bdc3c7; }
+    .weekly-step button.active { background: #3498db; }
+    .weekly-updated { color: #95a5a6; font-size: 12px; margin-left: auto; }
+    .weekly-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+    .weekly-table { border-collapse: collapse; font-size: 13px; white-space: nowrap; }
+    .weekly-table th, .weekly-table td { text-align: center; padding: 3px 0; min-width: 34px; }
+    .weekly-table .wk-label { position: sticky; left: 0; z-index: 2; background: white; text-align: right;
+        padding: 3px 8px 3px 0; min-width: 72px; color: #7f8c8d; font-weight: normal; font-size: 11px;
+        box-shadow: 1px 0 0 #eee; }
+    .weekly-table .wk-day { text-align: left; padding: 4px 6px; cursor: pointer; border-left: 2px solid #ccc; }
+    .weekly-table .wk-day span { position: sticky; left: 80px; }
+    .weekly-table .wk-start { border-left: 2px solid #ccc; }
+    .weekly-table .wk-night { background: #f0f2f5; }
+    .weekly-table .wk-hour { color: #7f8c8d; font-size: 11px; }
+    .weekly-table .wk-now { border-left: 2px dashed #e74c3c; }
+    .weekly-table .wk-icon { font-size: 18px; }
+    .weekly-table .wk-rain { color: #2e86de; font-size: 12px; }
+    .weekly-table .wk-wind { font-weight: 600; }
+    .weekly-table .wk-gust { font-size: 12px; }
+    .weekly-table .wk-dir span { display: inline-block; color: #34495e; font-size: 16px; font-weight: bold; }
+    @media (max-width: 600px) { .chart-box { height: 240px; } .chart-box.short { height: 180px; } .card { padding: 10px; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+    <div class="back"><a id="backLink" href="event.html">← Live tracker</a></div>
+    <h1 id="title">Wind</h1>
+    <p class="subtitle" id="subtitle"></p>
+
+    <div class="controls">
+        <button id="prevDay" title="Previous day">&larr;</button>
+        <span id="dateDisplay"></span>
+        <button id="nextDay" title="Next day">&rarr;</button>
+        <button id="todayBtn">Today</button>
+        <button id="weeklyBtn">Weekly</button>
+    </div>
+
+    <div id="daily">
+        <div class="card" id="nowCard" style="display:none">
+            <div class="now" id="now"></div>
+        </div>
+        <div class="card">
+            <h3>Wind speed (kt)</h3>
+            <div class="chart-box"><canvas id="windChart"></canvas></div>
+            <div class="msg" id="dayMsg"></div>
+        </div>
+        <div class="card">
+            <h3>Wind direction</h3>
+            <div class="chart-box short"><canvas id="dirChart"></canvas></div>
+        </div>
+        <div class="card" id="statsCard" style="display:none">
+            <h3 id="statsTitle">Station</h3>
+            <div class="stats" id="stats"></div>
+        </div>
+    </div>
+
+    <div id="weekly" class="card" style="display:none">
+        <div class="weekly-head">
+            <h3>Weekly forecast</h3>
+            <span class="weekly-step"><button data-step="3">3h</button><button data-step="1">1h</button></span>
+            <span class="weekly-updated" id="weeklyUpdated"></span>
+        </div>
+        <div class="weekly-scroll" id="weeklyScroll"></div>
+    </div>
+
+    <div class="card sources" id="sources"></div>
+</div>
+
+<script src="js/chart.js?v=48444a82"></script>
+<script src="js/wind-graph.js?v=af09b227"></script>
+<script>
+(() => {
+    const params = new URLSearchParams(location.search);
+    const EVENT_ID = parseInt(params.get('eid')) || 1;
+    const BASE = `${EVENT_ID}/`;
+    // hours shown on the charts and the weekly table (event local time), as on lbgweather.au
+    const DAY_START_HOUR = 5;
+    const DAY_END_HOUR = 21;
+    const C_OBS = '#3498db', C_OBS_GUST = '#e74c3c', C_EC = '#0066cc', C_EC_GUST = '#004d99';
+    const COMPASS = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];
+
+    let tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    let wind = null, forecast = null, date = null, windChart = null, dirChart = null, loadGen = 0;
+
+    const num = v => typeof v === 'number' && Number.isFinite(v);
+    const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const fmt3 = v => String(Math.round(((v % 360) + 360) % 360) % 360).padStart(3, '0');
+    const compass = d => num(d) ? COMPASS[Math.round(((d % 360) + 360) % 360 / 22.5) % 16] : '';
+    const httpUrl = u => typeof u === 'string' && /^https?:\/\//i.test(u) ? u : null;
+    const NO_CACHE = { cache: 'no-cache' };
+
+    // event-local wall clock "YYYY-MM-DDTHH:MM" for unix seconds t
+    const wall = t => new Date(t * 1000).toLocaleString('sv-SE', { timeZone: tz }).slice(0, 16).replace(' ', 'T');
+    const todayStr = () => wall(Date.now() / 1000).slice(0, 10);
+    function addDays(d, n) {
+        const [y, m, dd] = d.split('-').map(Number);
+        return new Date(Date.UTC(y, m - 1, dd + n)).toISOString().slice(0, 10);
+    }
+    function dayLabel(d) {
+        const [y, m, dd] = d.split('-').map(Number);
+        return new Date(Date.UTC(y, m - 1, dd)).toLocaleDateString('en-AU',
+            { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
+    }
+    const hourText = h => `${h % 12 || 12}${h < 12 || h === 24 ? 'am' : 'pm'}`;
+    const minText = m => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(Math.round(m % 60)).padStart(2, '0')}`;
+
+    // minutes since local midnight for an observation (t) on `day`
+    const obsMin = (t, day) => {
+        const w = wall(t);
+        return w.slice(0, 10) === day ? +w.slice(11, 13) * 60 + +w.slice(14, 16) + (t % 60) / 60 : null;
+    };
+
+    function windColor(kt) {
+        const scale = [[4, '#d6ecff'], [7, '#a6d8ff'], [10, '#6fe0e8'], [13, '#5ae27a'], [16, '#b8e83c'],
+                       [19, '#ffd42a'], [22, '#ffa424'], [25, '#ff6040'], [30, '#e8346e']];
+        for (const [max, c] of scale) if (kt < max) return c;
+        return '#b03ad8';
+    }
+    function wmoEmoji(code, isDay) {
+        if (code == null) return '';
+        if (code === 0) return isDay ? '☀️' : '🌙';
+        if (code === 1) return isDay ? '🌤️' : '🌙';
+        if (code === 2) return isDay ? '⛅' : '☁️';
+        if (code === 3) return '☁️';
+        if (code === 45 || code === 48) return '🌫️';
+        if (code >= 51 && code <= 57) return '🌦️';
+        if (code >= 61 && code <= 67) return '🌧️';
+        if ((code >= 71 && code <= 77) || code === 85 || code === 86) return '🌨️';
+        if (code >= 80 && code <= 82) return '🌦️';
+        if (code >= 95) return '⛈️';
+        return '';
+    }
+
+    // ---------- loading ----------
+    async function getJson(url) {
+        try {
+            const r = await fetch(url, NO_CACHE);
+            return r.ok ? await r.json() : null;
+        } catch (e) { return null; }
+    }
+
+    async function loadEvent() {
+        const d = await getJson('/api/events');
+        const ev = d && Array.isArray(d.events) ? d.events.find(e => e.eid === EVENT_ID) : null;
+        if (ev && ev.timezone) tz = ev.timezone;
+        if (ev && ev.name) {
+            document.getElementById('title').textContent = `${ev.name} wind`;
+            document.title = `${ev.name} - Wind`;
+        }
+    }
+
+    function lastForecastDate() {
+        const t = forecast && Array.isArray(forecast.time) ? forecast.time : [];
+        return t.length ? t[t.length - 1].slice(0, 10) : todayStr();
+    }
+
+    // ---------- daily view ----------
+    function forecastDay(day) {
+        if (!forecast || !Array.isArray(forecast.time)) return [];
+        const out = [];
+        forecast.time.forEach((t, i) => {
+            if (typeof t !== 'string' || t.slice(0, 10) !== day) return;
+            out.push({ m: +t.slice(11, 13) * 60 + +t.slice(14, 16), wind: forecast.wind?.[i], gust: forecast.gust?.[i],
+                       dir: forecast.dir?.[i] });
+        });
+        return out;
+    }
+
+    function chartOpts(yOpts, legend) {
+        return {
+            responsive: true, maintainAspectRatio: false, animation: false,
+            interaction: { intersect: false, mode: 'nearest', axis: 'x' },
+            scales: {
+                x: { type: 'linear', min: DAY_START_HOUR * 60, max: DAY_END_HOUR * 60,
+                     ticks: { stepSize: 60, autoSkip: true, maxRotation: 0, callback: v => v % 60 ? '' : hourText(v / 60) } },
+                y: yOpts,
+            },
+            plugins: {
+                legend: { display: legend, position: 'top', labels: { boxWidth: 24, font: { size: 11 } } },
+                tooltip: { callbacks: { title: items => items.length ? minText(items[0].parsed.x) : '' } },
+            },
+        };
+    }
+
+    function drawCharts(obs, fc) {
+        const pick = (arr, f) => arr.filter(p => num(p.y) && p.x >= DAY_START_HOUR * 60 - 60 && p.x <= DAY_END_HOUR * 60 + 60);
+        const sets = [
+            { label: 'Wind', data: pick(obs.map(o => ({ x: o.m, y: o.s }))), borderColor: C_OBS,
+              backgroundColor: 'rgba(52,152,219,0.12)', fill: true, tension: 0.2, pointRadius: 0, borderWidth: 2, spanGaps: false },
+            { label: 'Gust', data: pick(obs.map(o => ({ x: o.m, y: o.g }))), borderColor: C_OBS_GUST,
+              backgroundColor: 'transparent', tension: 0.2, pointRadius: 0, borderWidth: 1.5 },
+            { label: 'ECMWF', data: pick(fc.map(f => ({ x: f.m, y: f.wind }))), borderColor: C_EC,
+              backgroundColor: 'transparent', borderDash: [6, 4], tension: 0.3, pointRadius: 0, borderWidth: 2 },
+            { label: 'ECMWF gust', data: pick(fc.map(f => ({ x: f.m, y: f.gust }))), borderColor: C_EC_GUST,
+              backgroundColor: 'transparent', borderDash: [2, 3], tension: 0.3, pointRadius: 0, borderWidth: 1.5 },
+        ].filter(s => s.data.length);
+        if (windChart) windChart.destroy();
+        windChart = new Chart(document.getElementById('windChart'), {
+            type: 'line', data: { datasets: sets },
+            options: chartOpts({ beginAtZero: true, title: { display: false } }, true),
+        });
+
+        const dirs = [
+            { label: 'Station', data: pick(obs.map(o => ({ x: o.m, y: num(o.a) ? o.a : o.d }))), borderColor: C_OBS,
+              backgroundColor: C_OBS, showLine: false, pointRadius: 1.5 },
+            { label: 'ECMWF', data: pick(fc.map(f => ({ x: f.m, y: f.dir }))), borderColor: C_EC,
+              backgroundColor: C_EC, showLine: false, pointRadius: 3, pointStyle: 'triangle' },
+        ].filter(s => s.data.length);
+        if (dirChart) dirChart.destroy();
+        const dirLabels = { 0: 'N', 45: 'NE', 90: 'E', 135: 'SE', 180: 'S', 225: 'SW', 270: 'W', 315: 'NW', 360: 'N' };
+        const o = chartOpts({ min: 0, max: 360, ticks: { stepSize: 45, callback: v => dirLabels[v] ?? v } }, true);
+        o.plugins.tooltip.callbacks.label = c => `${c.dataset.label}: ${fmt3(c.parsed.y)}° ${compass(c.parsed.y)}`;
+        dirChart = new Chart(document.getElementById('dirChart'), { type: 'scatter', data: { datasets: dirs }, options: o });
+    }
+
+    function renderNow(day) {
+        const card = document.getElementById('nowCard');
+        const w = wind;
+        if (!w || day !== todayStr() || !num(w.speed_kn)) { card.style.display = 'none'; return; }
+        const age = num(w.obs_ts) ? Math.max(0, Date.now() / 1000 - w.obs_ts) : null;
+        const hasDir = num(w.dir_deg);
+        const arrow = hasDir ? `<svg width="48" height="48" viewBox="-20 -20 40 40" style="transform:rotate(${w.dir_deg % 360}deg)">` +
+            `<circle r="18" fill="none" stroke="#9ca3af"/><path d="M0,15 L7,-1 L2,-1 L2,-15 L-2,-15 L-2,-1 L-7,-1 Z" fill="#2563eb"/></svg>` : '';
+        document.getElementById('now').innerHTML =
+            arrow +
+            `<div><div class="big">${w.speed_kn.toFixed(1)} kt</div><div class="lbl">wind</div></div>` +
+            (num(w.gust_kn) ? `<div><div class="big">${w.gust_kn.toFixed(1)}</div><div class="lbl">gust</div></div>` : '') +
+            `<div><div class="big">${hasDir ? `${fmt3(w.dir_deg)}°` : (w.speed_kn < 0.5 ? 'calm' : '—')}</div>` +
+            `<div class="lbl">${hasDir ? `from ${compass(w.dir_deg)} (true)` : 'direction'}</div></div>` +
+            `<div class="lbl">${age === null ? 'time unknown' : age < 120 ? 'now' : `${Math.round(age / 60)} min ago`}` +
+            `${w.station && w.station.name ? `<br>${esc(w.station.name)}` : ''}</div>`;
+        card.style.display = '';
+    }
+
+    function renderStats(obs) {
+        const card = document.getElementById('statsCard');
+        const inDay = obs.filter(o => o.m >= DAY_START_HOUR * 60 && o.m <= DAY_END_HOUR * 60 && num(o.s));
+        if (!inDay.length) { card.style.display = 'none'; return; }
+        const max = (a, k) => a.reduce((m, o) => num(o[k]) && (m === null || o[k] > m) ? o[k] : m, null);
+        const avg = inDay.reduce((s, o) => s + o.s, 0) / inDay.length;
+        const ms = max(inDay, 's'), mg = max(inDay, 'g');
+        document.getElementById('statsTitle').textContent = `Station, ${hourText(DAY_START_HOUR)}–${hourText(DAY_END_HOUR)}`;
+        document.getElementById('stats').innerHTML =
+            `<div>Average<br><b>${avg.toFixed(1)} kt</b></div>` +
+            `<div>Max wind<br><b>${ms.toFixed(1)} kt</b></div>` +
+            (mg !== null ? `<div>Max gust<br><b>${mg.toFixed(1)} kt</b></div>` : '') +
+            `<div>Readings<br><b>${inDay.length}</b></div>`;
+        card.style.display = '';
+    }
+
+    async function showDay(day) {
+        const gen = ++loadGen;
+        date = day;
+        showView('daily');
+        document.getElementById('dateDisplay').textContent = dayLabel(day) + (day === todayStr() ? ' (today)' : '');
+        document.getElementById('prevDay').disabled = false;
+        document.getElementById('nextDay').disabled = day >= lastForecastDate();
+        const u = new URL(location.href);
+        if (day === todayStr()) u.searchParams.delete('date'); else u.searchParams.set('date', day);
+        u.hash = '';
+        history.replaceState(null, '', u.href);
+
+        let obs = [];
+        if (day <= todayStr()) {
+            const [lo, hi] = WindGraph.dayRange(day, tz);
+            try { obs = await WindGraph.load(BASE, lo, hi, tz); } catch (e) { obs = []; }
+        }
+        if (gen !== loadGen) return;
+        obs = obs.map(o => ({ ...o, m: obsMin(o.t, day) })).filter(o => o.m !== null);
+        const fc = forecastDay(day);
+        drawCharts(obs, fc);
+        renderNow(day);
+        renderStats(obs);
+        document.getElementById('dayMsg').textContent =
+            !obs.length && !fc.length ? 'No station readings or forecast for this day.'
+            : !obs.length ? (day > todayStr() ? 'Forecast only.' : 'No station readings for this day.')
+            : !fc.length ? 'No ECMWF forecast for this day.' : '';
+    }
+
+    // ---------- weekly view (as on lbgweather.au) ----------
+    function wkColumns(step) {
+        const f = forecast, cols = [], n = f.time.length;
+        for (let i = 0; i < n; i++) {
+            const t = f.time[i];
+            const hour = parseInt(t.slice(11, 13));
+            if (hour < DAY_START_HOUR || hour > DAY_END_HOUR) continue;
+            if (step === 3 && (hour - DAY_START_HOUR) % 3 !== 0) continue;
+            if (f.wind[i] == null) continue;
+            const lo = step === 3 ? Math.max(0, i - 1) : i, hi = step === 3 ? Math.min(n - 1, i + 1) : i;
+            let gust = null, rain = 0, code = null;
+            for (let j = lo; j <= hi; j++) {
+                if (f.gust?.[j] != null) gust = Math.max(gust ?? 0, f.gust[j]);
+                rain = (rain == null || f.precip?.[j] == null) ? null : rain + f.precip[j];
+                if (f.code?.[j] != null) code = Math.max(code ?? 0, f.code[j]);
+            }
+            cols.push({ date: t.slice(0, 10), hour, time: t, wind: f.wind[i], gust, dir: f.dir?.[i],
+                        temp: f.temp?.[i], rain, code, isDay: f.day?.[i] === 1 });
+        }
+        return cols;
+    }
+
+    function renderWeekly() {
+        const scroll = document.getElementById('weeklyScroll');
+        if (!forecast || !Array.isArray(forecast.time) || !Array.isArray(forecast.wind)) {
+            scroll.innerHTML = '<span class="msg">No forecast available for this event yet.</span>';
+            return;
+        }
+        const step = parseInt(localStorage.getItem('windWeeklyStep') || '3');
+        document.querySelectorAll('.weekly-step button').forEach(b => b.classList.toggle('active', +b.dataset.step === step));
+        const wallMinutes = t => Date.UTC(+t.slice(0, 4), +t.slice(5, 7) - 1, +t.slice(8, 10), +t.slice(11, 13), +t.slice(14, 16)) / 60000;
+        const nowStr = wall(Date.now() / 1000), nowMin = wallMinutes(nowStr), today = nowStr.slice(0, 10);
+        const cols = wkColumns(step).filter(c => c.date >= today);
+        if (!cols.length) { scroll.innerHTML = '<span class="msg">The forecast is out of date.</span>'; return; }
+        let nowIdx = -1, best = Infinity;
+        cols.forEach((c, i) => { const d = Math.abs(wallMinutes(c.time) - nowMin); if (d < best) { best = d; nowIdx = i; } });
+        if (best > step * 30) nowIdx = -1;
+        const scrollIdx = nowIdx >= 0 ? nowIdx : cols.findIndex(c => wallMinutes(c.time) > nowMin);
+        const days = [];
+        cols.forEach(c => {
+            if (!days.length || days[days.length - 1].date !== c.date) days.push({ date: c.date, n: 0 });
+            days[days.length - 1].n++;
+        });
+        const r = v => v == null ? '' : Math.round(v);
+        const cls = (c, i, extra) => [extra, (i === 0 || cols[i - 1].date !== c.date) && 'wk-start', !c.isDay && 'wk-night',
+                                      i === nowIdx && 'wk-now'].filter(Boolean).join(' ');
+        const row = (label, fn, extra) =>
+            `<tr><th class="wk-label">${label}</th>${cols.map((c, i) => fn(c, i, cls(c, i, extra))).join('')}</tr>`;
+        const wkDay = d => {
+            const [y, m, dd] = d.split('-').map(Number);
+            return `${new Date(Date.UTC(y, m - 1, dd)).toLocaleDateString('en-AU', { weekday: 'long', timeZone: 'UTC' })} ${dd}`;
+        };
+        let html = '<table class="weekly-table"><tr><th class="wk-label"></th>';
+        html += days.map(d => `<th class="wk-day" colspan="${d.n}" data-date="${d.date}" title="Show this day"><span>${wkDay(d.date)}</span></th>`).join('') + '</tr>';
+        html += row('Hours', (c, i, k) => `<td class="${k} wk-hour">${c.hour % 12 || 12}<small>${c.hour < 12 ? 'am' : 'pm'}</small></td>`);
+        html += row('', (c, i, k) => `<td class="${k} wk-icon">${wmoEmoji(c.code, c.isDay)}</td>`);
+        html += row('Temp °C', (c, i, k) => `<td class="${k}">${c.temp == null ? '' : r(c.temp) + '°'}</td>`);
+        html += row('Rain mm', (c, i, k) => `<td class="${k} wk-rain">${c.rain != null && c.rain >= 0.1 ? c.rain.toFixed(1) : ''}</td>`);
+        html += row('Wind kt', (c, i, k) => `<td class="${k} wk-wind" style="background:${windColor(c.wind)}">${r(c.wind)}</td>`);
+        html += row('Gusts kt', (c, i, k) => c.gust == null ? `<td class="${k}"></td>` :
+            `<td class="${k} wk-gust" style="background:${windColor(c.gust)}">${r(c.gust)}</td>`);
+        // arrow points downwind
+        html += row('Wind dir', (c, i, k) => c.dir == null ? `<td class="${k}"></td>` :
+            `<td class="${k} wk-dir" title="${c.dir}°T ${compass(c.dir)}"><span style="transform:rotate(${c.dir}deg)">↓</span></td>`);
+        scroll.innerHTML = html + '</table>';
+        scroll.querySelectorAll('.wk-day').forEach(th => th.addEventListener('click', () => showDay(th.dataset.date)));
+        const nowCell = scrollIdx >= 0 ? scroll.querySelectorAll('tr:nth-child(2) td')[scrollIdx] : null;
+        if (nowCell) {
+            const label = scroll.querySelector('.wk-label').offsetWidth;
+            scroll.scrollLeft = Math.max(0, nowCell.offsetLeft - label - nowCell.offsetWidth);
+        }
+        const upd = new Date(forecast.updated), ageH = (Date.now() - upd.getTime()) / 3600000;
+        const el = document.getElementById('weeklyUpdated');
+        el.textContent = isFinite(ageH) ? `ECMWF · updated ${upd.toLocaleString('en-AU', { timeZone: tz, weekday: 'short', hour: 'numeric', minute: '2-digit' })}` +
+            (ageH > 8 ? ' (out of date)' : '') : '';
+        el.style.color = ageH > 8 ? '#e74c3c' : '';
+    }
+
+    function showWeekly() {
+        loadGen++;
+        showView('weekly');
+        document.getElementById('dateDisplay').textContent = 'Next 8 days';
+        document.getElementById('prevDay').disabled = true;
+        document.getElementById('nextDay').disabled = true;
+        const u = new URL(location.href);
+        u.searchParams.delete('date');
+        u.hash = 'weekly';
+        history.replaceState(null, '', u.href);
+        renderWeekly();
+    }
+
+    function showView(v) {
+        document.getElementById('daily').style.display = v === 'daily' ? '' : 'none';
+        document.getElementById('weekly').style.display = v === 'weekly' ? '' : 'none';
+        document.getElementById('weeklyBtn').classList.toggle('active', v === 'weekly');
+        document.getElementById('todayBtn').classList.toggle('active', v === 'daily' && date === todayStr());
+    }
+
+    function renderSources() {
+        const st = wind && wind.station ? wind.station : null;
+        const url = wind ? httpUrl(wind.url) : null;
+        const name = st && st.name ? esc(st.name) : 'the event weather station';
+        document.getElementById('subtitle').innerHTML = st
+            ? `Station: ${url ? `<a href="${esc(url)}" target="_blank" rel="noopener">${name}</a>` : name}` : '';
+        const src = forecast ? httpUrl(forecast.source) : null;
+        document.getElementById('sources').innerHTML =
+            `Station readings: ${url ? `<a href="${esc(url)}" target="_blank" rel="noopener">${name}</a>` : name}` +
+            ` (<a href="${BASE}wind.json" target="_blank">latest</a>)<br>` +
+            `Forecast: <a href="https://www.ecmwf.int/" target="_blank" rel="noopener">ECMWF</a> IFS 0.25° via ` +
+            `<a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>` +
+            (src ? ` (<a href="${esc(src)}" target="_blank" rel="noopener">forecast data</a>)` : '') +
+            `<br>Times are ${esc(tz)}. Directions are where the wind comes from, degrees true.`;
+    }
+
+    document.getElementById('backLink').href = `event.html?eid=${EVENT_ID}`;
+    document.getElementById('prevDay').addEventListener('click', () => date && showDay(addDays(date, -1)));
+    document.getElementById('nextDay').addEventListener('click', () => date && showDay(addDays(date, 1)));
+    document.getElementById('todayBtn').addEventListener('click', () => showDay(todayStr()));
+    document.getElementById('weeklyBtn').addEventListener('click', showWeekly);
+    window.addEventListener('hashchange', () => {
+        if (location.hash === '#weekly') showWeekly(); else if (!date || document.getElementById('daily').style.display === 'none') showDay(todayStr());
+    });
+    document.querySelectorAll('.weekly-step button').forEach(b => b.addEventListener('click', () => {
+        localStorage.setItem('windWeeklyStep', b.dataset.step);
+        renderWeekly();
+    }));
+
+    (async () => {
+        await loadEvent();
+        [wind, forecast] = await Promise.all([getJson(`${BASE}wind.json`), getJson(`${BASE}forecast.json`)]);
+        renderSources();
+        const d = params.get('date');
+        if (location.hash === '#weekly') showWeekly();
+        else showDay(/^\d{4}-\d{2}-\d{2}$/.test(d || '') ? d : todayStr());
+        // keep today's view current
+        setInterval(async () => {
+            const w = await getJson(`${BASE}wind.json`);
+            if (w) wind = w;
+            if (date === todayStr() && document.getElementById('daily').style.display !== 'none') showDay(date);
+        }, 120000);
+    })();
+})();
+</script>
+</body>
+</html>

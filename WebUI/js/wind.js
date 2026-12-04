@@ -11,6 +11,7 @@
 //   aboveScale: id of a scale element at the bottom left: keep the box just above it
 //   avoid:      ids of other boxes to stay clear of (moves up above any visible one it would overlap)
 //   onUpdate:   called after each poll/age refresh (e.g. to show controls that use current())
+//   page:       page opened by clicking the box (default the station's own page from wind.json)
 //   With map null there's no box: just the polling, onUpdate and reading() (e.g. marks.html).
 // dir_deg may be null (calm or no direction reported): speed is shown with no arrow, and dir is null.
 // WindDisplay.current(): { dir, speed_kn, age } while the reading is under 10 minutes old
@@ -85,9 +86,9 @@ const WindDisplay = (() => {
         if (num(d.dir_avg10m_deg)) lines.push(`10 min average ${fmt3(d.dir_avg10m_deg)}°T` + (decl === null ? '' : ` / ${fmt3(d.dir_avg10m_deg - decl)}°M`));
         if (num(d.max_daily_speed_kn)) lines.push(`Today's max ${d.max_daily_speed_kn.toFixed(1)} kn, gust ${num(d.max_daily_gust_kn) ? d.max_daily_gust_kn.toFixed(1) : '-'}`);
         if (typeof d.obs_local === 'string') lines.push(`Observed ${d.obs_local.replace('T', ' ').slice(0, 16)}`);
-        // url: the station's full weather page, opened by clicking (http(s) only)
-        link = typeof d.url === 'string' && /^https?:\/\//i.test(d.url) ? d.url : null;
-        if (link) lines.push('Click for the full weather page');
+        // click: the page given in opts.page (e.g. wind.html), else the station's own page (http(s) only)
+        link = opts.page || (typeof d.url === 'string' && /^https?:\/\//i.test(d.url) ? d.url : null);
+        if (link) lines.push(opts.page ? 'Click for today\'s wind and the forecast' : 'Click for the full weather page');
         el.style.cursor = link ? 'pointer' : '';
         el.title = lines.join('\n');
     }
