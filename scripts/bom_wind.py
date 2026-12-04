@@ -29,6 +29,8 @@ from parkdale_wind import COMPASS, KNOTS_TO_MS, atomic_write, append_history, hi
 DEFAULT_PRODUCT = "IDN60701"
 DEFAULT_WMO = "95767"
 DEFAULT_TZ = "Australia/Sydney"
+# BOM observations are usually half-hourly; the pages treat a reading as old after this + 15 min
+REPORT_INTERVAL_S = 1800
 
 
 def to_float(v):
@@ -101,6 +103,7 @@ def fetch_wind(product, wmo, tzname, timeout=20):
         "max_daily_speed_kn": mx("wind_spd_kt"),
         "max_daily_gust_kn": mx("gust_kt"),
         "source_units": "knots",
+        "report_interval_s": REPORT_INTERVAL_S,
         "url": f"https://www.bom.gov.au/products/{product}/{product}.{wmo}.shtml",
     }
 

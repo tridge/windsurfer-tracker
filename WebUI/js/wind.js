@@ -12,14 +12,19 @@
 //   avoid:      ids of other boxes to stay clear of (moves up above any visible one it would overlap)
 //   onUpdate:   called after each poll/age refresh (e.g. to show controls that use current())
 //   With map null there's no box: just the polling, onUpdate and reading() (e.g. marks.html).
-// WindDisplay.current(): { dir, speed_kn, age } while the reading is under 10 minutes old, else null.
+// WindDisplay.current(): { dir, speed_kn, age } while the reading is under 10 minutes old
+//   (longer for a station with a report_interval_s), else null.
 //   dir is where the wind comes from, °T: the 10 minute average when the station gives one.
 // WindDisplay.reading(): the latest reading for display, however old, or null if there is none:
 //   { dir (instantaneous, °T from), avg (10 min average or null), speed_kn, gust_kn, age (s, null if
-//     unknown), obsKnown, old (over 10 minutes), station: {name, lat, lon} }
+//     unknown), obsKnown, old (as current()), station: {name, lat, lon} }
 const WindDisplay = (() => {
     const POLL_MS = 60000;
     const OLD_S = 600;            // older than this: shown as "N minutes old", faded, not used
+    // a station that reports less often (report_interval_s, e.g. BOM every 30 min) gets its
+    // interval plus 15 minutes for publishing, up to an hour
+    const oldS = d => d && num(d.report_interval_s) && d.report_interval_s > 0
+        ? Math.max(OLD_S, Math.min(3600, d.report_interval_s + 900)) : OLD_S;
     const AHEAD_S = 120;          // an observation time further ahead than this is treated as unknown
     let control = null, el = null, opts = {}, data = null, shown = true, link = null, map = null;
 
@@ -70,8 +75,8 @@ const WindDisplay = (() => {
             `<div class="wind-sub">${compass} ${bearing}</div>` +
             (when === null ? `<div class="wind-age">time unknown</div>`
                 : !obsOk ? `<div class="wind-age">obs time unknown</div>`
-                : age > OLD_S ? `<div class="wind-age">${Math.round(age / 60)} minutes old</div>` : '');
-        el.classList.toggle('wind-old', age > OLD_S);
+                : age > oldS(d) ? `<div class="wind-age">${Math.round(age / 60)} minutes old</div>` : '');
+        el.classList.toggle('wind-old', age > oldS(d));
         const lines = [];
         if (st.name) lines.push(String(st.name));
         lines.push(`From ${fmt3(d.dir_deg)}°T` + (decl === null ? '' : ` / ${fmt3(d.dir_deg - decl)}°M`));
@@ -104,7 +109,7 @@ const WindDisplay = (() => {
         const age = when === null ? null : Math.max(0, Date.now() / 1000 - when);
         const st = d.station && typeof d.station === 'object' ? d.station : {};
         return { dir: d.dir_deg, avg: num(d.dir_avg10m_deg) ? d.dir_avg10m_deg : null, speed_kn: d.speed_kn,
-                 gust_kn: num(d.gust_kn) ? d.gust_kn : null, age, obsKnown, old: age === null || age > OLD_S,
+                 gust_kn: num(d.gust_kn) ? d.gust_kn : null, age, obsKnown, old: age === null || age > oldS(d),
                  station: { name: typeof st.name === 'string' ? st.name : null,
                             lat: num(st.lat) ? st.lat : null, lon: num(st.lon) ? st.lon : null } };
     }
@@ -114,7 +119,7 @@ const WindDisplay = (() => {
         // only a reading whose observation time is known and recent
         if (!d || !num(d.dir_deg) || !num(d.speed_kn) || !num(d.obs_ts)) return null;
         const age = Date.now() / 1000 - d.obs_ts;
-        if (!(age >= -AHEAD_S && age <= OLD_S)) return null;
+        if (!(age >= -AHEAD_S && age <= oldS(d))) return null;
         return { dir: num(d.dir_avg10m_deg) ? d.dir_avg10m_deg : d.dir_deg, avg: num(d.dir_avg10m_deg),
                  speed_kn: d.speed_kn, age: Math.max(0, age) };
     }
