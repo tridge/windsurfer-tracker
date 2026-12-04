@@ -18,6 +18,7 @@ Examples:
 import argparse
 import datetime
 import json
+import math
 import os
 import sys
 import urllib.error
@@ -59,25 +60,33 @@ def fetch(station, key, timeout):
     return obs[0]
 
 
-def todays_max(path, day, tz):
-    """max speed and gust in the history file's records for local date `day` (None if none)."""
-    ms = mg = None
+def todays_max(path, day, tz, extra=()):
+    """max speed and gust over the history file's records and the {t, s, g} records in
+    extra, for local date `day` (None if none). Bad lines and values are skipped."""
+    recs = list(extra)
     try:
-        with open(path) as f:
+        with open(path, errors="replace") as f:
             for line in f:
                 try:
                     r = json.loads(line)
-                    if not isinstance(r, dict) or datetime.datetime.fromtimestamp(r["t"], tz).date() != day:
-                        continue
-                except (ValueError, TypeError, KeyError, OverflowError, OSError):
+                except ValueError:
                     continue
-                s, g = r.get("s"), r.get("g")
-                if isinstance(s, (int, float)):
-                    ms = s if ms is None else max(ms, s)
-                if isinstance(g, (int, float)):
-                    mg = g if mg is None else max(mg, g)
+                if isinstance(r, dict):
+                    recs.append(r)
     except OSError:
         pass
+    ms = mg = None
+    for r in recs:
+        try:
+            if datetime.datetime.fromtimestamp(r["t"], tz).date() != day:
+                continue
+        except (TypeError, KeyError, ValueError, OverflowError, OSError):
+            continue
+        s, g = r.get("s"), r.get("g")
+        if isinstance(s, (int, float)) and math.isfinite(s):
+            ms = s if ms is None else max(ms, s)
+        if isinstance(g, (int, float)) and math.isfinite(g):
+            mg = g if mg is None else max(mg, g)
     return ms, mg
 
 
@@ -146,7 +155,8 @@ def main():
         tz = ZoneInfo(args.tz)
         today = datetime.datetime.fromtimestamp(w["fetched"], tz).date()
         w["max_daily_speed_kn"], w["max_daily_gust_kn"] = todays_max(
-            os.path.join(args.history_dir, today.strftime("%Y_%m_%d") + "_wind.jsonl"), today, tz)
+            os.path.join(args.history_dir, today.strftime("%Y_%m_%d") + "_wind.jsonl"), today, tz,
+            ({"t": w["obs_ts"], "s": w["speed_kn"], "g": w["gust_kn"]},))
     if args.output:
         atomic_write(args.output, w)
     if args.json:

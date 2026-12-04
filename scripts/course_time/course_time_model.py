@@ -264,14 +264,16 @@ class Day:
 
     def _wind(self):
         W = [json.loads(l) for l in open(os.path.join(self.dir, 'wind.jsonl'))]
-        W = [w for w in W if w.get('s') is not None and w.get('d') is not None]
+        W = [w for w in W if w.get('s') is not None]
+        # no direction (calm): the speed still counts, and adds nothing to the direction vector
+        vec = lambda w, f: w['s']*f(math.radians(w['d'])) if w.get('d') is not None else 0.0
         self.wt = np.array([w['t'] for w in W], float); self.ws = np.array([w['s'] for w in W], float)
-        self.wu = np.array([w['s']*math.sin(math.radians(w['d'])) for w in W])
-        self.wv = np.array([w['s']*math.cos(math.radians(w['d'])) for w in W])
+        self.wu = np.array([vec(w, math.sin) for w in W])
+        self.wv = np.array([vec(w, math.cos) for w in W])
 
     def wind(self, t0, t1):
         """time-weighted mean speed (kn) and corrected true wind-from (deg) over [t0, t1]"""
-        if t0 < self.wt[0]-300 or t1 > self.wt[-1]+300: raise ValueError('no wind data for interval')
+        if not len(self.wt) or t0 < self.wt[0]-300 or t1 > self.wt[-1]+300: raise ValueError('no wind data for interval')
         g = np.arange(t0, max(t1, t0+1)+1, 1.0)
         d = math.degrees(math.atan2(np.interp(g, self.wt, self.wu).mean(), np.interp(g, self.wt, self.wv).mean()))
         return float(np.interp(g, self.wt, self.ws).mean()), (d+self.woff) % 360

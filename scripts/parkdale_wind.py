@@ -187,7 +187,8 @@ def last_history_ts(path):
             f.seek(0, os.SEEK_END)
             f.seek(max(0, f.tell() - 512))
             lines = f.read().splitlines()
-        return json.loads(lines[-1]).get("t") if lines else None
+        r = json.loads(lines[-1]) if lines else None
+        return r.get("t") if isinstance(r, dict) else None
     except (OSError, ValueError, IndexError):
         return None
 
