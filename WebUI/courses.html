@@ -433,6 +433,7 @@
         .transform-panel .tf-small-btn:hover { background: #e8e8e8; }
         .transform-panel .tf-small-btn.active { background: #f59e0b; border-color: #d97706; }
         .transform-panel .tf-info { color: #555; font-size: 12px; margin-top: 8px; }
+        .transform-panel .tf-time { font-weight: 600; font-size: 13px; margin: -6px 0 10px; }
         .transform-panel .btn-row { display: flex; gap: 8px; margin-top: 14px; }
         .transform-panel .btn-row button {
             flex: 1; padding: 9px; border: none; border-radius: 6px;
@@ -744,6 +745,7 @@
 
     <div class="transform-panel" id="transformPanel">
         <h3>Transform <span id="tfCourseName"></span></h3>
+        <div class="tf-time" id="tfTime" style="display:none"></div>
         <div class="tf-row">
             <label for="tfCount">Courses</label>
             <select id="tfCount" onchange="tfCountChanged()">
@@ -1174,6 +1176,7 @@
         function refreshCourseFigures() {
             refreshLibraryFigures();
             if (infoShown) updateInfoBox(infoShown.name, infoShown.course);
+            tfUpdateTime();
             if (selectedWind === null && !windOff) shownLiveKn = liveWindKnots();
         }
 
@@ -3461,6 +3464,7 @@
             transformPreview = tfBuild();
             const infoEl = document.getElementById('tfInfo');
             document.getElementById('tfApplyBtn').disabled = !transformPreview;
+            tfUpdateTime();
             if (!transformPreview) {
                 infoEl.innerHTML = '<span class="tf-error">Out of range: reduce the offset or scale</span>';
                 return;
@@ -3484,6 +3488,15 @@
             const removed = tfRemovedLetters();
             if (removed.length) info += `<br><span class="tf-error">Apply removes course ${removed.join(', ')}</span>`;
             infoEl.innerHTML = info;
+        }
+
+        // Estimated time in the panel too: on a phone the panel covers the info box
+        function tfUpdateTime() {
+            const el = document.getElementById('tfTime');
+            const t = transformActive && tfSession && transformPreview
+                ? formatCourseTime(shownSub(transformPreview, tfSession.target)) : '';
+            el.textContent = t ? `${tfSession.count > 1 ? `Course ${tfSession.target} time` : 'Time'}: ${t}` : '';
+            el.style.display = t ? '' : 'none';
         }
 
         // Existing courses that the chosen number of courses drops
