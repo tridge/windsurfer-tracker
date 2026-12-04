@@ -757,14 +757,6 @@
                 <select id="tfTarget" onchange="tfTargetChanged()"></select>
             </span>
         </div>
-        <div class="tf-row">
-            <label for="tfPivot">Pivot</label>
-            <select id="tfPivot" onchange="updateTransformPreview()">
-                <option value="centre">Course centre</option>
-                <option value="start">Start</option>
-                <option value="finish">Finish</option>
-            </select>
-        </div>
         <div class="tf-section">
             <div class="tf-title">Rotate (clockwise °)</div>
             <div class="tf-row">
@@ -789,7 +781,6 @@
             </div>
         </div>
         <div class="tf-section">
-            <div class="tf-title">Move</div>
             <!-- offset in metres, set by dragging -->
             <input type="hidden" id="tfNorth" value="0">
             <input type="hidden" id="tfEast" value="0">
@@ -3118,8 +3109,8 @@
             };
         }
 
-        // which: 'centre', 'start' or 'finish' (default the Pivot field)
-        function transformPivot(course, which = document.getElementById('tfPivot').value) {
+        // which: 'centre' (default), 'start' or 'finish'
+        function transformPivot(course, which = 'centre') {
             if (which === 'start' && course.start) return { lat: course.start.lat, lon: course.start.lon };
             if (which === 'finish' && course.finish) return { lat: course.finish.lat, lon: course.finish.lon };
             return courseCentre(course);
@@ -3376,11 +3367,10 @@
         }
 
         const tfFields = () => ({ rot: tfNum('tfRotate', 0), north: tfNum('tfNorth', 0), east: tfNum('tfEast', 0),
-                                  scale: Math.max(1, tfNum('tfScale', 100)), pivot: document.getElementById('tfPivot').value });
+                                  scale: Math.max(1, tfNum('tfScale', 100)), pivot: 'centre' });
 
         function tfSetFields(p) {
             p = p || { rot: 0, north: 0, east: 0, scale: 100, pivot: 'centre' };
-            document.getElementById('tfPivot').value = p.pivot;
             ['tfRotate', 'tfRotateSlider'].forEach(id => document.getElementById(id).value = p.rot);
             document.getElementById('tfNorth').value = p.north;
             document.getElementById('tfEast').value = p.east;
@@ -3467,18 +3457,9 @@
             updateInfoBox(s.name, transformPreview);
             const before = shownSub(tfResized(), s.target);
             const after = shownSub(transformPreview, s.target);
-            const decl = courseDeclination(after);
-
             const lenOld = calculateCourseLength(before);
             const lenNew = calculateCourseLength(after);
             let info = `${s.count > 1 ? `Course ${s.target} length` : 'Length'}: ${formatCourseLength(lenOld, 2)} → ${formatCourseLength(lenNew, 2)}`;
-            const pts = courseSequence(after).map(e => e.pt);
-            if (pts.length >= 2) {
-                info += `<br>First leg bearing: ${Math.round(bearingDeg(pts[0], pts[1]))}°T`;
-            }
-            info += decl === null
-                ? '<br><span class="tf-error">Magnetic model out of date (WMM2025 valid 2025-2030)</span>'
-                : `<br>Magnetic declination ${Math.abs(decl).toFixed(1)}°${decl >= 0 ? 'E' : 'W'} (WMM2025)`;
             const removed = tfRemovedLetters();
             if (removed.length) info += `<br><span class="tf-error">Apply removes course ${removed.join(', ')}</span>`;
             infoEl.innerHTML = info;
