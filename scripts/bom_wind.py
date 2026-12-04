@@ -76,12 +76,9 @@ def fetch_wind(product, wmo, tzname, timeout=20):
     t = obs_time(last)
     speed = to_float(last["wind_spd_kt"])
     gust = to_float(last.get("gust_kt"))
-    d = compass_deg(last.get("wind_dir"))
-    calm = d is None
-    if calm:
-        # no direction when calm: keep the last known one for the arrow, compass blank
-        d = next((compass_deg(r.get("wind_dir")) for r in rows if compass_deg(r.get("wind_dir")) is not None), 0.0)
-    today = t.astimezone(tz).date()
+    d = compass_deg(last.get("wind_dir"))   # None when CALM or variable: no bearing is reported
+    # maxima for the event's current day (none yet just after midnight)
+    today = now.astimezone(tz).date()
     todays = [r for r in rows if obs_time(r).astimezone(tz).date() == today]
     mx = lambda k: max((v for v in (to_float(r.get(k)) for r in todays) if v is not None), default=None)
     hdr = (obs.get("header") or [{}])[0]
@@ -99,7 +96,7 @@ def fetch_wind(product, wmo, tzname, timeout=20):
         "gust_ms": round(gust * KNOTS_TO_MS, 2) if gust is not None else None,
         "dir_deg": d,
         "dir_avg10m_deg": None,
-        "dir_compass": "" if calm else COMPASS[int(d / 22.5 + 0.5) % 16],
+        "dir_compass": None if d is None else COMPASS[int(d / 22.5 + 0.5) % 16],
         "max_daily_speed_kn": mx("wind_spd_kt"),
         "max_daily_gust_kn": mx("gust_kt"),
         "source_units": "knots",
@@ -133,7 +130,8 @@ def main():
         print(json.dumps(w, indent=1))
     elif not args.output and not args.history_dir:
         print(f"{w['station']['name']}  obs {w['obs_local']} (age {w['age_s']}s)")
-        print(f"  wind {w['speed_kn']} kn  gust {w['gust_kn']} kn  from {w['dir_deg']:.0f}° {w['dir_compass'] or 'calm'}")
+        frm = "no direction" if w["dir_deg"] is None else f"from {w['dir_deg']:.0f}° {w['dir_compass']}"
+        print(f"  wind {w['speed_kn']} kn  gust {w['gust_kn']} kn  {frm}")
         print(f"  daily max {w['max_daily_speed_kn']} kn, gust {w['max_daily_gust_kn']} kn")
     return 0
 

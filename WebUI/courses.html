@@ -910,7 +910,7 @@
     <script src="js/course-order.js?v=20d965d7"></script>
     <script src="js/course-time.js?v=d7202d30"></script>
     <script src="js/zip.js?v=3ef60fa5"></script>
-    <script src="js/wind.js?v=4bbe6477"></script>
+    <script src="js/wind.js?v=10c182de"></script>
     <script>
         const urlParams = new URLSearchParams(window.location.search);
         const API_BASE = urlParams.get('api') || window.location.origin;
@@ -1183,7 +1183,7 @@
             const inp = document.getElementById('windDirInput');
             if (inp.value === '') {          // suggest the live station wind, if there is one
                 const live = typeof WindDisplay !== 'undefined' && WindDisplay.current();
-                if (live) inp.value = Math.round(live.dir) % 360;
+                if (live && live.dir !== null) inp.value = Math.round(live.dir) % 360;
             }
             inp.focus();
             windDirInputChanged();
@@ -2417,7 +2417,7 @@
         function templateWindFrom() {
             if (selectedWindFrom !== null) return selectedWindFrom;
             const w = typeof WindDisplay !== 'undefined' ? WindDisplay.current() : null;
-            return w ? w.dir : 0;
+            return w && w.dir !== null ? w.dir : 0;
         }
 
         async function createFromTemplate(name, key) {
@@ -3211,7 +3211,7 @@
             inp.disabled = !on;
             if (on && inp.value === '') {    // start from the Wind menu's direction, else the live wind
                 const w = typeof WindDisplay !== 'undefined' ? WindDisplay.current() : null;
-                const d = selectedWindFrom !== null ? selectedWindFrom : w ? Math.round(w.dir) % 360 : null;
+                const d = selectedWindFrom !== null ? selectedWindFrom : w && w.dir !== null ? Math.round(w.dir) % 360 : null;
                 if (d !== null) inp.value = d;
             }
             if (on) inp.focus();
@@ -3225,7 +3225,7 @@
                 return m === null ? null : { dir: m, manual: true };
             }
             const w = typeof WindDisplay !== 'undefined' ? WindDisplay.current() : null;
-            return w ? { ...w, manual: false } : null;
+            return w && w.dir !== null ? { ...w, manual: false } : null;   // no direction (calm): nothing to align to
         }
 
         function tfUpdateWindBtn() {

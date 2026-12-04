@@ -20,6 +20,7 @@ import datetime
 import json
 import os
 import sys
+import urllib.error
 import urllib.parse
 import urllib.request
 from zoneinfo import ZoneInfo
@@ -28,7 +29,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from parkdale_wind import COMPASS, KNOTS_TO_MS, atomic_write, append_history, history_file  # noqa: E402
 
 DEFAULT_STATION = "INEWCA767"   # "Tronna1", Toronto NSW, next to Toronto Amateur Sailing Club
-DEFAULT_NAME = "Toronto (WU INEWCA767)"
+DEFAULT_NAME = "Toronto"          # shown for the default station; others show their WU neighbourhood
 DEFAULT_TZ = "Australia/Sydney"
 KMH_TO_KNOTS = 0.539957
 REPORT_INTERVAL_S = 120         # how often the cron fetches; the pages call a reading old after this + 15 min
@@ -58,26 +59,23 @@ def fetch(station, key, timeout):
     return obs[0]
 
 
-def todays_max(path, t, tz, speed, gust):
-    """max speed and gust today: the history file's records for the same local day, and this reading."""
-    day = datetime.datetime.fromtimestamp(t, tz).date()
-    ms, mg = speed, gust
+def todays_max(path, day, tz):
+    """max speed and gust in the history file's records for local date `day` (None if none)."""
+    ms = mg = None
     try:
         with open(path) as f:
             for line in f:
                 try:
                     r = json.loads(line)
-                except ValueError:
+                    if not isinstance(r, dict) or datetime.datetime.fromtimestamp(r["t"], tz).date() != day:
+                        continue
+                except (ValueError, TypeError, KeyError, OverflowError, OSError):
                     continue
-                if not isinstance(r.get("t"), (int, float)) or datetime.datetime.fromtimestamp(r["t"], tz).date() != day:
-                    continue
-                for k, cur in (("s", "ms"), ("g", "mg")):
-                    v = r.get(k)
-                    if isinstance(v, (int, float)):
-                        if cur == "ms":
-                            ms = v if ms is None else max(ms, v)
-                        else:
-                            mg = v if mg is None else max(mg, v)
+                s, g = r.get("s"), r.get("g")
+                if isinstance(s, (int, float)):
+                    ms = s if ms is None else max(ms, s)
+                if isinstance(g, (int, float)):
+                    mg = g if mg is None else max(mg, g)
     except OSError:
         pass
     return ms, mg
@@ -88,16 +86,19 @@ def fetch_wind(station, key, tzname, name, timeout=20):
     m = o.get("metric") or {}
     kmh, gkmh, d = to_float(m.get("windSpeed")), to_float(m.get("windGust")), to_float(o.get("winddir"))
     t = o.get("epoch")
-    if kmh is None or d is None or not isinstance(t, (int, float)):
+    if kmh is None or not isinstance(t, (int, float)):
         raise RuntimeError(f"{station}: no wind in the observation")
+    if kmh <= 0:
+        d = None   # calm: the vane's direction means nothing
     tz = ZoneInfo(tzname)
     now = datetime.datetime.now(datetime.timezone.utc)
     obs = datetime.datetime.fromtimestamp(t, tz)
     speed = round(kmh * KMH_TO_KNOTS, 2)
     gust = round(gkmh * KMH_TO_KNOTS, 2) if gkmh is not None else None
-    d %= 360
+    if d is not None:
+        d %= 360
     return {
-        "station": {"name": name, "lat": to_float(o.get("lat")), "lon": to_float(o.get("lon")),
+        "station": {"name": name or f"{o.get('neighborhood') or station} (WU {station})", "lat": to_float(o.get("lat")), "lon": to_float(o.get("lon")),
                     "timezone": tzname, "model": f"wu-{station}"},
         "fetched": int(now.timestamp()),
         "obs_ts": int(t),
@@ -109,7 +110,7 @@ def fetch_wind(station, key, tzname, name, timeout=20):
         "gust_ms": round(gust * KNOTS_TO_MS, 2) if gust is not None else None,
         "dir_deg": d,
         "dir_avg10m_deg": None,
-        "dir_compass": COMPASS[int(d / 22.5 + 0.5) % 16],
+        "dir_compass": None if d is None else COMPASS[int(d / 22.5 + 0.5) % 16],
         "max_daily_speed_kn": None,
         "max_daily_gust_kn": None,
         "source_units": "km/h",
@@ -122,7 +123,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--station", default=DEFAULT_STATION, help="WU station ID")
-    ap.add_argument("--name", default=DEFAULT_NAME, help="station name shown on the pages")
+    ap.add_argument("--name", help="station name shown on the pages (default: from WU)")
     ap.add_argument("--key-file", required=True, help="file holding the WU API key")
     ap.add_argument("--json", action="store_true", help="print JSON to stdout")
     ap.add_argument("--output", "-o", help="write JSON atomically to this file")
@@ -134,22 +135,26 @@ def main():
     try:
         with open(os.path.expanduser(args.key_file)) as f:
             key = f.read().strip()
-        w = fetch_wind(args.station, key, args.tz, args.name, args.timeout)
+        name = args.name or (f"{DEFAULT_NAME} (WU {DEFAULT_STATION})" if args.station == DEFAULT_STATION else None)
+        w = fetch_wind(args.station, key, args.tz, name, args.timeout)
     except Exception as e:
         print(f"wu_wind: {e}", file=sys.stderr)
         return 1
     if args.history_dir:
-        path = history_file(args.history_dir, w, args.tz)
+        append_history(history_file(args.history_dir, w, args.tz), w)
+        # maxima for the event's current day, from today's history file (this reading is in it if it's today's)
+        tz = ZoneInfo(args.tz)
+        today = datetime.datetime.fromtimestamp(w["fetched"], tz).date()
         w["max_daily_speed_kn"], w["max_daily_gust_kn"] = todays_max(
-            path, w["obs_ts"], ZoneInfo(args.tz), w["speed_kn"], w["gust_kn"])
-        append_history(path, w)
+            os.path.join(args.history_dir, today.strftime("%Y_%m_%d") + "_wind.jsonl"), today, tz)
     if args.output:
         atomic_write(args.output, w)
     if args.json:
         print(json.dumps(w, indent=1))
     elif not args.output and not args.history_dir:
         print(f"{w['station']['name']}  obs {w['obs_local']} (age {w['age_s']}s)")
-        print(f"  wind {w['speed_kn']} kn  gust {w['gust_kn']} kn  from {w['dir_deg']:.0f}° {w['dir_compass']}")
+        frm = "no direction" if w["dir_deg"] is None else f"from {w['dir_deg']:.0f}° {w['dir_compass']}"
+        print(f"  wind {w['speed_kn']} kn  gust {w['gust_kn']} kn  {frm}")
     return 0
 
 

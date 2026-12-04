@@ -154,7 +154,7 @@
 
 <script src="js/wmm.js?v=b995cae3"></script>
 <script src="js/course-order.js?v=20d965d7"></script>
-<script src="js/wind.js?v=4bbe6477"></script>
+<script src="js/wind.js?v=10c182de"></script>
 <script>
     const params = new URLSearchParams(location.search);
     const API_BASE = params.get('api') || location.origin;
@@ -797,12 +797,15 @@
         if (!w) return;
         const st = w.station, Dw = num(st.lat) && num(st.lon) ? wmmDeclination(st.lat, st.lon) : (fix ? wmmDeclination(fix.lat, fix.lon) : null);
         // arrow head down at 0: the way the wind blows; turned to the phone heading when there is one
-        const rot = hTrue !== null ? wrap(w.dir - hTrue) : wrap(w.dir);
+        const hasDir = w.dir !== null;
+        const rot = !hasDir ? 0 : hTrue !== null ? wrap(w.dir - hTrue) : wrap(w.dir);
         document.getElementById('windArrow').setAttribute('transform', `rotate(${rot})`);
+        document.getElementById('windArrow').style.visibility = hasDir ? '' : 'hidden';
         const ageTxt = w.age === null ? 'time unknown' : w.age < 90 ? 'now' : `${Math.round(w.age / 60)} min old`;
         document.getElementById('windTxt').innerHTML =
             `Wind ${w.speed_kn.toFixed(1)} kn` + (w.gust_kn !== null ? `, gust ${w.gust_kn.toFixed(1)}` : '') +
-            `<br>from ${Dw !== null ? `${fmt3(w.dir - Dw)}°M (${fmt3(w.dir)}°T)` : `${fmt3(w.dir)}°T`}` +
+            (!hasDir ? `<br>${w.speed_kn < 0.5 ? 'calm' : 'direction unknown'}`
+                : `<br>from ${Dw !== null ? `${fmt3(w.dir - Dw)}°M (${fmt3(w.dir)}°T)` : `${fmt3(w.dir)}°T`}`) +
             `<br><span class="${w.old ? 'warn' : ''}">${st.name ? esc(st.name) + ' · ' : ''}${ageTxt}${!w.obsKnown && w.age !== null ? ' (fetch)' : ''}</span>` +
             `<br><span style="font-size:14px">arrow: the way the wind blows, ${hTrue !== null ? 'relative to the phone' : 'north up'}</span>`;
         el.classList.toggle('old', w.old);
