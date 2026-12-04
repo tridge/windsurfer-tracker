@@ -152,9 +152,13 @@ def course_seq(c, xy):
         idx = [i for i, (k, _) in enumerate(seq) if k == which]
         if not idx: continue
         i = idx[0] if which == 'S' else idx[-1]
-        j = i+1 if which == 'S' else i-1
+        P = xy(p['lat'], p['lon'])
+        # nearest point along the course not on top of this one, as pinLine
+        step = 1 if which == 'S' else -1
+        j = i+step
+        while 0 <= j < len(seq) and math.hypot(seq[j][1][0]-P[0], seq[j][1][1]-P[1]) <= 0.5: j += step
         if not 0 <= j < len(seq): continue
-        P = xy(p['lat'], p['lon']); nb = seq[j][1]
+        nb = seq[j][1]
         sgn = 1 if p['pin'].get('side') == 'right' else -1
         sk = p['pin'].get('skew')    # degrees clockwise from square, as CourseOrder.pinLine
         sk = math.radians(sk) if isinstance(sk, (int, float)) else 0.0
@@ -193,7 +197,9 @@ def course_seq(c, xy):
         frm = ((P[0]+pin[0])/2, (P[1]+pin[1])/2)
         if pin:
             lines[which] = (P, pin)
-            seq = [(k, frm if k == which else v) for k, v in seq]
+            # start.roundMark: mid-race S visits round the start mark, not the line middle
+            rm = which == 'S' and p.get('roundMark') is True
+            seq = [(k, frm if k == which and not (rm and n > 0) else v) for n, (k, v) in enumerate(seq)]
     return seq, lines
 
 def course_legs(c, xy):

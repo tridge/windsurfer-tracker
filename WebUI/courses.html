@@ -641,6 +641,13 @@
                 <div class="order-help" id="roundingHelp" style="display:none">
                     Used where the mark order crosses the start line mid-race (S123S1234F).
                     Crossing it just before the finish (…S F) is sailed straight through.</div>
+                <div id="midRaceRow" style="display:none">
+                    <label for="editStartMidRace">Mid-race S</label>
+                    <select id="editStartMidRace" onchange="updateMidRace()">
+                        <option value="">Cross the line (between S and pin)</option>
+                        <option value="mark">Round the S mark</option>
+                    </select>
+                </div>
             </div>
             <div id="pinRow" style="display:none">
                 <label style="display:flex;align-items:center;gap:6px;font-size:13px;color:#333;margin-bottom:8px">
@@ -907,7 +914,7 @@
 
     <script src="js/map-utils.js?v=4c62e6e7"></script>
     <script src="js/wmm.js?v=b995cae3"></script>
-    <script src="js/course-order.js?v=20d965d7"></script>
+    <script src="js/course-order.js?v=f8fd50da"></script>
     <script src="js/course-time.js?v=d7202d30"></script>
     <script src="js/zip.js?v=3ef60fa5"></script>
     <script src="js/wind.js?v=53ed53ca"></script>
@@ -1680,12 +1687,15 @@
                     if (c.start.comment) popup += `<br><em>${CourseOrder.commentHtml(c.start.comment)}</em>`;
                     popup += `<br><small>Lat: ${c.start.lat.toFixed(6)}<br>Lon: ${c.start.lon.toFixed(6)}</small>`;
                     popup += pinText(c.start);
-                    // a crossing just before the finish (…S F) is sailed straight through, no turn
+                    // a crossing just before the finish (…S F) is sailed straight through, no turn,
+                    // unless the S mark itself is rounded
                     const ks = courseOrderKeys(c) || [];
-                    const crossings = ks.filter((k, i) => k === 'S' && i > 0 && !(i === ks.length - 2 && ks[i + 1] === 'F')).length;
+                    const roundMark = !!(c.start.pin && c.start.roundMark);
+                    const crossings = ks.filter((k, i) => k === 'S' && i > 0 && (roundMark || !(i === ks.length - 2 && ks[i + 1] === 'F'))).length;
                     if (crossings) {
-                        popup += `<br><small>Crossed mid-race ${crossings}×, then turn ` +
-                                 `${c.start.rounding ? CourseOrder.sideName(c.start.rounding) : 'either way (auto)'}</small>`;
+                        const side = c.start.rounding ? CourseOrder.sideName(c.start.rounding) : 'either way (auto)';
+                        popup += roundMark ? `<br><small>S mark rounded mid-race ${crossings}×: ${side}</small>`
+                                           : `<br><small>Crossed mid-race ${crossings}×, then turn ${side}</small>`;
                     }
                     if (editable) {
                         popup += `<br><button class="popup-edit-btn" onclick="showEditMark('start', ${q})">Edit</button>`;
@@ -2586,6 +2596,7 @@
                 document.getElementById('roundingHelp').style.display = isStart ? '' : 'none';
                 document.getElementById('editMarkRoundingLabel').textContent = 'Turn after crossing mid-race';
                 document.getElementById('editMarkRounding').value = isStart ? roundingChoice(pt.rounding) : '';
+                document.getElementById('editStartMidRace').value = isStart && pt.roundMark ? 'mark' : '';
                 document.getElementById('editPinEnabled').checked = !!pt.pin;
                 document.getElementById('editPinDist').value = pt.pin ? pt.pin.dist : 50;
                 document.getElementById('editPinSide').value = pt.pin && pt.pin.side === 'right' ? 'right' : 'left';
@@ -2607,6 +2618,7 @@
                 document.getElementById('roundingRow').style.display = '';
                 document.getElementById('roundingHelp').style.display = 'none';
                 document.getElementById('editMarkRoundingLabel').textContent = 'Rounding';
+                document.getElementById('midRaceRow').style.display = 'none';
             }
             editTarget = { name: selectedCourseName, data: courseData, letter, sig: courseDataSig };
             document.getElementById('editMarkOverlay').classList.add('visible');
@@ -2622,8 +2634,18 @@
         const roundingChoice = r => r === 'both' ? 'both-port' : r || '';
 
         function updatePinRow() {
-            document.getElementById('pinFields').style.display =
-                document.getElementById('editPinEnabled').checked ? '' : 'none';
+            const pin = document.getElementById('editPinEnabled').checked;
+            document.getElementById('pinFields').style.display = pin ? '' : 'none';
+            document.getElementById('midRaceRow').style.display = pin && editingMarkIndex === 'start' ? '' : 'none';
+            updateMidRace();
+        }
+
+        // rounding the S mark itself: the turn is that mark's rounding, and …S F isn't sailed through
+        function updateMidRace() {
+            const mark = document.getElementById('midRaceRow').style.display !== 'none' &&
+                         document.getElementById('editStartMidRace').value === 'mark';
+            document.getElementById('editMarkRoundingLabel').textContent = mark ? 'S mark rounding (mid-race)' : 'Turn after crossing mid-race';
+            document.getElementById('roundingHelp').style.display = mark ? 'none' : '';
         }
 
         function closeEditMark() {
@@ -2666,6 +2688,8 @@
                 if (editingMarkIndex === 'start') {
                     const rounding = document.getElementById('editMarkRounding').value;
                     if (rounding) pt.rounding = rounding; else delete pt.rounding;
+                    if (pt.pin && document.getElementById('editStartMidRace').value === 'mark') pt.roundMark = true;
+                    else delete pt.roundMark;
                 }
             } else {
                 if (!cd.marks) return;

@@ -1,7 +1,8 @@
 // Course mark rounding order (course.order, e.g. "S12313F") and per-mark
 // rounding (mark.rounding: 'port' = left, 'starboard' = right, 'both' = either
 // direction; start.rounding for crossing the start line mid-race), shared by the
-// course pages.
+// course pages. start.roundMark: a mid-race S rounds the start mark itself instead
+// of crossing the line between it and the pin.
 // routeLayer() needs Leaflet; uses wmmDeclination() from wmm.js for labels if loaded.
 const CourseOrder = (() => {
     const EARTH_R = 6371000;
@@ -259,6 +260,9 @@ const CourseOrder = (() => {
                  .filter(e => e.pt);
     }
 
+    // mid-race S visits round the start mark rather than crossing the start line
+    const roundsStartMark = course => !!(course.start && course.start.roundMark === true && course.start.pin && course.start.pin.dist > 0);
+
     // Start/finish line with a pin: course.start.pin / course.finish.pin = {dist (m), side, skew}.
     // The pin lies square to the first leg (start) or last leg (finish); left/right is
     // looking from the start towards the next mark, or from the finish towards the
@@ -277,7 +281,7 @@ const CourseOrder = (() => {
         let nb = null, startMid;
         for (let j = which === 'S' ? i + 1 : i - 1; j >= 0 && j < seq.length; j += which === 'S' ? 1 : -1) {
             let q = seq[j].pt;
-            if (which === 'F' && seq[j].key === 'S') {
+            if (which === 'F' && seq[j].key === 'S' && !(j > 0 && roundsStartMark(course))) {
                 if (startMid === undefined) { const sp = pinLine(course, 'S'); startMid = sp ? sp.mid : null; }
                 if (startMid) q = startMid;
             }
@@ -409,7 +413,7 @@ const CourseOrder = (() => {
         for (const which of ['S', 'F']) {
             const pl = pinLine(course, which);
             if (!pl) continue;
-            seq.forEach(e => { if (e.key === which) e.pt = pl.mid; });
+            seq.forEach((e, i) => { if (e.key === which && !(which === 'S' && i > 0 && roundsStartMark(course))) e.pt = pl.mid; });
         }
         return seq;
     }
@@ -442,8 +446,9 @@ const CourseOrder = (() => {
     function incomingLegs(course, key) {
         const seq = sequence(course), out = [];
         for (let i = 1; i < seq.length; i++) {
-            if (seq[i].key !== key || out.some(o => o.from === seq[i - 1].key)) continue;
-            out.push({ from: seq[i - 1].key, km: distanceKm(seq[i - 1].pt, seq[i].pt) });
+            const km = distanceKm(seq[i - 1].pt, seq[i].pt);  // S can be the line middle or the mark
+            if (seq[i].key !== key || out.some(o => o.from === seq[i - 1].key && Math.abs(o.km - km) < 1e-6)) continue;
+            out.push({ from: seq[i - 1].key, km });
         }
         return out;
     }
@@ -576,7 +581,7 @@ const CourseOrder = (() => {
         const isTurn = i => i > 0 && i < last && (seq[i].mark !== null || seq[i].key === 'S');
         // crossing the start line on the way to the finish (…S F) is sailed straight through:
         // no end is rounded, the route just turns naturally towards the finish
-        const passThrough = i => seq[i].key === 'S' && i + 1 === last && seq[last].key === 'F';
+        const passThrough = i => seq[i].key === 'S' && i + 1 === last && seq[last].key === 'F' && !roundsStartMark(course);
         const roundingAt = i => passThrough(i) ? undefined
             : (seq[i].mark !== null ? course.marks[seq[i].mark] : course.start || {}).rounding;
         // turn at point i on screen (>0 = clockwise, i.e. to starboard)
@@ -591,7 +596,7 @@ const CourseOrder = (() => {
         // Right = the end on the right (to starboard); Both/auto take the natural turn.
         // The crossing is drawn as a rounding of that end; alt = the other end, for Both.
         const gate = {};
-        const spl = pinLine(course, 'S');
+        const spl = roundsStartMark(course) ? null : pinLine(course, 'S');
         const lineEnds = spl ? [spl.mark, spl.pin].map(p => map.latLngToLayerPoint([p.lat, unwrapLon(p.lon, ref)])) : null;
         if (spl) {
             const ends = lineEnds;
@@ -995,6 +1000,8 @@ const CourseOrder = (() => {
         if (p.comment !== undefined && typeof p.comment !== 'string') throw new Error(`invalid ${what} comment`);
         if ((kind === 'mark' || kind === 'S') && p.rounding !== undefined && !ROUNDINGS.includes(p.rounding))
             throw new Error(`invalid ${what} rounding`);
+        if (kind === 'S' && p.roundMark !== undefined && typeof p.roundMark !== 'boolean')
+            throw new Error(`invalid ${what} round mark`);
         if ((kind === 'mark' || kind === 'F') && p.color !== undefined && p.color !== safeColor(p.color, null))
             throw new Error(`invalid ${what} colour`);
         if (kind === 'mark') {
