@@ -789,16 +789,12 @@
             </div>
         </div>
         <div class="tf-section">
-            <div class="tf-title">Translate (metres)</div>
-            <div class="tf-row">
-                <label for="tfNorth">North</label>
-                <input type="number" id="tfNorth" step="10" value="0" oninput="updateTransformPreview()">
-                <label for="tfEast" style="width:auto">East</label>
-                <input type="number" id="tfEast" step="10" value="0" oninput="updateTransformPreview()">
-            </div>
+            <div class="tf-title">Move</div>
+            <!-- offset in metres, set by dragging -->
+            <input type="hidden" id="tfNorth" value="0">
+            <input type="hidden" id="tfEast" value="0">
             <div class="tf-row">
                 <button class="tf-small-btn" id="tfDragBtn" onclick="tfToggleDrag()">✋ Drag course</button>
-                <button class="tf-small-btn" id="tfPickBtn" onclick="tfTogglePick()">📍 Click to place pivot</button>
             </div>
         </div>
         <div class="tf-section">
@@ -1330,7 +1326,6 @@
 
         // Transform state
         let transformActive = false;
-        let transformPicking = false;
         let transformDragging = false;  // drag mode on
         let tfDrag = null;              // active pointer drag
         let tfSession = null;           // {name, base}: course being transformed and its snapshot
@@ -3363,7 +3358,6 @@
         function resetTransform() {
             ['tfRotate', 'tfRotateSlider', 'tfNorth', 'tfEast'].forEach(id => document.getElementById(id).value = 0);
             ['tfScale', 'tfScaleSlider'].forEach(id => document.getElementById(id).value = 100);
-            tfStopPick();
             tfStopDrag();
             updateTransformPreview();
         }
@@ -3525,37 +3519,9 @@
             return [CourseOrder.legLabelLayer(pts.map(p => ({ lat: p.lat, lon: p.lon })), { ref, avoid }).addTo(map)];
         }
 
-        // Pick mode: clicking the map moves the pivot to that point
-        function tfTogglePick() {
-            if (transformPicking) { tfStopPick(); return; }
-            tfStopDrag();
-            transformPicking = true;
-            document.getElementById('tfPickBtn').classList.add('active');
-            document.getElementById('map').style.cursor = 'crosshair';
-            map.on('click', tfPickClick);
-        }
-
-        function tfStopPick() {
-            if (!transformPicking) return;
-            transformPicking = false;
-            document.getElementById('tfPickBtn').classList.remove('active');
-            document.getElementById('map').style.cursor = '';
-            map.off('click', tfPickClick);
-        }
-
-        function tfPickClick(e) {
-            if (!tfSession) return;
-            const d = metresNE(transformPivot(CourseOrder.subCourse(tfResized(), tfSession.target)), { lat: e.latlng.lat, lon: e.latlng.lng });
-            document.getElementById('tfNorth').value = Math.round(d.north);
-            document.getElementById('tfEast').value = Math.round(d.east);
-            tfStopPick();
-            updateTransformPreview();
-        }
-
         // Drag mode: press and drag anywhere on the map to move the course
         function tfToggleDrag() {
             if (transformDragging) { tfStopDrag(); return; }
-            tfStopPick();
             transformDragging = true;
             document.getElementById('tfDragBtn').classList.add('active');
             const el = map.getContainer();
@@ -3629,8 +3595,7 @@
 
         function handleTransformKeydown(e) {
             if (e.key === 'Escape') {
-                if (transformPicking) tfStopPick();
-                else if (transformDragging) tfStopDrag();
+                if (transformDragging) tfStopDrag();
                 else closeTransform();
             }
         }
@@ -3640,7 +3605,6 @@
             transformActive = false;
             transformPreview = null;
             tfSession = null;
-            tfStopPick();
             tfStopDrag();
             document.removeEventListener('keydown', handleTransformKeydown);
             document.getElementById('transformPanel').classList.remove('visible');
