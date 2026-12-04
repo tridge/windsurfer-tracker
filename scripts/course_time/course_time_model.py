@@ -275,7 +275,9 @@ class Day:
         """time-weighted mean speed (kn) and corrected true wind-from (deg) over [t0, t1]"""
         if not len(self.wt) or t0 < self.wt[0]-300 or t1 > self.wt[-1]+300: raise ValueError('no wind data for interval')
         g = np.arange(t0, max(t1, t0+1)+1, 1.0)
-        d = math.degrees(math.atan2(np.interp(g, self.wt, self.wu).mean(), np.interp(g, self.wt, self.wv).mean()))
+        u, v = np.interp(g, self.wt, self.wu).mean(), np.interp(g, self.wt, self.wv).mean()
+        if math.hypot(u, v) < 1e-6: raise ValueError('no wind direction for interval')
+        d = math.degrees(math.atan2(u, v))
         return float(np.interp(g, self.wt, self.ws).mean()), (d+self.woff) % 360
 
     def _names(self):

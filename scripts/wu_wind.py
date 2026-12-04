@@ -60,6 +60,17 @@ def fetch(station, key, timeout):
     return obs[0]
 
 
+def finite(v):
+    """v as a finite float, else None (huge JSON integers included)."""
+    if isinstance(v, bool) or not isinstance(v, (int, float)):
+        return None
+    try:
+        v = float(v)
+    except OverflowError:
+        return None
+    return v if math.isfinite(v) else None
+
+
 def todays_max(path, day, tz, extra=()):
     """max speed and gust over the history file's records and the {t, s, g} records in
     extra, for local date `day` (None if none). Bad lines and values are skipped."""
@@ -82,10 +93,10 @@ def todays_max(path, day, tz, extra=()):
                 continue
         except (TypeError, KeyError, ValueError, OverflowError, OSError):
             continue
-        s, g = r.get("s"), r.get("g")
-        if isinstance(s, (int, float)) and math.isfinite(s):
+        s, g = finite(r.get("s")), finite(r.get("g"))
+        if s is not None:
             ms = s if ms is None else max(ms, s)
-        if isinstance(g, (int, float)) and math.isfinite(g):
+        if g is not None:
             mg = g if mg is None else max(mg, g)
     return ms, mg
 
