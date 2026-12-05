@@ -25,6 +25,7 @@ import sys
 import time
 import urllib.parse
 import urllib.request
+from zoneinfo import ZoneInfo
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from parkdale_wind import atomic_write  # noqa: E402
@@ -124,7 +125,8 @@ def main():
     else:
         n = sum(v is not None for v in f["wind"])
         print(f"{f['model']} at {lat:.4f},{lon:.4f}: {n} hours {f['time'][0]} .. {f['time'][-1]}")
-        i = next((i for i, t in enumerate(f["time"]) if t >= datetime.datetime.now().strftime("%Y-%m-%dT%H")), 0)
+        now = datetime.datetime.now(ZoneInfo(args.tz)).strftime("%Y-%m-%dT%H")   # the times are the event's wall clock
+        i = next((i for i, t in enumerate(f["time"]) if t >= now), 0)
         print(f"  {f['time'][i]}: wind {f['wind'][i]} kn gust {f['gust'][i]} from {f['dir'][i]}° temp {f['temp'][i]}°C")
     return 0
 
