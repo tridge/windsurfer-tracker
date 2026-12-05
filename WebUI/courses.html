@@ -570,6 +570,9 @@
                 top: auto; bottom: 10px; left: 10px; right: 10px;
                 width: auto; max-height: 55vh;
             }
+            /* dragging: at the top over the course picker and toolbar, clear of the zoom
+               buttons, and of the scale, wind and info boxes at the bottom */
+            .transform-panel.minimised { top: 10px; bottom: auto; left: 54px; }
         }
     </style>
 </head>
@@ -3499,12 +3502,15 @@
         }
 
         // Estimated time in the panel too: on a phone the panel covers the info box
+        // While dragging (panel minimised) it also says why Apply is off
         function tfUpdateTime() {
             const el = document.getElementById('tfTime');
             const t = transformActive && tfSession && transformPreview
                 ? formatCourseTime(shownSub(transformPreview, tfSession.target)) : '';
-            el.textContent = t ? `${tfSession.count > 1 ? `Course ${tfSession.target} time` : 'Time'}: ${t}` : '';
-            el.style.display = t ? '' : 'none';
+            const err = transformActive && tfSession && !transformPreview && transformDragging;
+            el.textContent = err ? 'Out of range: drag back' : t ? `${tfSession.count > 1 ? `Course ${tfSession.target} time` : 'Time'}: ${t}` : '';
+            el.classList.toggle('tf-error', !!err);
+            el.style.display = err || t ? '' : 'none';
         }
 
         // Existing courses that the chosen number of courses drops
@@ -3539,6 +3545,7 @@
             transformDragging = true;
             document.getElementById('tfDragBtn').classList.add('active');
             document.getElementById('transformPanel').classList.add('minimised');
+            tfUpdateTime();
             const el = map.getContainer();
             map.dragging.disable();
             el.style.cursor = 'move';
@@ -3556,6 +3563,7 @@
             tfPointers.clear();
             document.getElementById('tfDragBtn').classList.remove('active');
             document.getElementById('transformPanel').classList.remove('minimised');
+            tfUpdateTime();
             const el = map.getContainer();
             map.dragging.enable();
             el.style.cursor = '';
