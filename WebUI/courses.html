@@ -3459,19 +3459,21 @@
         }
 
         // Every course with its own transform applied; null if any goes out of range
+        // (tfSession.failed: the letter of the one that did)
         function tfBuild() {
             const s = tfSession;
             s.params[s.target] = tfFields();
+            s.failed = null;
             let out = tfResized();
             for (const [letter, p] of Object.entries(s.params)) {
                 const i = letter.charCodeAt(0) - 65;
                 if (i >= s.count || (p.rot === 0 && p.north === 0 && p.east === 0 && p.scale === 100)) continue;
                 if (i === 0) {
                     out = transformCourse(out, p.rot, p.north, p.east, p.scale, p.pivot);  // other courses are left as they are
-                    if (!out) return null;
+                    if (!out) { s.failed = letter; return null; }
                 } else {
                     const r = transformCourse(out.extraCourses[i - 1], p.rot, p.north, p.east, p.scale, p.pivot);
-                    if (!r) return null;
+                    if (!r) { s.failed = letter; return null; }
                     out.extraCourses[i - 1] = r;
                 }
             }
@@ -3486,7 +3488,7 @@
             document.getElementById('tfApplyBtn').disabled = !transformPreview;
             tfUpdateTime();
             if (!transformPreview) {
-                infoEl.innerHTML = '<span class="tf-error">Out of range: reduce the offset or scale</span>';
+                infoEl.innerHTML = `<span class="tf-error">${tfOtherFailed() ? `Course ${s.failed} is out of range: select it and` : 'Out of range:'} reduce the offset or scale</span>`;
                 return;
             }
             displayCourse(transformPreview, false, { focus: s.count > 1 ? s.target : null });
@@ -3501,6 +3503,9 @@
             infoEl.innerHTML = info;
         }
 
+        // the course out of range isn't the one being transformed
+        const tfOtherFailed = () => !!(tfSession && tfSession.failed && tfSession.failed !== tfSession.target);
+
         // Estimated time in the panel too: on a phone the panel covers the info box
         // While dragging (panel minimised) it also says why Apply is off
         function tfUpdateTime() {
@@ -3508,7 +3513,7 @@
             const t = transformActive && tfSession && transformPreview
                 ? formatCourseTime(shownSub(transformPreview, tfSession.target)) : '';
             const err = transformActive && tfSession && !transformPreview && transformDragging;
-            el.textContent = err ? 'Out of range: drag back' : t ? `${tfSession.count > 1 ? `Course ${tfSession.target} time` : 'Time'}: ${t}` : '';
+            el.textContent = err ? (tfOtherFailed() ? `Course ${tfSession.failed} is out of range` : 'Out of range: drag back') : t ? `${tfSession.count > 1 ? `Course ${tfSession.target} time` : 'Time'}: ${t}` : '';
             el.classList.toggle('tf-error', !!err);
             el.style.display = err || t ? '' : 'none';
         }
