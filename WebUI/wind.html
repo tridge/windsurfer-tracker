@@ -202,9 +202,12 @@
 
     // last day Next goes to: the forecast's last day, and at least today (station readings)
     function lastDate() {
-        const t = forecast && Array.isArray(forecast.time) ? forecast.time.filter(x => typeof x === 'string' && TIME_RE.test(x)) : [];
-        const f = t.length ? t[t.length - 1].slice(0, 10) : '';
-        return f > todayStr() ? f : todayStr();
+        let f = todayStr();
+        (forecast && Array.isArray(forecast.time) ? forecast.time : []).forEach((x, i) => {
+            if (typeof x === 'string' && TIME_RE.test(x) && validDate(x.slice(0, 10)) && fcNum('wind', i) !== null && x.slice(0, 10) > f)
+                f = x.slice(0, 10);
+        });
+        return f;
     }
 
     // ---------- daily view ----------
@@ -241,8 +244,8 @@
     function drawCharts(obs, fc) {
         const pick = (arr, f) => arr.filter(p => num(p.y) && p.x >= DAY_START_HOUR * 60 - 60 && p.x <= DAY_END_HOUR * 60 + 60);
         // station line: broken (a null point) across gaps, and a dot for a reading on its own
-        const gapped = pts => {
-            const out = [], g = gapMin();
+        const gapped = (pts, g = gapMin()) => {
+            const out = [];
             pts.forEach((p, i) => {
                 if (i && p.x - pts[i - 1].x > g) out.push({ x: (p.x + pts[i - 1].x) / 2, y: null });
                 out.push(p);
@@ -258,10 +261,11 @@
               backgroundColor: 'rgba(52,152,219,0.12)', fill: true, tension: 0.2, pointRadius: lone, borderWidth: 2, spanGaps: false },
             { label: 'Gust', data: gapped(pick(obs.map(o => ({ x: o.m, y: o.g })))), borderColor: C_OBS_GUST,
               backgroundColor: 'transparent', tension: 0.2, pointRadius: lone, borderWidth: 1.5, spanGaps: false },
-            { label: 'ECMWF', data: pick(fc.map(f => ({ x: f.m, y: f.wind }))), borderColor: C_EC,
-              backgroundColor: 'transparent', borderDash: [6, 4], tension: 0.3, pointRadius: 0, borderWidth: 2 },
-            { label: 'ECMWF gust', data: pick(fc.map(f => ({ x: f.m, y: f.gust }))), borderColor: C_EC_GUST,
-              backgroundColor: 'transparent', borderDash: [2, 3], tension: 0.3, pointRadius: 0, borderWidth: 1.5 },
+            // hourly: a missing hour breaks the line
+            { label: 'ECMWF', data: gapped(pick(fc.map(f => ({ x: f.m, y: f.wind }))), 90), borderColor: C_EC,
+              backgroundColor: 'transparent', borderDash: [6, 4], tension: 0.3, pointRadius: lone, borderWidth: 2, spanGaps: false },
+            { label: 'ECMWF gust', data: gapped(pick(fc.map(f => ({ x: f.m, y: f.gust }))), 90), borderColor: C_EC_GUST,
+              backgroundColor: 'transparent', borderDash: [2, 3], tension: 0.3, pointRadius: lone, borderWidth: 1.5, spanGaps: false },
         ].filter(s => s.data.length);
         if (windChart) windChart.destroy();
         windChart = new Chart(document.getElementById('windChart'), {
@@ -319,16 +323,18 @@
         card.style.display = '';
     }
 
-    async function showDay(day) {
+    // background: a refresh redrawing the day shown (keeps whether Today is followed)
+    async function showDay(day, background = false) {
         const gen = ++loadGen;
         date = day;
-        followToday = day === todayStr();
+        if (!background) followToday = day === todayStr();
         showView('daily');
         document.getElementById('dateDisplay').textContent = dayLabel(day) + (day === todayStr() ? ' (today)' : '');
         document.getElementById('prevDay').disabled = false;
         document.getElementById('nextDay').disabled = day >= lastDate();
         if (day !== drawnDay) {    // don't leave another day's charts up while this one loads
             drawCharts([], []);
+            drawnDay = null;
             ['nowCard', 'statsCard'].forEach(id => { document.getElementById(id).style.display = 'none'; });
             document.getElementById('dayMsg').textContent = 'Loading…';
         }
@@ -381,10 +387,12 @@
         return cols;
     }
 
-    function renderWeekly() {
+    // keepScroll: a refresh, leaving the table where the reader has it
+    function renderWeekly(keepScroll = false) {
         const scroll = document.getElementById('weeklyScroll');
         if (!forecast || !Array.isArray(forecast.time) || !Array.isArray(forecast.wind)) {
             scroll.innerHTML = '<span class="msg">No forecast available for this event yet.</span>';
+            document.getElementById('weeklyUpdated').textContent = '';
             return;
         }
         const step = parseInt(localStorage.getItem('windWeeklyStep') || '3');
@@ -392,7 +400,11 @@
         const wallMinutes = t => Date.UTC(+t.slice(0, 4), +t.slice(5, 7) - 1, +t.slice(8, 10), +t.slice(11, 13), +t.slice(14, 16)) / 60000;
         const nowStr = wall(Date.now() / 1000), nowMin = wallMinutes(nowStr), today = nowStr.slice(0, 10);
         const cols = wkColumns(step).filter(c => c.date >= today);
-        if (!cols.length) { scroll.innerHTML = '<span class="msg">The forecast is out of date.</span>'; return; }
+        if (!cols.length) {
+            scroll.innerHTML = '<span class="msg">The forecast is out of date.</span>';
+            document.getElementById('weeklyUpdated').textContent = '';
+            return;
+        }
         let nowIdx = -1, best = Infinity;
         cols.forEach((c, i) => { const d = Math.abs(wallMinutes(c.time) - nowMin); if (d < best) { best = d; nowIdx = i; } });
         if (best > step * 30) nowIdx = -1;
@@ -423,10 +435,12 @@
         // arrow points downwind
         html += row('Wind dir', (c, i, k) => c.dir == null ? `<td class="${k}"></td>` :
             `<td class="${k} wk-dir" title="${fmt3(c.dir)}°T ${compass(c.dir)}"><span style="transform:rotate(${Math.round(c.dir)}deg)">↓</span></td>`);
+        const oldScroll = scroll.scrollLeft;
         scroll.innerHTML = html + '</table>';
         scroll.querySelectorAll('.wk-day').forEach(th => th.addEventListener('click', () => showDay(th.dataset.date)));
         const nowCell = scrollIdx >= 0 ? scroll.querySelectorAll('tr:nth-child(2) td')[scrollIdx] : null;
-        if (nowCell) {
+        if (keepScroll) scroll.scrollLeft = oldScroll;
+        else if (nowCell) {
             const label = scroll.querySelector('.wk-label').offsetWidth;
             scroll.scrollLeft = Math.max(0, nowCell.offsetLeft - label - nowCell.offsetWidth);
         }
@@ -491,22 +505,32 @@
     }));
 
     // a newer reading only (a slow reply can arrive after a later one)
-    const newer = (a, b) => !b || !(num(a.fetched) && num(b.fetched) && a.fetched < b.fetched);
+    const newer = (a, b) => !b ? true
+        : num(a.fetched) && num(b.fetched) ? a.fetched >= b.fetched
+        : num(a.obs_ts) && num(b.obs_ts) ? a.obs_ts >= b.obs_ts : true;
 
-    let refreshing = false, lastForecastFetch = 0;
+    // One refresh at a time. It redraws the view shown, waiting (up to a minute) for the
+    // day's station log so a slow server doesn't pile up loads.
+    let refreshing = false, lastForecastFetch = 0, eventMeta = null;
     async function refresh() {
         if (refreshing) return;
         refreshing = true;
         try {
             const getF = Date.now() - lastForecastFetch > 600000;    // the forecast file changes hourly
-            const [w, f] = await Promise.all([getJson(`${BASE}wind.json`), getF ? getJson(`${BASE}forecast.json`) : null]);
+            const [w, f, ev] = await Promise.all([getJson(`${BASE}wind.json`), getF ? getJson(`${BASE}forecast.json`) : null,
+                                                  eventMeta ? eventMeta : loadEvent()]);
             if (w && newer(w, wind)) wind = w;
             if (getF) lastForecastFetch = Date.now();
             if (f) forecast = f;
+            if (ev) eventMeta = ev;
+            setEvent(eventMeta);    // the timezone may only be known now
             renderSources();
-            if (document.getElementById('weekly').style.display !== 'none') renderWeekly();
-            else if (followToday) showDay(todayStr());   // today rolls over at the event's midnight
-            else if (date) document.getElementById('nextDay').disabled = date >= lastDate();
+            if (document.getElementById('weekly').style.display !== 'none') renderWeekly(true);
+            else if (date) {
+                // following Today, today rolls over at the event's midnight
+                const shown = showDay(followToday ? todayStr() : date, true);
+                await Promise.race([shown, new Promise(r => setTimeout(r, 60000))]);
+            }
         } finally { refreshing = false; }
     }
 
@@ -514,6 +538,7 @@
         let ev;
         [ev, wind, forecast] = await Promise.all([loadEvent(), getJson(`${BASE}wind.json`), getJson(`${BASE}forecast.json`)]);
         lastForecastFetch = Date.now();
+        eventMeta = ev;
         setEvent(ev);
         renderSources();
         const d = params.get('date');
