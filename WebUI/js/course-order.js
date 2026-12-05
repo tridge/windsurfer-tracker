@@ -442,22 +442,26 @@ const CourseOrder = (() => {
     }
 
     // Legs sailed into a point ('S', 'F' or a 1-based mark number), following the order:
-    // [{from: key, km}], one per distinct previous point
+    // [{from: key, km, startMark}], one per distinct previous point; startMark: from a
+    // mid-race S that rounds the start mark (start.roundMark), not the start line
     function incomingLegs(course, key) {
-        const seq = sequence(course), out = [];
+        const seq = sequence(course), out = [], rm = roundsStartMark(course);
         for (let i = 1; i < seq.length; i++) {
-            const km = distanceKm(seq[i - 1].pt, seq[i].pt);  // S can be the line middle or the mark
-            if (seq[i].key !== key || out.some(o => o.from === seq[i - 1].key && Math.abs(o.km - km) < 1e-6)) continue;
-            out.push({ from: seq[i - 1].key, km });
+            const from = seq[i - 1].key, startMark = from === 'S' && rm && i > 1;
+            if (seq[i].key !== key || out.some(o => o.from === from && o.startMark === startMark)) continue;
+            out.push({ from, km: distanceKm(seq[i - 1].pt, seq[i].pt), startMark });
         }
         return out;
     }
 
     // Popup lines for the legs sailed into a point, e.g. "From mark 2: 0.85 km / 0.46 nm"
     function incomingLegsHtml(course, key, letter, multi) {
-        const name = k => k === 'S' ? 'start' : k === 'F' ? 'finish' : `mark ${markName(letter, k, multi)}`;
-        return incomingLegs(course, key).map(l =>
-            `<br><small>From ${name(l.from)}: ${l.km.toFixed(2)} km / ${(l.km / 1.852).toFixed(2)} nm</small>`).join('');
+        const legs = incomingLegs(course, key);
+        const both = legs.some(l => l.startMark) && legs.some(l => l.from === 'S' && !l.startMark);
+        const name = l => l.from === 'S' ? (l.startMark ? 'start mark' : both ? 'start line' : 'start')
+            : l.from === 'F' ? 'finish' : `mark ${markName(letter, l.from, multi)}`;
+        return legs.map(l =>
+            `<br><small>From ${name(l)}: ${l.km.toFixed(2)} km / ${(l.km / 1.852).toFixed(2)} nm</small>`).join('');
     }
 
     // Course length in km following the order
@@ -508,8 +512,10 @@ const CourseOrder = (() => {
 
     // Keep the custom orders consistent after inserting a mark at 0-based index
     // insertIndex: renumber, and put the new mark between prevKey and nextKey (old
-    // numbering) wherever an order sails that leg
-    function insertMark(course, insertIndex, prevKey, nextKey) {
+    // numbering) wherever an order sails that leg. fromFirst (prevKey 'S' only): true/false
+    // = only the leg from the first S (the start line) / from a mid-race S (the start
+    // mark, with start.roundMark), as those are different legs
+    function insertMark(course, insertIndex, prevKey, nextKey, fromFirst) {
         const num = insertIndex + 1;
         const shift = k => typeof k === 'number' && k >= num ? k + 1 : k;
         const pk = shift(prevKey), nk = shift(nextKey);
@@ -517,7 +523,8 @@ const CourseOrder = (() => {
             const shifted = ks.map(shift), out = [];
             shifted.forEach((k, i) => {
                 out.push(k);
-                if (k === pk && shifted[i + 1] === nk) out.push(num);
+                if (k === pk && shifted[i + 1] === nk && (typeof fromFirst !== 'boolean' || (i === 0) === fromFirst))
+                    out.push(num);
             });
             return out;
         });
@@ -540,7 +547,8 @@ const CourseOrder = (() => {
         lon = ((lon + 540) % 360) - 180;
         const insertIndex = key === 'F' ? (course.marks ? course.marks.length : 0) : target;
         if (!course.marks) course.marks = [];
-        insertMark(course, insertIndex, seq[i - 1].key, key);
+        const fromFirst = seq[i - 1].key === 'S' && roundsStartMark(course) ? i === 1 : undefined;
+        insertMark(course, insertIndex, seq[i - 1].key, key, fromFirst);
         course.marks.splice(insertIndex, 0, { lat: (a.lat + b.lat) / 2, lon });
         return true;
     }
