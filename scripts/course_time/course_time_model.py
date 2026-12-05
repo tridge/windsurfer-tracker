@@ -217,15 +217,6 @@ def sub_courses(c):
 
 def side(a, b, p): return (b[0]-a[0])*(p[1]-a[1])-(b[1]-a[1])*(p[0]-a[0])
 
-def seg_cross(p0, p1, a, b, tol):
-    s0, s1 = side(a, b, p0), side(a, b, p1)
-    if s0 == 0 or (s0 > 0) == (s1 > 0): return None
-    f = s0/(s0-s1); q = (p0[0]+f*(p1[0]-p0[0]), p0[1]+f*(p1[1]-p0[1]))
-    L = dist(a, b)
-    if L < 0.5: return None
-    u = ((q[0]-a[0])*(b[0]-a[0])+(q[1]-a[1])*(b[1]-a[1]))/L
-    return f if -tol <= u <= L+tol else None
-
 # ---------------- a race day ----------------
 class Day:
     START_TOL = 60.0
@@ -341,7 +332,7 @@ class Day:
         def first_pass(pos, t0, R):
             ins = []
             for q in P:
-                if q[0] < t0: continue
+                if q[0] <= t0: continue
                 bx, by = pos(q[0]); d = math.hypot(q[1]-bx, q[2]-by)
                 if d < R: ins.append((q[0], d))
                 elif ins and q[0]-ins[-1][0] > 20: break
@@ -349,46 +340,63 @@ class Day:
 
         def rounding(pos, t0): return first_pass(pos, t0, 40) or first_pass(pos, t0, 60)
 
+        def crossings(line_at, tol, t0):
+            """(time, point) of each crossing of a line after t0, interpolated. Fixes exactly
+            on the line are skipped, so touching it and going back isn't a crossing."""
+            prev = None    # last fix off the line: (fix, side)
+            for q in P:
+                A, Bp = line_at(q[0])
+                sd = side(A, Bp, q[1:])
+                if sd == 0: continue
+                if prev and (prev[1] > 0) != (sd > 0):
+                    p0, s0 = prev; f = s0/(s0-sd)
+                    pt = (p0[1]+f*(q[1]-p0[1]), p0[2]+f*(q[2]-p0[2]))
+                    L = dist(A, Bp)
+                    u = ((pt[0]-A[0])*(Bp[0]-A[0])+(pt[1]-A[1])*(Bp[1]-A[1]))/L if L >= 0.5 else None
+                    tc = p0[0]+f*(q[0]-p0[0])
+                    if u is not None and -tol <= u <= L+tol and tc > t0: yield tc, pt
+                prev = (q, sd)
+
+        s_line_at = (lambda t: lines['S']) if 'S' in lines else None
+
         def visit(k, v, t0):
             if isinstance(k, int): return rounding(lambda t: self.mark_pos(c, k, t), t0)
             if k == 'S' and s_line:    # mid-race start line crossing
-                A, Bp = lines['S']
-                for j in range(1, len(P)):
-                    if P[j][0] < t0: continue
-                    if P[j][0] > t0+1800: break
-                    f = seg_cross(P[j-1][1:], P[j][1:], A, Bp, self.START_TOL)
-                    if f is not None: return (P[j-1][0]+f*(P[j][0]-P[j-1][0]), 0.0)
-                return None
+                x = next(crossings(s_line_at, self.START_TOL, t0), None)
+                return (x[0], 0.0) if x else None
             return rounding(lambda t: v, t0)    # the start mark rounded, or a point start
+
+        # what each visit is, so only a repeat of the same mark or line waits 10 s
+        def feature(k, v):
+            if isinstance(k, int): return ('mark', k)
+            if k == 'S' and s_line: return ('line', lines['S'])
+            return ('point', v)
+        fin_feature = ('line', lines['F']) if self.cfg.get('finish_line', 'course') == 'course' and 'F' in lines else ('finish',)
 
         ev = dict(sid=sid, ok=False, start=None, rounds=[], finish=None, finpt=None, why=None, st_src=None)
         r1 = visit(*visits[0], a)
         if not r1: ev['why'] = 'never reached first mark'; return ev
         # start: last start-line crossing (either direction) before the first rounding, not before gun-60s
         if 'S' in lines:
-            A, Bp = lines['S']; tmin = race['gun']-60 if race['gun'] else a
-            for k in range(1, len(P)):
-                if P[k][0] > r1[0]: break
-                if P[k][0] < tmin: continue
-                f = seg_cross(P[k-1][1:], P[k][1:], A, Bp, self.START_TOL)
-                if f is not None: ev['start'] = P[k-1][0]+f*(P[k][0]-P[k-1][0]); ev['st_src'] = 'crossing'
+            tmin = race['gun']-60 if race['gun'] else a
+            for tc, _ in crossings(s_line_at, self.START_TOL, tmin):
+                if tc >= r1[0]: break
+                ev['start'] = tc; ev['st_src'] = 'crossing'
         if ev['start'] is None and race['gun'] and not race['pursuit']:
             ev['start'], ev['st_src'] = race['gun'], 'gun'
-        rounds = [(visits[0][0], r1[0], r1[1])]; t = r1[0]+10
+        # each visit strictly after the one before (searching the rest of the race window)
+        rounds = [(visits[0][0], r1[0], r1[1])]; t = r1[0]; last = feature(*visits[0])
         for k, v in visits[1:]:
-            r = visit(k, v, t)
+            f = feature(k, v)
+            r = visit(k, v, t + (10 if f == last else 0))
             if not r: break
-            rounds.append((k, r[0], r[1])); t = r[0]+10
+            rounds.append((k, r[0], r[1])); t = r[0]; last = f
         ev['rounds'] = rounds
         if len(rounds) == len(visits):
-            for k in range(1, len(P)):
-                if P[k][0] < t: continue
-                if P[k][0] > t+900: break
-                A, Bp = self.finish_line(race, P[k][0])
-                f = seg_cross(P[k-1][1:], P[k][1:], A, Bp, self.FIN_TOL)
-                if f is not None:
-                    ev['finish'] = P[k-1][0]+f*(P[k][0]-P[k-1][0])
-                    ev['finpt'] = (P[k-1][1]+f*(P[k][1]-P[k-1][1]), P[k-1][2]+f*(P[k][2]-P[k-1][2])); break
+            x = next(crossings(lambda tt: self.finish_line(race, tt), self.FIN_TOL,
+                               t + (10 if fin_feature == last else 0)), None)
+            if x: ev['finish'], ev['finpt'] = x
+        if ev['start'] is not None and rounds and ev['start'] >= rounds[0][1]: ev['start'] = None
         ev['ok'] = bool(ev['start'] and ev['finish'])
         if not ev['ok']:
             ev['why'] = 'no start crossing' if not ev['start'] else \
