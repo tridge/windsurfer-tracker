@@ -2034,7 +2034,7 @@
         let orderChoice = urlParams.get('order') || null;
         // live wind under the zoom buttons, when the event has a wind.json
         // live wind: bottom left, just above the map scale
-        WindDisplay.init(map, { url: `${DATA_BASE}wind.json`, page: `wind.html?eid=${EVENT_ID}`, storageKey: `showWind_${EVENT_ID}`, menuItem: 'menuLiveWind',
+        WindDisplay.init(map, { url: `${DATA_BASE}wind.json`, page: `wind.html?eid=${EVENT_ID}${urlParams.get('api') ? `&api=${encodeURIComponent(urlParams.get('api'))}` : ''}`, storageKey: `showWind_${EVENT_ID}`, menuItem: 'menuLiveWind',
                                 menuCheck: 'chkLiveWind', aboveScale: 'customScale' });
         // the finish recorder button stacks under the zoom buttons
         new (L.Control.extend({
