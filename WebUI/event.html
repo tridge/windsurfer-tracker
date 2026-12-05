@@ -2079,9 +2079,12 @@
                         positionOrderButtons();
                         applyAdminFeatureFlags();
 
-                        // Center map on event home location if available
-                        if (event.home_lat && event.home_lon) {
+                        // Center map on event home location if available, unless the course or
+                        // sailors have already set the view (or the user has moved it)
+                        if (event.home_lat && event.home_lon && !map._autoFitted && !map._userPanned) {
+                            map._fitting = true;
                             map.setView([event.home_lat, event.home_lon], 13);
+                            setTimeout(() => { map._fitting = false; }, 300);
                         }
                     }
                 }
@@ -2927,6 +2930,7 @@
                 if (data.start) {
                     courseData = data;
                     displayCourse(data);
+                    autoFit(currentPositions && currentPositions.sailors);
                 } else {
                     courseData = null;
                     clearCourseDisplay();
@@ -5006,18 +5010,60 @@
                 `);
             }
             
-            // Auto-fit bounds if we have sailors (only before user interaction)
-            // Don't include device position - ISP-based geolocation is often inaccurate
-            if (Object.keys(sailors).length > 0 && !map._userPanned) {
-                // Exclude (0,0) — trackers without a GPS fix report that and would drag bounds to null island
-                const bounds = Object.values(sailors).filter(s => s.lat !== undefined && s.lon !== undefined && !(s.lat === 0 && s.lon === 0)).map(s => [s.lat, s.lon]);
-                if (bounds.length > 0) {
-                    map._fitting = true;
-                    map.fitBounds(bounds, { padding: [50, 50], maxZoom: 15 });
-                    // Clear fitting flag after animation completes
-                    setTimeout(() => { map._fitting = false; }, 300);
-                }
+            autoFit(sailors);
+        }
+
+        // Every course drawn (start, marks, finish and pin ends), or null
+        function courseBounds() {
+            if (!courseData) return null;
+            const pts = [];
+            for (const sc of CourseOrder.subCourses(courseData)) {
+                const c = sc.course;
+                [c.start, ...(Array.isArray(c.marks) ? c.marks : []), c.finish].forEach(p => { if (p && isFinite(p.lat) && isFinite(p.lon)) pts.push(p); });
+                ['S', 'F'].forEach(w => { const pl = CourseOrder.pinLine(c, w); if (pl) pts.push(pl.pin); });
             }
+            if (!pts.length) return null;
+            const ref = pts[0].lon;   // one longitude copy, as displayCourse draws it
+            return L.latLngBounds(pts.map(p => [p.lat, p.lon + 360 * Math.round((ref - p.lon) / 360)]));
+        }
+
+        // Fit padding that keeps bounds clear of the Tracking panel: beside it or below it,
+        // whichever lets them be shown bigger
+        function clearOfPanel(bounds) {
+            const m = 24, base = { paddingTopLeft: [m, m], paddingBottomRight: [m, m] };
+            const panel = document.querySelector('.info-panel'), mr = map.getContainer().getBoundingClientRect();
+            const r = panel && getComputedStyle(panel).display !== 'none' ? panel.getBoundingClientRect() : null;
+            if (!r || !r.width || !r.height) return base;
+            const beside = { paddingTopLeft: [m, m], paddingBottomRight: [Math.max(m, mr.right - r.left + 12), m] };
+            const below = { paddingTopLeft: [m, Math.max(m, r.bottom - mr.top + 12)], paddingBottomRight: [m, m] };
+            const z = o => map.getBoundsZoom(bounds, false, L.point(o.paddingTopLeft).add(o.paddingBottomRight));
+            return z(below) > z(beside) ? below : beside;
+        }
+
+        // Fit the view until the user moves the map. With a course: the course with some
+        // space around it, plus any sailors racing (not idle, reported in the last 10 min)
+        // so none are off screen. Without: all the trackers, as before.
+        // Not the device position: ISP-based geolocation is often inaccurate.
+        function autoFit(sailors) {
+            if (map._userPanned) return;
+            // (0,0) is a tracker without a GPS fix: it would drag the bounds to null island
+            const placed = Object.values(sailors || {}).filter(s => isFinite(s.lat) && isFinite(s.lon) && !(s.lat === 0 && s.lon === 0));
+            const cb = courseBounds();
+            let bounds, opts;
+            if (cb) {
+                bounds = cb.pad(0.1);
+                const now = Date.now() / 1000;
+                placed.filter(s => !s.idle && now - Number(s.ts || s.last_seen) < 600).forEach(s => bounds.extend([s.lat, s.lon]));
+                opts = { ...clearOfPanel(bounds), maxZoom: 17 };
+            } else if (placed.length) {
+                bounds = L.latLngBounds(placed.map(s => [s.lat, s.lon]));
+                opts = { padding: [50, 50], maxZoom: 15 };
+            } else return;
+            map._fitting = true;
+            map._autoFitted = true;
+            map.fitBounds(bounds, opts);
+            // Clear fitting flag after animation completes
+            setTimeout(() => { map._fitting = false; }, 300);
         }
         
         // Track if user has manually panned or zoomed the map
