@@ -331,11 +331,12 @@
         card.style.display = '';
     }
 
-    // background: a refresh redrawing the day shown (keeps whether Today is followed)
-    async function showDay(day, background = false) {
+    // background: a refresh redrawing the day shown (keeps whether Today is followed);
+    // pinned: a day asked for by date (a ?date= link), kept even when it is today
+    async function showDay(day, background = false, pinned = false) {
         const gen = ++loadGen;
         date = day;
-        if (!background) followToday = day === todayStr();
+        if (!background) followToday = !pinned && day === todayStr();
         showView('daily');
         document.getElementById('dateDisplay').textContent = dayLabel(day) + (day === todayStr() ? ' (today)' : '');
         document.getElementById('prevDay').disabled = false;
@@ -483,7 +484,7 @@
         document.getElementById('daily').style.display = v === 'daily' ? '' : 'none';
         document.getElementById('weekly').style.display = v === 'weekly' ? '' : 'none';
         document.getElementById('weeklyBtn').classList.toggle('active', v === 'weekly');
-        document.getElementById('todayBtn').classList.toggle('active', v === 'daily' && date === todayStr());
+        document.getElementById('todayBtn').classList.toggle('active', v === 'daily' && followToday);
     }
 
     function renderSources() {
@@ -558,7 +559,8 @@
         renderSources();
         const d = params.get('date');
         if (location.hash === '#weekly') showWeekly();
-        else showDay(validDate(d) ? d : todayStr());
+        else if (validDate(d)) showDay(d, false, true);
+        else showDay(todayStr());
         setInterval(refresh, 120000);
     })();
 })();
