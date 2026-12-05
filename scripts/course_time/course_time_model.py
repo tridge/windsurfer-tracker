@@ -305,7 +305,10 @@ class Day:
 
     def point(self, spec, t):
         if isinstance(spec, dict) and 'tracker' in spec:
-            p = self.tracks[spec['tracker']]; T = [q[0] for q in p]
+            p = self.tracks[spec['tracker']]
+            if not hasattr(self, '_pt'): self._pt = {}
+            T = self._pt.get(spec['tracker'])
+            if T is None: T = self._pt[spec['tracker']] = np.array([q[0] for q in p])
             i = min(max(0, int(np.searchsorted(T, t))), len(p)-1); return self.xy(p[i][1], p[i][2])
         return self.xy(spec[0], spec[1])
 
@@ -340,22 +343,34 @@ class Day:
 
         def rounding(pos, t0): return first_pass(pos, t0, 40) or first_pass(pos, t0, 60)
 
+        PT = np.array([q[0] for q in P])
+
         def crossings(line_at, tol, t0):
-            """(time, point) of each crossing of a line after t0, interpolated. Fixes exactly
-            on the line are skipped, so touching it and going back isn't a crossing."""
-            prev = None    # last fix off the line: (fix, side)
-            for q in P:
-                A, Bp = line_at(q[0])
+            """(time, point) of each crossing of a line after t0: interpolated between two fixes
+            either side, or at the first of any fixes exactly on the line, which count only if
+            the next fix off it is on the other side (touching the line and going back isn't)"""
+            def in_gate(A, Bp, pt):
+                L = dist(A, Bp)
+                if L < 0.5: return False
+                u = ((pt[0]-A[0])*(Bp[0]-A[0])+(pt[1]-A[1])*(Bp[1]-A[1]))/L
+                return -tol <= u <= L+tol
+            prev = on = None    # last fix off the line (fix, side); first fix of an on-line run (fix, line)
+            for j in range(max(0, int(np.searchsorted(PT, t0, 'right'))-2), len(P)):
+                q = P[j]; A, Bp = line_at(q[0])
                 sd = side(A, Bp, q[1:])
-                if sd == 0: continue
+                if sd == 0:
+                    if on is None: on = (q, (A, Bp))
+                    continue
                 if prev and (prev[1] > 0) != (sd > 0):
-                    p0, s0 = prev; f = s0/(s0-sd)
-                    pt = (p0[1]+f*(q[1]-p0[1]), p0[2]+f*(q[2]-p0[2]))
-                    L = dist(A, Bp)
-                    u = ((pt[0]-A[0])*(Bp[0]-A[0])+(pt[1]-A[1])*(Bp[1]-A[1]))/L if L >= 0.5 else None
-                    tc = p0[0]+f*(q[0]-p0[0])
-                    if u is not None and -tol <= u <= L+tol and tc > t0: yield tc, pt
-                prev = (q, sd)
+                    if on:
+                        tc, pt, (A0, B0) = on[0][0], on[0][1:], on[1]
+                        if tc > t0 and in_gate(A0, B0, pt): yield tc, pt
+                    else:
+                        p0, s0 = prev; f = s0/(s0-sd)
+                        pt = (p0[1]+f*(q[1]-p0[1]), p0[2]+f*(q[2]-p0[2]))
+                        tc = p0[0]+f*(q[0]-p0[0])
+                        if tc > t0 and in_gate(A, Bp, pt): yield tc, pt
+                prev, on = (q, sd), None
 
         s_line_at = (lambda t: lines['S']) if 'S' in lines else None
 
