@@ -117,6 +117,29 @@
         .btn-secondary { background: #1565c0; }
         .btn-secondary:hover { background: #0d47a1; }
 
+        .next-event {
+            display: block;
+            background: linear-gradient(135deg, #e67e22 0%, #d35400 100%);
+            color: white;
+            text-align: center;
+            text-decoration: none;
+            padding: 22px 20px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.15);
+        }
+        .next-event:hover { background: linear-gradient(135deg, #d35400 0%, #b84a00 100%); }
+        .next-event .past { font-size: 0.95em; opacity: 0.9; }
+        .next-event .title { font-size: 1.6em; font-weight: 700; margin: 4px 0; }
+        .next-event .when { font-size: 1.05em; }
+        .next-event .go {
+            display: inline-block;
+            margin-top: 12px;
+            padding: 10px 26px;
+            background: white;
+            color: #d35400;
+            border-radius: 8px;
+            font-weight: 700;
+        }
+
         .footer {
             text-align: center;
             padding: 24px 20px;
@@ -130,6 +153,7 @@
             .container { padding: 12px; }
             .section { padding: 20px 16px; }
             .links-grid { grid-template-columns: 1fr; }
+            .next-event .title { font-size: 1.3em; }
         }
     </style>
 </head>
@@ -142,6 +166,13 @@
     <div class="subtitle">Lake Burley Griffin, Canberra, Australia</div>
     <div class="date-badge">Saturday 11 & Sunday 12 April 2026</div>
 </div>
+
+<a class="next-event" href="https://wstracker.org/events/CapitalCup2027/">
+    <div class="past">The 2026 Capital Cup has finished</div>
+    <div class="title">Capital Cup 2027</div>
+    <div class="when">Saturday 3 &amp; Sunday 4 April 2027 &middot; Lake Burley Griffin</div>
+    <span class="go">Go to the 2027 event &rarr;</span>
+</a>
 
 <div class="container">
 
