@@ -331,20 +331,38 @@ class Day:
         P = [(q[0],)+self.xy(q[1], q[2]) for q in self.tracks.get(sid, []) if a-300 <= q[0] <= b+900]
         if len(P) < 100: return None
         seq, lines = course_seq(c, self.xy)
-        marks = [k for k, _ in seq if isinstance(k, int)]
+        # every point visited between the start and the finish, mid-race S included, so the
+        # visit times line up with the course legs
+        visits = [(k, v) for k, v in seq[1:]]
+        if visits and visits[-1][0] == 'F': visits = visits[:-1]
+        if not visits: return None
+        s_line = 'S' in lines and (c.get('start') or {}).get('roundMark') is not True
 
-        def first_pass(m, t0, R):
+        def first_pass(pos, t0, R):
             ins = []
             for q in P:
                 if q[0] < t0: continue
-                bx, by = self.mark_pos(c, m, q[0]); d = math.hypot(q[1]-bx, q[2]-by)
+                bx, by = pos(q[0]); d = math.hypot(q[1]-bx, q[2]-by)
                 if d < R: ins.append((q[0], d))
                 elif ins and q[0]-ins[-1][0] > 20: break
             return min(ins, key=lambda z: z[1]) if ins else None
 
-        def rounding(m, t0): return first_pass(m, t0, 40) or first_pass(m, t0, 60)
+        def rounding(pos, t0): return first_pass(pos, t0, 40) or first_pass(pos, t0, 60)
+
+        def visit(k, v, t0):
+            if isinstance(k, int): return rounding(lambda t: self.mark_pos(c, k, t), t0)
+            if k == 'S' and s_line:    # mid-race start line crossing
+                A, Bp = lines['S']
+                for j in range(1, len(P)):
+                    if P[j][0] < t0: continue
+                    if P[j][0] > t0+1800: break
+                    f = seg_cross(P[j-1][1:], P[j][1:], A, Bp, self.START_TOL)
+                    if f is not None: return (P[j-1][0]+f*(P[j][0]-P[j-1][0]), 0.0)
+                return None
+            return rounding(lambda t: v, t0)    # the start mark rounded, or a point start
+
         ev = dict(sid=sid, ok=False, start=None, rounds=[], finish=None, finpt=None, why=None, st_src=None)
-        r1 = rounding(marks[0], a)
+        r1 = visit(*visits[0], a)
         if not r1: ev['why'] = 'never reached first mark'; return ev
         # start: last start-line crossing (either direction) before the first rounding, not before gun-60s
         if 'S' in lines:
@@ -356,13 +374,13 @@ class Day:
                 if f is not None: ev['start'] = P[k-1][0]+f*(P[k][0]-P[k-1][0]); ev['st_src'] = 'crossing'
         if ev['start'] is None and race['gun'] and not race['pursuit']:
             ev['start'], ev['st_src'] = race['gun'], 'gun'
-        rounds = [(marks[0], r1[0], r1[1])]; t = r1[0]+10
-        for m in marks[1:]:
-            r = rounding(m, t)
+        rounds = [(visits[0][0], r1[0], r1[1])]; t = r1[0]+10
+        for k, v in visits[1:]:
+            r = visit(k, v, t)
             if not r: break
-            rounds.append((m, r[0], r[1])); t = r[0]+10
+            rounds.append((k, r[0], r[1])); t = r[0]+10
         ev['rounds'] = rounds
-        if len(rounds) == len(marks):
+        if len(rounds) == len(visits):
             for k in range(1, len(P)):
                 if P[k][0] < t: continue
                 if P[k][0] > t+900: break
@@ -374,7 +392,7 @@ class Day:
         ev['ok'] = bool(ev['start'] and ev['finish'])
         if not ev['ok']:
             ev['why'] = 'no start crossing' if not ev['start'] else \
-                f"rounded {len(rounds)}/{len(marks)} marks" if len(rounds) < len(marks) else 'no finish crossing'
+                f"rounded {len(rounds)}/{len(visits)} marks" if len(rounds) < len(visits) else 'no finish crossing'
         return ev
 
     def build(self):
