@@ -122,7 +122,8 @@
     const validTz = z => { try { return typeof z === 'string' && !!new Intl.DateTimeFormat('en', { timeZone: z }); } catch (e) { return false; } };
     let tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
     let wind = null, forecast = null, date = null, windChart = null, dirChart = null, loadGen = 0;
-    let drawnDay = null, followToday = false;
+    let drawnDay = null, followToday = false, logLoad = null;
+    const hiddenSeries = new Set();   // chart lines hidden from the legend, kept across redraws
 
     const num = v => typeof v === 'number' && Number.isFinite(v);
     const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -267,6 +268,12 @@
             { label: 'ECMWF gust', data: gapped(pick(fc.map(f => ({ x: f.m, y: f.gust }))), 90), borderColor: C_EC_GUST,
               backgroundColor: 'transparent', borderDash: [2, 3], tension: 0.3, pointRadius: lone, borderWidth: 1.5, spanGaps: false },
         ].filter(s => s.data.length);
+        // remember lines hidden from the legend (by chart and label)
+        const noteHidden = (ch, tag) => ch && ch.data.datasets.forEach((d, i) => {
+            if (ch.isDatasetVisible(i)) hiddenSeries.delete(`${tag}:${d.label}`); else hiddenSeries.add(`${tag}:${d.label}`);
+        });
+        noteHidden(windChart, 'w'); noteHidden(dirChart, 'd');
+        sets.forEach(d => { d.hidden = hiddenSeries.has(`w:${d.label}`); });
         if (windChart) windChart.destroy();
         windChart = new Chart(document.getElementById('windChart'), {
             type: 'line', data: { datasets: sets },
@@ -279,6 +286,7 @@
             { label: 'ECMWF', data: pick(fc.map(f => ({ x: f.m, y: f.dir }))), borderColor: C_EC,
               backgroundColor: C_EC, showLine: false, pointRadius: 3, pointStyle: 'triangle' },
         ].filter(s => s.data.length);
+        dirs.forEach(d => { d.hidden = hiddenSeries.has(`d:${d.label}`); });
         if (dirChart) dirChart.destroy();
         const dirLabels = { 0: 'N', 45: 'NE', 90: 'E', 135: 'SE', 180: 'S', 225: 'SW', 270: 'W', 315: 'NW', 360: 'N' };
         const o = chartOpts({ min: 0, max: 360, ticks: { stepSize: 45, callback: v => dirLabels[v] ?? v } }, true);
@@ -339,14 +347,21 @@
             document.getElementById('dayMsg').textContent = 'Loading…';
         }
         const u = new URL(location.href);
-        if (day === todayStr()) u.searchParams.delete('date'); else u.searchParams.set('date', day);
+        if (followToday) u.searchParams.delete('date'); else u.searchParams.set('date', day);   // a fixed day keeps its link
         u.hash = '';
         history.replaceState(null, '', u.href);
 
         let obs = [];
         if (day <= todayStr()) {
-            const [lo, hi] = WindGraph.dayRange(day, tz);
-            try { obs = await WindGraph.load(BASE, lo, hi, tz); } catch (e) { obs = []; }
+            // a load already running for this day is shared, so slow logs still get drawn
+            const key = `${day}|${tz}`;
+            if (!logLoad || logLoad.key !== key) {
+                const [lo, hi] = WindGraph.dayRange(day, tz);
+                const l = { key, p: WindGraph.load(BASE, lo, hi, tz).catch(() => []) };
+                l.p.finally(() => { if (logLoad === l) logLoad = null; });
+                logLoad = l;
+            }
+            obs = await logLoad.p;
         }
         if (gen !== loadGen) return;
         obs = obs.map(o => ({ ...o, m: obsMin(o.t, day) })).filter(o => o.m !== null);
