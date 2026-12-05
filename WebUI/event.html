@@ -2082,9 +2082,7 @@
                         // Center map on event home location if available, unless the course or
                         // sailors have already set the view (or the user has moved it)
                         if (event.home_lat && event.home_lon && !map._autoFitted && !map._userPanned) {
-                            map._fitting = true;
                             map.setView([event.home_lat, event.home_lon], 13);
-                            setTimeout(() => { map._fitting = false; }, 300);
                         }
                     }
                 }
@@ -2194,6 +2192,7 @@
                 draggable: true, zIndexOffset: 2000,
                 icon: L.divIcon({ className: 'home-marker', html: '🏠', iconSize: [32, 32], iconAnchor: [16, 16] })
             }).addTo(map);
+            map._userPanned = true;   // setting the home location: don't auto-fit away from it
             if (!map.getBounds().contains(homeMarker.getLatLng())) map.panTo(homeMarker.getLatLng());
             map.on('click', onHomeMapClick);
             document.addEventListener('keydown', onHomeKey);
@@ -4429,7 +4428,7 @@
             const { filtered, outliers } = filterOutliers(uniquePoints);
 
             // Create polyline from filtered points
-            const latlngs = filtered.map(p => [p.lat, p.lon]);
+            const latlngs = filtered.map(p => wrapLL(p.lat, p.lon));
 
             // Color based on sailor ID (generate consistent color)
             const hue = (sailorId.split('').reduce((a, c) => a + c.charCodeAt(0), 0) * 37) % 360;
@@ -4752,8 +4751,8 @@
 
                 // If tracker has a map marker, center on it and open popup
                 if (sailorMarkers[sailorId]) {
-                    map.setView([sailor.lat, sailor.lon], 16);
                     map._userPanned = true;
+                    map.setView(wrapLL(sailor.lat, sailor.lon), 16);
                     sailorMarkers[sailorId].openPopup();
                 } else {
                     // No map marker (e.g. idle with no position) - show info overlay
@@ -4877,7 +4876,7 @@
                 const displayName = sailor.displayid || sailor.id;
                 const label = showLabels ? displayName : null;
                 const icon = createRoleIcon(role, sailor.hdg || 0, isRecent, sailor.ast, label);
-                const pos = [sailor.lat, sailor.lon];
+                const pos = wrapLL(sailor.lat, sailor.lon);
 
                 if (sailorMarkers[id]) {
                     sailorMarkers[id].setLatLng(pos);
@@ -4910,7 +4909,7 @@
                 // Update tail polyline (last 20 seconds of positions)
                 if (showTails && sailor.tail && sailor.tail.length > 0) {
                     // Convert tail data [ts, lat, lon] to LatLng array, add current position at end
-                    const tailPoints = sailor.tail.map(p => [p[1], p[2]]);
+                    const tailPoints = sailor.tail.map(p => wrapLL(p[1], p[2]));
                     tailPoints.push(pos);  // Add current position to connect the trail
 
                     // Choose color based on role
@@ -5013,6 +5012,18 @@
             autoFit(sailors);
         }
 
+        // Longitude the course is drawn around (null with no course). Trackers are drawn
+        // in the same world copy, so a course across ±180° and its sailors stay together.
+        function courseRefLon() {
+            if (!courseData) return null;
+            const p = CourseOrder.subCourses(courseData).map(x => x.course.start || (x.course.marks || [])[0] || x.course.finish).find(x => x);
+            return p && isFinite(p.lon) ? p.lon : null;
+        }
+        function wrapLL(lat, lon) {
+            const ref = courseRefLon();
+            return [lat, ref === null ? lon : lon + 360 * Math.round((ref - lon) / 360)];
+        }
+
         // Every course drawn (start, marks, finish and pin ends), or null
         function courseBounds() {
             if (!courseData) return null;
@@ -5023,8 +5034,7 @@
                 ['S', 'F'].forEach(w => { const pl = CourseOrder.pinLine(c, w); if (pl) pts.push(pl.pin); });
             }
             if (!pts.length) return null;
-            const ref = pts[0].lon;   // one longitude copy, as displayCourse draws it
-            return L.latLngBounds(pts.map(p => [p.lat, p.lon + 360 * Math.round((ref - p.lon) / 360)]));
+            return L.latLngBounds(pts.map(p => wrapLL(p.lat, p.lon)));
         }
 
         // Fit padding that keeps bounds clear of the Tracking panel: beside it or below it,
@@ -5040,41 +5050,53 @@
             return z(below) > z(beside) ? below : beside;
         }
 
+        // Trackers shown on the map: hidden ones only with the admin toggle, and the
+        // division filter (assist requesters always shown)
+        const shownOnMap = s => !(s.hidden && !showHiddenTrackers) && (s.ast || divisionPasses(s));
+
         // Fit the view until the user moves the map. With a course: the course with some
-        // space around it, plus any sailors racing (not idle, reported in the last 10 min)
-        // so none are off screen. Without: all the trackers, as before.
+        // space around it, plus any sailors racing (shown, not idle, reported in the last
+        // 10 min) so none are off screen; not spectators or support boats. Without: all
+        // the trackers shown, as before.
         // Not the device position: ISP-based geolocation is often inaccurate.
         function autoFit(sailors) {
             if (map._userPanned) return;
             // (0,0) is a tracker without a GPS fix: it would drag the bounds to null island
-            const placed = Object.values(sailors || {}).filter(s => isFinite(s.lat) && isFinite(s.lon) && !(s.lat === 0 && s.lon === 0));
+            const placed = Object.values(sailors || {}).filter(s => isFinite(s.lat) && isFinite(s.lon) && !(s.lat === 0 && s.lon === 0) && shownOnMap(s));
             const cb = courseBounds();
             let bounds, opts;
             if (cb) {
                 bounds = cb.pad(0.1);
                 const now = Date.now() / 1000;
-                placed.filter(s => !s.idle && now - Number(s.ts || s.last_seen) < 600).forEach(s => bounds.extend([s.lat, s.lon]));
+                placed.filter(s => (s.role || 'sailor') === 'sailor' && !s.idle && now - Number(s.ts || s.last_seen) < 600)
+                      .forEach(s => bounds.extend(wrapLL(s.lat, s.lon)));
                 opts = { ...clearOfPanel(bounds), maxZoom: 17 };
             } else if (placed.length) {
-                bounds = L.latLngBounds(placed.map(s => [s.lat, s.lon]));
+                bounds = L.latLngBounds(placed.map(s => wrapLL(s.lat, s.lon)));
                 opts = { padding: [50, 50], maxZoom: 15 };
             } else return;
-            map._fitting = true;
             map._autoFitted = true;
+            const key = JSON.stringify([bounds.toBBoxString(), opts, map.getSize()]);
+            if (key === map._lastFit) return;   // nothing changed: leave the view alone
+            map._lastFit = key;
             map.fitBounds(bounds, opts);
-            // Clear fitting flag after animation completes
-            setTimeout(() => { map._fitting = false; }, 300);
         }
-        
-        // Track if user has manually panned or zoomed the map
-        map.on('dragstart', () => { map._userPanned = true; });
-        map.on('zoomstart', (e) => {
-            // Only set flag if zoom was user-initiated (not from fitBounds)
-            if (!map._fitting) {
-                map._userPanned = true;
-            }
-        });
-        
+
+        // The user moving the map stops the auto-fit. Only real input counts (drag, wheel,
+        // pinch, double-click, the zoom buttons, keys, box zoom), so the page's own fits
+        // and a user's zoom can't be mistaken for each other.
+        {
+            const userMoved = () => { map._userPanned = true; };
+            const el = map.getContainer();
+            map.on('dragstart boxzoomend', userMoved);
+            // capture phase: Leaflet's controls stop their events bubbling
+            el.addEventListener('wheel', userMoved, { passive: true, capture: true });
+            el.addEventListener('dblclick', userMoved, true);
+            el.addEventListener('touchstart', e => { if (e.touches.length > 1) userMoved(); }, { passive: true, capture: true });
+            el.addEventListener('keydown', e => { if (['+', '-', '=', '_', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) userMoved(); }, true);
+            map.zoomControl.getContainer().addEventListener('click', userMoved, true);
+        }
+
         // Fetch positions from server
         async function fetchPositions() {
             try {
