@@ -442,6 +442,14 @@
         .transform-panel .btn-cancel { background: #eee; color: #333; }
         .transform-panel .btn-reset { background: #fde68a; color: #333; }
         .transform-panel .btn-save { background: #0066cc; color: white; }
+        .transform-panel .btn-done { background: #f59e0b; color: #333; display: none; }
+        /* while dragging: only the time and Done/Cancel/Apply, to keep the course in view */
+        .transform-panel.minimised { width: auto; padding: 8px 10px; overflow: visible; }
+        .transform-panel.minimised > :not(.tf-time):not(.btn-row),
+        .transform-panel.minimised .btn-reset { display: none; }
+        .transform-panel.minimised .tf-time { margin: 0 0 6px; }
+        .transform-panel.minimised .btn-row { margin-top: 0; }
+        .transform-panel.minimised .btn-done { display: block; }
         .move-status {
             position: fixed; bottom: 50px; left: 50%; transform: translateX(-50%);
             z-index: 9999; background: #f59e0b; color: #333;
@@ -806,6 +814,7 @@
         </div>
         <div class="tf-info" id="tfInfo"></div>
         <div class="btn-row">
+            <button class="btn-done" onclick="tfStopDrag()" title="Stop dragging and show the transform panel">Done</button>
             <button class="btn-cancel" onclick="closeTransform()">Cancel</button>
             <button class="btn-reset" onclick="resetTransform()">Reset</button>
             <button class="btn-save" id="tfApplyBtn" onclick="applyTransform()">Apply</button>
@@ -3529,6 +3538,7 @@
             if (transformDragging) { tfStopDrag(); return; }
             transformDragging = true;
             document.getElementById('tfDragBtn').classList.add('active');
+            document.getElementById('transformPanel').classList.add('minimised');
             const el = map.getContainer();
             map.dragging.disable();
             el.style.cursor = 'move';
@@ -3545,6 +3555,7 @@
             tfDrag = null;
             tfPointers.clear();
             document.getElementById('tfDragBtn').classList.remove('active');
+            document.getElementById('transformPanel').classList.remove('minimised');
             const el = map.getContainer();
             map.dragging.enable();
             el.style.cursor = '';
