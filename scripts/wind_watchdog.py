@@ -5,11 +5,15 @@ when it recovers (one email per change, no repeats).
 
 Checks every <html-dir>/<eid>/wind.json and forecast.json:
   wind.json      the reading (obs_ts) is older than max(30 min, 2 x report_interval_s + 15 min),
-                 or the file is missing a reading or can't be read
-  forecast.json  "updated" is more than 8 hours old (ECMWF runs every 6 hours)
+                 or has no reading time or wind speed, or a time well in the future
+  forecast.json  "updated" is more than 8 hours old (ECMWF runs every 6 hours) or in the
+                 future, or there is no forecast wind in it
+A file that can't be read, or has gone while its event directory is still there, is a
+failure too; removing the event directory stops its checks.
 Events in --day-only are fetched in daylight only (e.g. the Weather Underground crons):
 their wind is only checked from --day-start to --day-end in the station's timezone.
-State is kept in --state so each problem is reported once.
+State is kept in --state so each problem is reported once; changes are saved before the
+email is sent, and one that couldn't be sent goes with the next run's.
 
 Examples (cron, every 10 minutes):
   python3 scripts/wind_watchdog.py --to ADDRESS --day-only 13,14
@@ -22,6 +26,7 @@ import datetime
 import email.utils
 import glob
 import json
+import math
 import os
 import subprocess
 import sys
@@ -59,46 +64,68 @@ def ago(s):
     return f"{s // 60} min" if s < 5400 else f"{s / 3600:.1f} hours"
 
 
+CLOCK_SKEW_S = 600   # a time further ahead than this is wrong, not fresh
+
+
+def finite(v):
+    return num(v) and math.isfinite(v)
+
+
 def check_wind(path, now, day_only, day, default_tz):
-    """(key, problem or None, station name); problem None also when not checked now"""
-    d = load(path)
-    st = (d or {}).get("station") or {}
-    name = st.get("name") or path
+    """(problem, station name): problem "" when fine, None when not checked now"""
+    d = load(path) if os.path.exists(path) else None
+    st = d.get("station") if d else None
+    st = st if isinstance(st, dict) else {}
+    name = st.get("name") if isinstance(st.get("name"), str) and st.get("name") else path
     if day_only:
         try:
-            tz = ZoneInfo(st.get("timezone") or default_tz)
+            tz = ZoneInfo(st.get("timezone") if isinstance(st.get("timezone"), str) else default_tz)
         except Exception:
             tz = ZoneInfo(default_tz)
         lt = datetime.datetime.fromtimestamp(now, tz)
         m = lt.hour * 60 + lt.minute
         if not day[0] <= m < day[1]:
             return None, name   # outside fetch hours: not checked
+    if not os.path.exists(path):
+        return "wind.json is missing", name
     if d is None:
-        return "wind.json is missing or can't be read", name
+        return "wind.json can't be read", name
     t = d.get("obs_ts")
-    if not num(t):
+    if not finite(t):
         return "wind.json has no reading time", name
+    if t > now + CLOCK_SKEW_S:
+        return f"reading time is {ago(t - now)} in the future", name
+    if not finite(d.get("speed_kn")):
+        return "wind.json has no wind speed", name
     iv = d.get("report_interval_s")
-    limit = max(1800, 2 * iv + 900) if num(iv) else 1800
+    limit = max(1800, 2 * iv + 900) if finite(iv) else 1800
     age = now - t
     if age > limit:
         f = d.get("fetched")
-        how = f"last fetched {ago(now - f)} ago" if num(f) else "no fetch time"
+        how = f"last fetched {ago(now - f)} ago" if finite(f) else "no fetch time"
         return f"last reading {ago(age)} old ({how})", name
     return "", name
 
 
 def check_forecast(path, now):
+    if not os.path.exists(path):
+        return "forecast.json is missing"
     d = load(path)
     if d is None:
-        return "forecast.json is missing or can't be read"
+        return "forecast.json can't be read"
     try:
         u = datetime.datetime.strptime(d.get("updated", ""), "%Y-%m-%dT%H:%M:%SZ").replace(
             tzinfo=datetime.timezone.utc).timestamp()
     except (TypeError, ValueError):
         return "forecast.json has no update time"
+    if u > now + CLOCK_SKEW_S:
+        return f"forecast update time is {ago(u - now)} in the future"
     if now - u > FORECAST_OLD_S:
         return f"forecast last updated {ago(now - u)} ago"
+    t, w = d.get("time"), d.get("wind")
+    if not (isinstance(t, list) and isinstance(w, list) and
+            any(isinstance(x, str) and finite(y) for x, y in zip(t, w))):
+        return "forecast.json has no forecast wind"
     return ""
 
 
@@ -139,48 +166,73 @@ def main():
     now = time.time()
     day_only = {x.strip() for x in args.day_only.split(",") if x.strip()}
     day = (hhmm(args.day_start), hhmm(args.day_end))
-    state = load(args.state) or {}
-    seen, changes = set(), []
+    st = load(args.state) or {}
+    if "failing" not in st:   # first run, or the old format (failing feeds at the top level)
+        st = {"failing": {k: v for k, v in st.items() if isinstance(v, dict)}, "known": [], "pending": []}
+    failing, pending = st["failing"], st["pending"]
 
-    for path in sorted(glob.glob(os.path.join(args.html_dir, "*", "wind.json"))):
-        eid = os.path.basename(os.path.dirname(path))
-        key = f"{eid}/wind"
-        seen.add(key)
-        problem, name = check_wind(path, now, eid in day_only, day, args.tz)
+    # feeds: the files there now, and any seen before (a vanished file is a failure until
+    # its event directory goes)
+    feeds = {f"{os.path.basename(os.path.dirname(p))}/{os.path.basename(p)[:-5]}"
+             for pat in ("wind.json", "forecast.json") for p in glob.glob(os.path.join(args.html_dir, "*", pat))}
+    feeds |= set(st.get("known") or []) | set(failing)
+    known = []
+    for key in sorted(feeds):
+        eid, kind = key.split("/", 1)
+        if kind not in ("wind", "forecast") or not os.path.isdir(os.path.join(args.html_dir, eid)):
+            failing.pop(key, None)   # event removed
+            continue
+        known.append(key)
+        path = os.path.join(args.html_dir, eid, f"{kind}.json")
+        try:
+            if kind == "wind":
+                problem, name = check_wind(path, now, eid in day_only, day, args.tz)
+                what = f"event {eid} wind ({name})"
+            else:
+                problem, what = check_forecast(path, now), f"event {eid} ECMWF forecast"
+        except Exception as e:   # a bad file is reported, not a reason to stop checking the rest
+            problem, what = f"can't check it: {e!r}", f"event {eid} {kind}"
         if problem is None:
             continue   # not checked now: keep the state as it was
-        changes.append((key, f"event {eid} wind ({name})", problem))
-
-    for path in sorted(glob.glob(os.path.join(args.html_dir, "*", "forecast.json"))):
-        eid = os.path.basename(os.path.dirname(path))
-        key = f"{eid}/forecast"
-        seen.add(key)
-        changes.append((key, f"event {eid} ECMWF forecast", check_forecast(path, now)))
-
-    failed, recovered = [], []
-    for key, what, problem in changes:
-        was = state.get(key)
+        was = failing.get(key)
         if problem and not was:
-            failed.append(f"{what}: {problem}")
-            state[key] = {"since": int(now), "problem": problem}
+            failing[key] = {"since": int(now), "problem": problem}
+            pending.append({"kind": "fail", "text": f"{what}: {problem}"})
         elif not problem and was:
-            recovered.append(f"{what}: updating again (failing since "
-                             f"{time.strftime('%a %H:%M', time.localtime(was.get('since', now)))})")
-            del state[key]
-    for key in [k for k in state if k not in seen]:
-        del state[key]   # file gone (event removed)
+            since = time.strftime("%a %H:%M", time.localtime(was.get("since", now)))
+            del failing[key]
+            pending.append({"kind": "recover", "text": f"{what}: updating again (failing since {since})"})
+    st["known"] = known
 
-    ok = True
-    if failed or recovered:
-        subject = "wstracker: " + ("wind/forecast not updating" if failed else "wind/forecast recovered")
-        body = "\n".join(
-            (["Not updating:"] + [f"  {x}" for x in failed] + [""] if failed else []) +
-            (["Recovered:"] + [f"  {x}" for x in recovered] + [""] if recovered else []) +
-            ["Logs are in ~/tracker on the server (wu_wind.log, parkdale_wind.log, lbg_wind.log, ecmwf_forecast.log)."])
-        ok = send(args.to, subject, body, args.dry_run, args.sendmail)
-    if not args.dry_run and ok:
-        atomic_write(args.state, state)   # unsent changes are retried next run
-    return 0 if ok else 1
+    if args.dry_run:
+        for p in pending:
+            print(f"{p['kind']}: {p['text']}")
+        return 0
+    # save the changes before sending, so a send that fails is retried and a state file
+    # that can't be written doesn't mean the same email every run
+    try:
+        atomic_write(args.state, st)
+    except OSError as e:
+        print(f"wind_watchdog: can't save {args.state}: {e}", file=sys.stderr)
+        return 1
+    if not pending:
+        return 0
+    failed = [p["text"] for p in pending if p["kind"] == "fail"]
+    recovered = [p["text"] for p in pending if p["kind"] == "recover"]
+    subject = "wstracker: " + ("wind/forecast not updating" if failed else "wind/forecast recovered")
+    body = "\n".join(
+        (["Not updating:"] + [f"  {x}" for x in failed] + [""] if failed else []) +
+        (["Recovered:"] + [f"  {x}" for x in recovered] + [""] if recovered else []) +
+        ["Logs are in ~/tracker on the server (wu_wind.log, parkdale_wind.log, lbg_wind.log, ecmwf_forecast.log)."])
+    if not send(args.to, subject, body, False, args.sendmail):
+        return 1   # still pending: sent next run
+    st["pending"] = []
+    try:
+        atomic_write(args.state, st)
+    except OSError as e:
+        print(f"wind_watchdog: can't save {args.state}: {e}", file=sys.stderr)
+        return 1
+    return 0
 
 
 if __name__ == "__main__":
