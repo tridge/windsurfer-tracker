@@ -26,19 +26,27 @@
         .topbar .title { flex: 1; min-width: 0; }
         .title .name { font-size: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         .title .sub { font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-        .modes { display: flex; gap: 4px; }
+        /* compass / map buttons: bottom right, one above the other; on the map in map mode */
+        .modes { display: flex; flex-direction: column; gap: 6px; z-index: 5; }
+        .modes.floating { position: fixed; right: calc(8px + env(safe-area-inset-right)); bottom: calc(8px + env(safe-area-inset-bottom)); }
+        .modes.onmap { position: absolute; right: 8px; bottom: 26px; z-index: 1000; }
+        body:not(.mapmode) .rows, body:not(.mapmode) .status { padding-right: 60px; }
         .btn.mode { padding: 0; display: flex; align-items: center; justify-content: center; }
         .btn.mode svg { width: 30px; height: 30px; }
         .btn.mode:not(.on) { background: var(--bg); color: var(--fg); }
         /* map mode: distance and bearing over a map filling the rest of the screen */
         body.mapmode #app { height: 100%; }
-        #mapView { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 6px; }
+        #mapView { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 6px; position: relative; }
         .minfo { display: flex; align-items: baseline; justify-content: space-around; gap: 10px; flex-wrap: wrap; text-align: center; }
         .mdist, .mbrg { font-size: clamp(36px, 11vw, 64px); font-weight: 900; line-height: 1; font-variant-numeric: tabular-nums; }
         .mdist small { font-size: 0.45em; }
         .mnote { font-size: 15px; font-weight: 700; text-align: center; white-space: pre-wrap; overflow-wrap: anywhere; }
         .mnote:empty { display: none; }
-        #map { flex: 1; min-height: 180px; border: 3px solid var(--line); border-radius: 10px; }
+        /* own stacking context and clip: Safari can otherwise paint the map's moving layers over
+           the rest of the page and its dialogs */
+        #map { flex: 1; min-height: 120px; border: 3px solid var(--line); border-radius: 10px; position: relative; z-index: 0;
+               isolation: isolate; overflow: hidden; -webkit-mask-image: -webkit-radial-gradient(white, black); }
+        @media (orientation: landscape) and (max-height: 400px) { #map { min-height: 90px; } }
         #map .leaflet-control-zoom a { width: 44px; height: 44px; line-height: 44px; font-size: 26px; }
         .mapfit { width: 44px; height: 44px; font-size: 24px; font-weight: 900; background: #fff; color: #000; border: 0; cursor: pointer; }
         .mapmsg { display: flex; align-items: center; justify-content: center; padding: 16px; font-size: 18px; text-align: center; }
@@ -153,16 +161,6 @@
     <div class="topbar">
         <a class="btn ghost" id="backBtn" href="courses.html" style="display:flex;align-items:center;text-decoration:none">◀ Course</a>
         <div class="title"><div class="name" id="courseName">Mark Laying</div><div class="sub" id="courseSub"></div></div>
-        <div class="modes" role="group" aria-label="Display">
-            <button class="btn mode" id="modeCompass" onclick="setMode('compass')" title="Compass: arrow to the mark" aria-label="Compass mode">
-                <svg viewBox="-16 -16 32 32" aria-hidden="true"><circle r="13" fill="none" stroke="currentColor" stroke-width="2.5"/>
-                    <path d="M0,-10 L4,0 L-4,0 Z" fill="currentColor"/><path d="M0,10 L4,0 L-4,0 Z" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>
-            </button>
-            <button class="btn mode" id="modeMap" onclick="setMode('map')" title="Map: course, your position and track" aria-label="Map mode">
-                <svg viewBox="-16 -16 32 32" aria-hidden="true"><path d="M-13,-9 L-5,-12 L5,-9 L13,-12 L13,9 L5,12 L-5,9 L-13,12 Z" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round"/>
-                    <path d="M-5,-12 L-5,9 M5,-9 L5,12" stroke="currentColor" stroke-width="2"/></svg>
-            </button>
-        </div>
         <button class="btn ghost" id="themeBtn" onclick="toggleTheme()" title="Light / dark" aria-label="Light or dark display">☀</button>
     </div>
     <div class="letters hidden" id="letters"></div>
@@ -203,6 +201,16 @@
             <div id="headRow"></div>
             <div id="compassRow"></div>
         </div>
+    </div>
+        <div class="modes floating" id="modes" role="group" aria-label="Display">
+        <button class="btn mode" id="modeCompass" onclick="setMode('compass')" title="Compass: arrow to the mark" aria-label="Compass mode">
+            <svg viewBox="-16 -16 32 32" aria-hidden="true"><circle r="13" fill="none" stroke="currentColor" stroke-width="2.5"/>
+                <path d="M0,-10 L4,0 L-4,0 Z" fill="currentColor"/><path d="M0,10 L4,0 L-4,0 Z" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>
+        </button>
+        <button class="btn mode" id="modeMap" onclick="setMode('map')" title="Map: course, your position and track" aria-label="Map mode">
+            <svg viewBox="-16 -16 32 32" aria-hidden="true"><path d="M-13,-9 L-5,-12 L5,-9 L13,-12 L13,9 L5,12 L-5,9 L-13,12 Z" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round"/>
+                <path d="M-5,-12 L-5,9 M5,-9 L5,12" stroke="currentColor" stroke-width="2"/></svg>
+        </button>
     </div>
     <div class="status" id="status"><span id="gpsStatus">GPS: not started</span><button class="linkbtn hidden" id="gpsAction"></button><span id="wakeStatus"></span></div>
 </div>
@@ -860,7 +868,7 @@
             brg.textContent = '—'; brgT.textContent = t && !pt ? 'This mark has no position' : '';
             lbl = '';
         }
-        document.getElementById('station').classList.toggle('hidden', !onStation);
+        document.getElementById('station').classList.toggle('hidden', !onStation || !!pending);
         document.getElementById('station').textContent = onStation ? 'ON STATION' : '';
         document.getElementById('arrowG').setAttribute('transform', `rotate(${rel === null ? 0 : wrap(rel)})`);
         document.getElementById('arrowG').classList.toggle('hidden', rel === null);
@@ -901,7 +909,8 @@
     // metres and the magnetic bearing to steer by the boat's compass.
     let mode = store.get('marksMode') === 'map' ? 'map' : 'compass';
     let map = null, mapCourse = null, mapCourseLayers = [], mapCourseBounds = null, mapTarget = null, mapLine = null,
-        mapBoat = null, mapTrail = null, mapAuto = true, mapFitting = false, mapFitSize = '', boatHdg = 0, leafletP = null;
+        mapBoat = null, mapTrail = null, mapAuto = true, mapFitting = false, mapFitSize = '', boatHdg = 0, leafletP = null,
+        leafletCss = null, leafletOk = false, mapRef = null, trailVer = 0, mapTrailKey = '';
     const trail = [];                // [[lat, lon], ...] segments, from good fixes in either mode
     const TRAIL_MAX = 5000, TRAIL_STEP_M = 3, TRAIL_GAP_S = 120;
 
@@ -927,22 +936,30 @@
         const mv = document.getElementById('mapView'), wasHidden = mv.classList.contains('hidden');
         mv.classList.toggle('hidden', !(isMap && show));
         document.getElementById('readout').classList.toggle('hidden', !(!isMap && show));
+        // the mode buttons on the map in map mode, else floating at the bottom right
+        const modes = document.getElementById('modes'), onMap = isMap && show;
+        if (onMap && modes.parentNode !== mv) mv.appendChild(modes);
+        if (!onMap && modes.parentNode !== document.getElementById('app')) document.getElementById('app').appendChild(modes);
+        modes.classList.toggle('onmap', onMap);
+        modes.classList.toggle('floating', !onMap);
         if (isMap && show && (wasHidden || !map)) ensureMap();
     }
 
     function loadLeaflet() {
-        if (window.L) return Promise.resolve();
-        if (!leafletP) leafletP = new Promise((res, rej) => {
-            const css = document.createElement('link');
-            css.rel = 'stylesheet';
-            css.href = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';
-            document.head.appendChild(css);
-            const js = document.createElement('script');
-            js.src = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';
-            js.onload = () => res();
-            js.onerror = () => { leafletP = null; js.remove(); rej(new Error('load failed')); };
-            document.head.appendChild(js);
+        if (window.L && leafletOk) return Promise.resolve();
+        // the stylesheet and the script both, each retried on the next try if it failed
+        const load = (tag, attrs) => new Promise((res, rej) => {
+            const el = Object.assign(document.createElement(tag), attrs);
+            el.onload = () => res();
+            el.onerror = () => { el.remove(); rej(new Error(`${tag} load failed`)); };
+            document.head.appendChild(el);
         });
+        if (!leafletP) {
+            const css = leafletCss || (leafletCss = load('link', { rel: 'stylesheet', href: 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css' })
+                .catch(e => { leafletCss = null; throw e; }));
+            const js = window.L ? Promise.resolve() : load('script', { src: 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js' });
+            leafletP = Promise.all([css, js]).then(() => { leafletOk = true; }).catch(e => { leafletP = null; throw e; });
+        }
         return leafletP;
     }
 
@@ -976,6 +993,10 @@
             });
             map.addControl(new Fit());
             mapAuto = true;
+            // the map's box changes with banners, ON STATION and the status line, not just the window
+            const resized = () => { if (!map) return; mapFitting = true; map.invalidateSize(); mapFitting = false; fitMap(false); };
+            if (typeof ResizeObserver === 'function') new ResizeObserver(resized).observe(el);
+            else window.addEventListener('resize', resized);
         }
         mapFitting = true;
         map.invalidateSize();
@@ -985,14 +1006,15 @@
 
     function mapLL(p) {
         // longitudes near the course's, so it draws compactly across ±180°
-        const ref = mapCourseBounds ? mapCourseBounds.getCenter().lng : p.lon;
+        if (mapRef === null) mapRef = p.lon;
+        const ref = mapCourseBounds ? mapCourseBounds.getCenter().lng : mapRef;
         return [p.lat, p.lon + 360 * Math.round((ref - p.lon) / 360)];
     }
 
     function drawMapCourse() {
         mapCourseLayers.forEach(l => map.removeLayer(l));
         mapCourseLayers = [];
-        mapCourse = file;
+        mapCourse = file ? JSON.stringify(file) : null;
         mapCourseBounds = null;
         if (!file) return;
         const course = CourseOrder.forRoute(file, ORDER), multi = CourseOrder.courseCount(course) > 1;
@@ -1065,7 +1087,7 @@
         document.getElementById('mapView').classList.toggle('weak', !!fix && !(fresh && num(fix.acc) && fix.acc <= GOOD_ACC_M));
         if (!map) return;
         let forceFit = false;
-        if (mapCourse !== file) { drawMapCourse(); forceFit = true; }
+        if (mapCourse !== (file ? JSON.stringify(file) : null)) { drawMapCourse(); forceFit = true; }
         // the mark being laid: ringed, with a line from the boat
         const tp = t && t.pt ? mapLL(t.pt) : null;
         if (tp) {
@@ -1087,10 +1109,15 @@
                 else mapLine.setLatLngs([bp, tp]);
             }
         }
+        if (!fix && mapBoat) { map.removeLayer(mapBoat); mapBoat = null; }
         if ((!fix || !tp) && mapLine) { map.removeLayer(mapLine); mapLine = null; }
-        const segs = trail.map(s => s.pts.map(p => mapLL({ lat: p[0], lon: p[1] })));
-        if (!mapTrail) mapTrail = L.polyline(segs, { color: '#2563eb', weight: 4, opacity: 0.85, interactive: false }).addTo(map);
-        else mapTrail.setLatLngs(segs);
+        const tk = `${trailVer}|${mapCourse === null ? '' : mapCourseBounds && mapCourseBounds.getCenter().lng}`;
+        if (tk !== mapTrailKey) {
+            mapTrailKey = tk;
+            const segs = trail.map(s => s.pts.map(p => mapLL({ lat: p[0], lon: p[1] })));
+            if (!mapTrail) mapTrail = L.polyline(segs, { color: '#2563eb', weight: 4, opacity: 0.85, interactive: false }).addTo(map);
+            else mapTrail.setLatLngs(segs);
+        }
         fitMap(forceFit);
     }
 
@@ -1103,6 +1130,7 @@
         else if (last && CourseOrder.distanceKm({ lat: last[0], lon: last[1] }, f) * 1000 < TRAIL_STEP_M) { seg.ts = f.ts; return; }
         seg.pts.push([f.lat, f.lon]);
         seg.ts = f.ts;
+        trailVer++;
         let n = trail.reduce((a, x) => a + x.pts.length, 0);
         while (n > TRAIL_MAX && trail.length) {
             trail[0].pts.shift(); n--;
@@ -1114,7 +1142,6 @@
     setInterval(loadCourse, 60000);
     setInterval(update, 1000);       // fix and compass ages
     applyMode();
-    window.addEventListener('resize', () => { if (map) { mapFitting = true; map.invalidateSize(); mapFitting = false; fitMap(false); } });
     // fetched early, so map mode works later without a connection (tiles aside)
     setTimeout(() => loadLeaflet().catch(() => {}), 3000);
     update();
