@@ -25,7 +25,26 @@
         .topbar { display: flex; align-items: center; gap: 8px; }
         .topbar .title { flex: 1; min-width: 0; }
         .title .name { font-size: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-        .title .sub { font-size: 14px; font-weight: 600; }
+        .title .sub { font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .modes { display: flex; gap: 4px; }
+        .btn.mode { padding: 0; display: flex; align-items: center; justify-content: center; }
+        .btn.mode svg { width: 30px; height: 30px; }
+        .btn.mode:not(.on) { background: var(--bg); color: var(--fg); }
+        /* map mode: distance and bearing over a map filling the rest of the screen */
+        body.mapmode #app { height: 100%; }
+        #mapView { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 6px; }
+        .minfo { display: flex; align-items: baseline; justify-content: space-around; gap: 10px; flex-wrap: wrap; text-align: center; }
+        .mdist, .mbrg { font-size: clamp(36px, 11vw, 64px); font-weight: 900; line-height: 1; font-variant-numeric: tabular-nums; }
+        .mdist small { font-size: 0.45em; }
+        .mnote { font-size: 15px; font-weight: 700; text-align: center; white-space: pre-wrap; overflow-wrap: anywhere; }
+        .mnote:empty { display: none; }
+        #map { flex: 1; min-height: 180px; border: 3px solid var(--line); border-radius: 10px; }
+        #map .leaflet-control-zoom a { width: 44px; height: 44px; line-height: 44px; font-size: 26px; }
+        .mapfit { width: 44px; height: 44px; font-size: 24px; font-weight: 900; background: #fff; color: #000; border: 0; cursor: pointer; }
+        .mapmsg { display: flex; align-items: center; justify-content: center; padding: 16px; font-size: 18px; text-align: center; }
+        .course-marker, .boat-marker { background: none; border: none; }
+        .marker-label { position: absolute; top: 30px; left: 50%; transform: translateX(-50%); background: rgba(255,255,255,0.9); color: #000;
+                        padding: 1px 4px; border-radius: 3px; font-size: 11px; font-weight: 700; white-space: nowrap; }
         .letters { display: flex; gap: 6px; }
         .letters button { flex: 1; min-height: 52px; border: 3px solid var(--line); border-radius: 10px; background: var(--bg);
                           color: var(--fg); font-size: 24px; font-weight: 900; }
@@ -47,7 +66,7 @@
         .arrowlbl { font-size: 16px; font-weight: 800; }
         .arrowlbl.warn, .arrowlbl.bad { font-size: 17px; }
         .rows { font-size: 18px; display: flex; flex-direction: column; gap: 4px; }
-        .station { background: var(--ok); color: #fff; font-size: clamp(28px, 9vw, 48px); font-weight: 900; border-radius: 10px; padding: 8px; }
+        .station { text-align: center; background: var(--ok); color: #fff; font-size: clamp(28px, 9vw, 48px); font-weight: 900; border-radius: 10px; padding: 8px; }
         body.dark .station { color: #000; }
         .banner { border: 4px solid var(--warn); border-radius: 10px; padding: 10px; font-size: 19px; text-align: left; }
         .banner.bad { border-color: var(--bad); }
@@ -55,7 +74,7 @@
         .status { font-size: 16px; font-weight: 700; border-top: 3px solid var(--line); padding-top: 6px; display: flex; flex-wrap: wrap; gap: 4px 14px; }
         .linkbtn { background: none; border: 0; padding: 0; font: inherit; text-decoration: underline; cursor: pointer; color: inherit; }
         .ok { color: var(--ok); } .warn { color: var(--warn); } .bad { color: var(--bad); }
-        .weak .dist, .weak .brg { color: var(--warn); }
+        .weak .dist, .weak .brg, .weak .mdist, .weak .mbrg { color: var(--warn); }
         .overlay { position: fixed; inset: 0; background: var(--bg); color: var(--fg); z-index: 10; display: flex; flex-direction: column;
                    justify-content: flex-start; align-items: stretch; gap: 14px; padding: 20px; text-align: center; overflow: auto; }
         .overlay > :first-child { margin-top: auto; }   /* centred, but scrolls from the top when tall */
@@ -134,6 +153,16 @@
     <div class="topbar">
         <a class="btn ghost" id="backBtn" href="courses.html" style="display:flex;align-items:center;text-decoration:none">◀ Course</a>
         <div class="title"><div class="name" id="courseName">Mark Laying</div><div class="sub" id="courseSub"></div></div>
+        <div class="modes" role="group" aria-label="Display">
+            <button class="btn mode" id="modeCompass" onclick="setMode('compass')" title="Compass: arrow to the mark" aria-label="Compass mode">
+                <svg viewBox="-16 -16 32 32" aria-hidden="true"><circle r="13" fill="none" stroke="currentColor" stroke-width="2.5"/>
+                    <path d="M0,-10 L4,0 L-4,0 Z" fill="currentColor"/><path d="M0,10 L4,0 L-4,0 Z" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>
+            </button>
+            <button class="btn mode" id="modeMap" onclick="setMode('map')" title="Map: course, your position and track" aria-label="Map mode">
+                <svg viewBox="-16 -16 32 32" aria-hidden="true"><path d="M-13,-9 L-5,-12 L5,-9 L13,-12 L13,9 L5,12 L-5,9 L-13,12 Z" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round"/>
+                    <path d="M-5,-12 L-5,9 M5,-9 L5,12" stroke="currentColor" stroke-width="2"/></svg>
+            </button>
+        </div>
         <button class="btn ghost" id="themeBtn" onclick="toggleTheme()" title="Light / dark" aria-label="Light or dark display">☀</button>
     </div>
     <div class="letters hidden" id="letters"></div>
@@ -145,12 +174,17 @@
     </div>
     <div id="moved" class="banner hidden"></div>
     <div id="courseStale" class="banner hidden"></div>
+    <div class="station hidden" id="station">ON STATION</div>
+    <div id="mapView" class="hidden">
+        <div class="minfo"><div class="mdist" id="mDist">—</div><div class="mbrg" id="mBrg">—</div></div>
+        <div class="mnote" id="mNote"></div>
+        <div id="map"></div>
+    </div>
     <div class="readout" id="readout">
         <div class="full">
             <div class="tname"><span class="swatch" id="tSwatch"></span><span id="tName">—</span></div>
             <div class="comment" id="tComment"></div>
         </div>
-        <div class="full station hidden" id="station">ON STATION</div>
         <div>
             <div class="dist" id="dist">—</div>
             <div class="dist2" id="dist2"></div>
@@ -468,7 +502,7 @@
     function renderMoved() {
         const el = document.getElementById('moved');
         el.classList.toggle('hidden', !pending);
-        document.getElementById('readout').classList.toggle('hidden', !!pending);
+        applyViews();
         if (!pending) return;
         if (pending.kind === 'moved') {
             el.innerHTML = `${esc(pending.cur.label)} has ${pending.m !== null ? `moved ${Math.round(pending.m)} m` : 'changed'} in the course.` +
@@ -508,6 +542,7 @@
         fix = { lat: c.latitude, lon: c.longitude, acc: c.accuracy, ts: p.timestamp || Date.now(),
                 speed: num(c.speed) ? c.speed : null, cog: num(c.heading) ? c.heading : null };
         gpsError = null;
+        addTrail(fix);
         hideHelp(true);
         update();
     }
@@ -657,8 +692,15 @@
     }
     function renderWake() {
         const el = document.getElementById('wakeStatus');
-        el.textContent = !wakeWanted ? '' : wakeLock ? 'Screen kept on' : 'Screen may sleep';
-        el.className = wakeLock ? '' : 'warn';
+        el.textContent = !wakeWanted || wakeLock ? '' : 'Screen may sleep';
+        el.className = 'warn';
+        statusVisibility();
+    }
+    // the bottom status line only when something needs attention (GPS problem, screen may sleep)
+    function statusVisibility() {
+        const busy = ['gpsStatus', 'wakeStatus'].some(id => document.getElementById(id).textContent) ||
+                     !document.getElementById('gpsAction').classList.contains('hidden');
+        document.getElementById('status').classList.toggle('hidden', !busy);
     }
 
     // ---------- start ----------
@@ -745,8 +787,9 @@
             setHtml(gs, watchId === null ? 'GPS: not started' : gpsError ? 'No GPS fix yet: check Location is on and the sky is clear' : 'Waiting for GPS…', 'warn');
             if (gpsError) action = 'restart';
         } else {
-            gq = `GPS ±${Math.round(fix.acc)} m` + (age >= 3 ? ` · ${Math.round(age)} s ago` : '') + (!fresh ? ' · OLD' : !good ? ' · WEAK' : '');
-            gqc = fresh && good ? 'ok' : fresh ? 'warn' : 'bad';
+            // shown only when the fix is weak or old
+            gq = fresh && good ? '' : `GPS ±${Math.round(fix.acc)} m` + (age >= 3 ? ` · ${Math.round(age)} s ago` : '') + (!fresh ? ' · OLD' : ' · WEAK');
+            gqc = fresh ? 'warn' : 'bad';
             setHtml(gs, gq, gqc);
             if (!fresh || gpsError) action = 'restart';
         }
@@ -757,6 +800,7 @@
             ga.textContent = action === 'help' ? 'How to fix' : 'Restart GPS';
             ga.onclick = action === 'help' ? showHelp : retryLocation;
         }
+        statusVisibility();
         document.getElementById('readout').classList.toggle('weak', !!fix && !good);
         const cs = document.getElementById('courseStale');
         // by time since the last good check (also while a check is still on its way, e.g. on waking)
@@ -778,20 +822,22 @@
 
         const dist = document.getElementById('dist'), dist2 = document.getElementById('dist2'),
               brg = document.getElementById('brg'), brgT = document.getElementById('brgT');
-        let rel = null, lbl = '', north = false, lblCls = '';
+        let rel = null, lbl = '', north = false, lblCls = '', mv = null;
         if (pt && fix) {
             const m = CourseOrder.distanceKm(fix, pt) * 1000, bT = CourseOrder.bearingDeg(fix, pt);
             const f = fmtDist(m);
             dist.innerHTML = f.big;
-            setHtml(dist2, [f.small, gq ? `<span class="${gqc}">${gq}</span>` : ''].filter(Boolean).join(' · '));
+            setHtml(dist2, f.small);
             // inside the GPS error (or on top of it) the bearing is noise: not shown
             const noBrg = m < Math.max(1, num(fix.acc) ? fix.acc : 0);
             brg.textContent = noBrg ? '—' : D !== null ? `${fmt3(bT - D)}°M` : `${fmt3(bT)}°T`;
             // the GPS error's effect on the bearing, shown when it's more than a few degrees
             const brgErr = !noBrg && num(fix.acc) ? Math.asin(Math.min(1, fix.acc / m)) * 180 / Math.PI : 0;
-            brgT.textContent = noBrg ? 'bearing within GPS error'
-                : (D !== null ? `${fmt3(bT)}°T · variation ${Math.abs(D).toFixed(1)}°${D >= 0 ? 'E' : 'W'}` : 'magnetic variation unknown') +
-                  (brgErr >= 5 ? ` · ±${Math.round(brgErr)}° (GPS)` : '');
+            // only what qualifies the bearing: no true bearing or variation
+            const brgNote = noBrg ? 'bearing within GPS error'
+                : [D === null ? 'true: magnetic variation unknown' : '', brgErr >= 5 ? `±${Math.round(brgErr)}° (GPS)` : ''].filter(Boolean).join(' · ');
+            brgT.textContent = brgNote;
+            mv = { m, brg: noBrg ? '—' : brg.textContent, note: brgNote };
             // ON STATION only on a fresh, good fix
             onStation = good && (onStation ? m <= OFF_STATION_M : m <= ON_STATION_M);
             if (!fresh) { lbl = 'GPS position is old: no arrow'; }
@@ -815,7 +861,7 @@
             lbl = '';
         }
         document.getElementById('station').classList.toggle('hidden', !onStation);
-        document.getElementById('station').textContent = onStation ? `ON STATION · ±${Math.round(fix.acc)} m` : '';
+        document.getElementById('station').textContent = onStation ? 'ON STATION' : '';
         document.getElementById('arrowG').setAttribute('transform', `rotate(${rel === null ? 0 : wrap(rel)})`);
         document.getElementById('arrowG').classList.toggle('hidden', rel === null);
         document.getElementById('northG').classList.toggle('hidden', !north);
@@ -846,11 +892,231 @@
         } else if (compassListening && !compassFresh && now - compassStarted > COMPASS_OLD_MS) {
             setHtml(cr, compassSeen ? 'Compass not updating' : 'No compass on this device: the arrow uses the boat track when moving', 'warn');
         } else setHtml(cr, '', 'warn');
+
+        if (mode === 'map') renderMapView(mv, t, fresh, cog);
+    }
+
+    // ---------- map mode ----------
+    // North up, no phone compass: the course, the boat and its track, with the distance in
+    // metres and the magnetic bearing to steer by the boat's compass.
+    let mode = store.get('marksMode') === 'map' ? 'map' : 'compass';
+    let map = null, mapCourse = null, mapCourseLayers = [], mapCourseBounds = null, mapTarget = null, mapLine = null,
+        mapBoat = null, mapTrail = null, mapAuto = true, mapFitting = false, mapFitSize = '', boatHdg = 0, leafletP = null;
+    const trail = [];                // [[lat, lon], ...] segments, from good fixes in either mode
+    const TRAIL_MAX = 5000, TRAIL_STEP_M = 3, TRAIL_GAP_S = 120;
+
+    function setMode(m) {
+        mode = m;
+        store.set('marksMode', m);
+        applyMode();
+        update();
+    }
+    function applyMode() {
+        const isMap = mode === 'map';
+        for (const [id, on] of [['modeCompass', !isMap], ['modeMap', isMap]]) {
+            const b = document.getElementById(id);
+            b.classList.toggle('on', on);
+            b.setAttribute('aria-pressed', on ? 'true' : 'false');
+        }
+        applyViews();
+    }
+    // the mode's view; neither while guidance is paused for a moved or missing mark
+    function applyViews() {
+        const isMap = mode === 'map', show = !pending;
+        document.body.classList.toggle('mapmode', isMap && show);
+        const mv = document.getElementById('mapView'), wasHidden = mv.classList.contains('hidden');
+        mv.classList.toggle('hidden', !(isMap && show));
+        document.getElementById('readout').classList.toggle('hidden', !(!isMap && show));
+        if (isMap && show && (wasHidden || !map)) ensureMap();
+    }
+
+    function loadLeaflet() {
+        if (window.L) return Promise.resolve();
+        if (!leafletP) leafletP = new Promise((res, rej) => {
+            const css = document.createElement('link');
+            css.rel = 'stylesheet';
+            css.href = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';
+            document.head.appendChild(css);
+            const js = document.createElement('script');
+            js.src = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';
+            js.onload = () => res();
+            js.onerror = () => { leafletP = null; js.remove(); rej(new Error('load failed')); };
+            document.head.appendChild(js);
+        });
+        return leafletP;
+    }
+
+    async function ensureMap() {
+        const el = document.getElementById('map');
+        if (!map) {
+            try { await loadLeaflet(); } catch (e) {
+                el.innerHTML = '<div class="mapmsg">The map couldn\'t load (no connection?). Tap the map button to try again.</div>';
+                return;
+            }
+            if (map || mode !== 'map') return;
+            el.innerHTML = '';
+            map = L.map(el, { zoomControl: true, attributionControl: true, zoomSnap: 0.25 });
+            L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                attribution: '© OpenStreetMap contributors', maxZoom: 20, maxNativeZoom: 19
+            }).addTo(map);
+            map.setView([0, 0], 2);
+            // a zoom or pan by the crew stops the automatic fit until the fit button
+            map.on('movestart zoomstart', () => { if (!mapFitting) mapAuto = false; });
+            const Fit = L.Control.extend({
+                options: { position: 'topleft' },
+                onAdd() {
+                    const b = L.DomUtil.create('button', 'mapfit leaflet-bar');
+                    b.textContent = '⤢';
+                    b.title = 'Show the whole course';
+                    b.setAttribute('aria-label', 'Show the whole course');
+                    L.DomEvent.disableClickPropagation(b);
+                    L.DomEvent.on(b, 'click', () => { mapAuto = true; fitMap(true); });
+                    return b;
+                }
+            });
+            map.addControl(new Fit());
+            mapAuto = true;
+        }
+        mapFitting = true;
+        map.invalidateSize();
+        mapFitting = false;
+        update();
+    }
+
+    function mapLL(p) {
+        // longitudes near the course's, so it draws compactly across ±180°
+        const ref = mapCourseBounds ? mapCourseBounds.getCenter().lng : p.lon;
+        return [p.lat, p.lon + 360 * Math.round((ref - p.lon) / 360)];
+    }
+
+    function drawMapCourse() {
+        mapCourseLayers.forEach(l => map.removeLayer(l));
+        mapCourseLayers = [];
+        mapCourse = file;
+        mapCourseBounds = null;
+        if (!file) return;
+        const course = CourseOrder.forRoute(file, ORDER), multi = CourseOrder.courseCount(course) > 1;
+        const firstPt = CourseOrder.subCourses(course).map(x => x.course.start || (x.course.marks || [])[0] || x.course.finish).find(x => x);
+        const ref = firstPt ? firstPt.lon : 0;
+        const ll = p => [p.lat, p.lon + 360 * Math.round((ref - p.lon) / 360)];
+        const pts = [];
+        const add = (pt, icon) => {
+            if (!pt || !num(pt.lat) || !num(pt.lon)) return;
+            mapCourseLayers.push(L.marker(ll(pt), { icon, interactive: false, keyboard: false }).addTo(map));
+            pts.push(ll(pt));
+        };
+        for (const sc of CourseOrder.subCourses(course)) {
+            const c = sc.course, letter = sc.letter;
+            add(c.start, CourseOrder.startIcon(null, multi ? letter : null));
+            (c.marks || []).forEach((mk, i) => add(mk, CourseOrder.markIcon(CourseOrder.markName(letter, i + 1, multi),
+                CourseOrder.safeColor(mk.color, multi ? sc.color : undefined))));
+            add(c.finish, CourseOrder.finishIcon(null, multi ? letter : null, sc.color, c.finish && c.finish.color));
+            CourseOrder.pinLayers(c, { ref, interactive: false }).forEach(l => mapCourseLayers.push(l.addTo(map)));
+            for (const w of ['S', 'F']) { const pl = CourseOrder.pinLine(c, w); if (pl) pts.push(ll(pl.pin)); }
+            if (CourseOrder.keys(c)) {
+                mapCourseLayers.push(CourseOrder.routeLayer(c, { color: sc.color, letter: multi ? letter : null, ref }).addTo(map));
+            } else {
+                const legs = CourseOrder.sequence(c).map(e => ll(e.pt));
+                if (legs.length >= 2) mapCourseLayers.push(L.polyline(legs, { color: sc.color, weight: 3, opacity: 0.8, dashArray: '10, 5', interactive: false }).addTo(map));
+            }
+        }
+        mapCourseBounds = pts.length ? L.latLngBounds(pts) : null;
+    }
+
+    function boatIcon(hdg, fresh) {
+        // the support boat drawn on the live map
+        return L.divIcon({
+            className: 'boat-marker', iconSize: [48, 48], iconAnchor: [24, 24],
+            html: `<svg width="48" height="48" viewBox="-24 -24 48 48"><g transform="rotate(${Math.round(hdg)})" opacity="${fresh ? 1 : 0.5}">
+                <path d="M-6,-16 Q-8,-12 -8,0 Q-8,12 -6,16 L6,16 Q8,12 8,0 Q8,-12 6,-16 Z" fill="#ff6600" stroke="#cc4400" stroke-width="1.5"/>
+                <path d="M-6,-16 Q0,-20 6,-16" fill="#ff6600" stroke="#cc4400" stroke-width="1.5"/>
+                <rect x="-4" y="-6" width="8" height="8" rx="1" fill="#fff" stroke="#666" stroke-width="1"/>
+                <rect x="-3" y="-5" width="6" height="3" fill="#87CEEB" stroke="#666" stroke-width="0.5"/>
+                <rect x="-5" y="10" width="10" height="4" rx="1" fill="#333" stroke="#000" stroke-width="0.5"/></g></svg>`
+        });
+    }
+
+    // the whole course, plus the boat and the mark being laid (refitted only when one of them
+    // leaves the view, or forced)
+    function fitMap(force) {
+        if (!map || !mapAuto) return;
+        const pts = [];
+        if (mapCourseBounds) pts.push(mapCourseBounds.getSouthWest(), mapCourseBounds.getNorthEast());
+        if (fix) pts.push(L.latLng(mapLL(fix)));
+        if (target && target.pt) pts.push(L.latLng(mapLL(target.pt)));
+        if (!pts.length) return;
+        const b = L.latLngBounds(pts), sz = map.getSize(), szKey = `${sz.x}x${sz.y}`;
+        // also zooms back in when the view is a zoom level or more wider than needed (e.g. the
+        // boat has come in from far away)
+        if (!force && szKey === mapFitSize && map.getBounds().contains(b) &&
+            Math.min(18, map.getBoundsZoom(b, false, L.point(56, 56))) < map.getZoom() + 1) return;
+        mapFitSize = szKey;
+        mapFitting = true;
+        map.fitBounds(b, { padding: [28, 28], maxZoom: 18, animate: false });
+        mapFitting = false;
+    }
+
+    function renderMapView(mv, t, fresh, cog) {
+        document.getElementById('mDist').innerHTML = mv ? `${Math.round(mv.m)}<small> m</small>` : '—';
+        document.getElementById('mBrg').textContent = mv ? mv.brg : '—';
+        const cm = t && (t.unavailableWhy || t.comment);
+        const notes = [mv && mv.note, !mv && t && !t.pt ? 'This mark has no position' : '', cm ? cm : ''].filter(Boolean);
+        document.getElementById('mNote').textContent = notes.join('\n');
+        document.getElementById('mapView').classList.toggle('weak', !!fix && !(fresh && num(fix.acc) && fix.acc <= GOOD_ACC_M));
+        if (!map) return;
+        let forceFit = false;
+        if (mapCourse !== file) { drawMapCourse(); forceFit = true; }
+        // the mark being laid: ringed, with a line from the boat
+        const tp = t && t.pt ? mapLL(t.pt) : null;
+        if (tp) {
+            if (!mapTarget) mapTarget = L.circleMarker(tp, { radius: 24, color: dark ? '#ffb020' : '#000', weight: 5, fill: false, interactive: false }).addTo(map);
+            else mapTarget.setLatLng(tp).setStyle({ color: dark ? '#ffb020' : '#000' });
+        } else if (mapTarget) { map.removeLayer(mapTarget); mapTarget = null; }
+        if (fix) {
+            if (cog !== null) boatHdg = cog;
+            const bp = mapLL(fix);
+            const ik = `${Math.round(boatHdg)}|${!!fresh}`;
+            if (!mapBoat) mapBoat = L.marker(bp, { icon: boatIcon(boatHdg, fresh), interactive: false, keyboard: false, zIndexOffset: 1000 }).addTo(map);
+            else {
+                mapBoat.setLatLng(bp);
+                if (mapBoat._ik !== ik) mapBoat.setIcon(boatIcon(boatHdg, fresh));
+            }
+            mapBoat._ik = ik;
+            if (tp) {
+                if (!mapLine) mapLine = L.polyline([bp, tp], { color: '#000', weight: 2, dashArray: '6, 8', interactive: false }).addTo(map);
+                else mapLine.setLatLngs([bp, tp]);
+            }
+        }
+        if ((!fix || !tp) && mapLine) { map.removeLayer(mapLine); mapLine = null; }
+        const segs = trail.map(s => s.pts.map(p => mapLL({ lat: p[0], lon: p[1] })));
+        if (!mapTrail) mapTrail = L.polyline(segs, { color: '#2563eb', weight: 4, opacity: 0.85, interactive: false }).addTo(map);
+        else mapTrail.setLatLngs(segs);
+        fitMap(forceFit);
+    }
+
+    // breadcrumbs: a point every few metres from good fixes; a new segment after a gap
+    function addTrail(f) {
+        if (!(num(f.acc) && f.acc <= GOOD_ACC_M)) return;
+        let seg = trail[trail.length - 1];
+        const last = seg && seg.pts[seg.pts.length - 1];
+        if (!seg || f.ts - seg.ts > TRAIL_GAP_S * 1000) { seg = { pts: [], ts: f.ts }; trail.push(seg); }
+        else if (last && CourseOrder.distanceKm({ lat: last[0], lon: last[1] }, f) * 1000 < TRAIL_STEP_M) { seg.ts = f.ts; return; }
+        seg.pts.push([f.lat, f.lon]);
+        seg.ts = f.ts;
+        let n = trail.reduce((a, x) => a + x.pts.length, 0);
+        while (n > TRAIL_MAX && trail.length) {
+            trail[0].pts.shift(); n--;
+            if (!trail[0].pts.length) trail.shift();
+        }
     }
 
     loadCourse();
     setInterval(loadCourse, 60000);
     setInterval(update, 1000);       // fix and compass ages
+    applyMode();
+    window.addEventListener('resize', () => { if (map) { mapFitting = true; map.invalidateSize(); mapFitting = false; fitMap(false); } });
+    // fetched early, so map mode works later without a connection (tiles aside)
+    setTimeout(() => loadLeaflet().catch(() => {}), 3000);
     update();
     init();
 </script>
