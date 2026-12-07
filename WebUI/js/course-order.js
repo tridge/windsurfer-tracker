@@ -348,7 +348,8 @@ const CourseOrder = (() => {
 
     // Move a start/finish pin to latlng keeping the middle of the line where it is: the
     // mark moves to the opposite end, and dist/side/skew change. opts.keepMark: the mark
-    // stays put instead (the line turns about the mark). Returns false if it can't.
+    // stays put instead (the line turns about the mark); opts.noSnap: no snapping to square.
+    // Returns false if it can't.
     function movePinTo(course, which, latlng, opts = {}) {
         const pt = which === 'S' ? course.start : course.finish;
         const pl = pinLine(course, which);
@@ -371,7 +372,7 @@ const CourseOrder = (() => {
         let a = (Math.atan2(h.east, h.north) - Math.atan2(le, ln)) / rad;
         a = ((a + 540) % 360) - 180;
         // within 2° of square snaps to square, so a skewed line can be put back
-        const off = Math.abs(a) < 2 ? a : Math.abs(a) > 178 ? ((a + 360) % 360) - 180 : 0;
+        const off = opts.noSnap ? 0 : Math.abs(a) < 2 ? a : Math.abs(a) > 178 ? ((a + 360) % 360) - 180 : 0;
         if (off) {
             const c = Math.cos(-off * rad), s = Math.sin(-off * rad), n = h.north, e = h.east;
             h.north = n * c - e * s; h.east = n * s + e * c;

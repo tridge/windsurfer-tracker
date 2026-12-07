@@ -449,7 +449,7 @@
     <script src="js/utils.js?v=1b6d5619"></script>
     <script src="js/modal.js?v=3260ad1a"></script>
     <script src="js/map-utils.js?v=4c62e6e7"></script>
-    <script src="js/course-order.js?v=711061ac"></script>
+    <script src="js/course-order.js?v=59f1f347"></script>
     <script src="js/zip.js?v=3ef60fa5"></script>
     <script src="js/export.js?v=e0b59685"></script>
     <script src="js/battery_cal.js?v=a78de02a"></script>
@@ -572,10 +572,7 @@
                 });
 
                 if (response.ok) {
-                    const summary = await response.json();
-                    // Update the current summary data
-                    currentSummary = summary;
-                    updateRaceList();
+                    applySummaryUpdate(await response.json());
                     alert(`Race "${name}" added successfully`);
                 } else {
                     const error = await response.json();
@@ -602,11 +599,7 @@
                 });
 
                 if (response.ok) {
-                    const summary = await response.json();
-                    // Update the current summary data
-                    currentSummary = summary;
-                    updateRaceList();
-                    refreshCourseDisplay();   // a deleted race's marks as laid go too
+                    applySummaryUpdate(await response.json());   // a deleted race's marks as laid go too
                 } else {
                     const error = await response.json();
                     alert(`Failed to delete race: ${error.error || 'Unknown error'}`);
@@ -641,6 +634,8 @@
 
         // Take a summary returned by an admin edit, keeping the current selection
         function applySummaryUpdate(summary) {
+            // a reply that arrives after changing to another day is for that day, not this one
+            if (currentSummary && summary.date && currentSummary.date && summary.date !== currentSummary.date) return;
             const { si } = selectedSublogIndex();
             currentSummary = summary;
             if (si >= 0) {
@@ -852,9 +847,14 @@
                     tp.pin.dist = sp.pin.dist;
                     tp.pin.side = sp.pin.side;
                     if (typeof sp.pin.skew === 'number') tp.pin.skew = sp.pin.skew; else delete tp.pin.skew;
-                    if (!spl || !CourseOrder.movePinTo(c, w, { lat: spl.pin.lat, lon: spl.pin.lon }, { keepMark: true })) {
-                        tp.pin = keep;
-                        notes.push(`${name}: can't be laid on this course's line, kept as it was`);
+                    if (!spl || !CourseOrder.movePinTo(c, w, { lat: spl.pin.lat, lon: spl.pin.lon }, { keepMark: true, noSnap: true })) {
+                        // can't be solved for (e.g. a short leg): the source's settings, if they put
+                        // the pin within a metre of where it was
+                        const now = spl && CourseOrder.pinLine(c, w);
+                        if (!now || CourseOrder.distanceKm(now.pin, spl.pin) * 1000 > 1) {
+                            tp.pin = keep;
+                            notes.push(`${name}: can't be laid on this course's line, kept as it was`);
+                        }
                     }
                 }
             }
@@ -877,7 +877,7 @@
             const race = isAdmin ? selectedRace() : null;
             if (!race) return null;
             const req = ++markEditReq;
-            const wanted = () => req === markEditReq && isSameRace(race, selectedRace());
+            const wanted = () => req === markEditReq && isAdmin && isSameRace(race, selectedRace());
             let base = selectedSublog.course;
             if (!base) {
                 const key = plannedCourseKey();
@@ -924,11 +924,12 @@
         async function saveMarkEdit() {
             const ed = markEdit, { si } = selectedSublogIndex();
             if (!ed || si < 0 || !isSameRace(ed.race, selectedRace())) return;
-            const r = ed.race;
+            const r = ed.race, sent = JSON.stringify(ed.course);
             const summary = await postLogAdmin(r.file, `sublog/${si}/course`,
-                { course: ed.course, start_ts: r.start_ts, end_ts: r.end_ts, name: r.name }, 'save marks');
+                { course: JSON.parse(sent), start_ts: r.start_ts, end_ts: r.end_ts, name: r.name }, 'save marks');
             if (!summary) return;
-            if (markEdit === ed) markEdit = null;
+            // changes made while saving (a drag, another copy) stay in the edit, to save again
+            if (markEdit === ed && JSON.stringify(ed.course) === sent) markEdit = null;
             applySummaryUpdate(summary);
         }
 
