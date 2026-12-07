@@ -645,7 +645,7 @@
             currentSummary = summary;
             if (si >= 0) {
                 const log = summary.logs.find(l => l.file === currentLogFile);
-                const fresh = log && (log.sublogs || []).find(s => s.start_ts === selectedSublog.start_ts && s.name === selectedSublog.name);
+                const fresh = log && (log.sublogs || []).find(s => isSameSub(s, selectedSublog));
                 if (fresh) selectedSublog = fresh;
             }
             updateRaceList();
@@ -670,9 +670,16 @@
         function selectedSublogIndex() {
             const logs = (currentSummary && currentSummary.logs) || [];
             const li = logs.findIndex(l => l.file === currentLogFile);
-            const si = li < 0 || !selectedSublog ? -1 : (logs[li].sublogs || []).findIndex(s =>
-                s.start_ts === selectedSublog.start_ts && s.name === selectedSublog.name);
+            const si = li < 0 || !selectedSublog ? -1 : (logs[li].sublogs || []).findIndex(s => isSameSub(s, selectedSublog));
             return { li, si };
+        }
+
+        // A race is identified by its log, start, end and name (two can share a start)
+        const isSameSub = (a, b) => !!a && !!b && a.start_ts === b.start_ts && a.end_ts === b.end_ts && a.name === b.name;
+        const raceId = (file, s) => ({ file, start_ts: s.start_ts, end_ts: s.end_ts, name: s.name });
+        const isSameRace = (a, b) => !!a && !!b && a.file === b.file && isSameSub(a, b);
+        function selectedRace() {
+            return selectedSublogIndex().si >= 0 ? raceId(currentLogFile, selectedSublog) : null;
         }
 
         function highlightSelection() {
@@ -687,7 +694,7 @@
         // Course shown: the selected race's marks as laid if set, else the planned course
         function refreshCourseDisplay() {
             const sub = selectedSublogIndex().si >= 0 ? selectedSublog : null;
-            if (markEdit && !(sub && currentLogFile === markEdit.logFile && sub.start_ts === markEdit.startTs)) {
+            if (markEdit && !isSameRace(markEdit.race, selectedRace())) {
                 markEdit = null;  // selection changed: drop the unsaved edit
             }
             const course = markEdit ? markEdit.course : (sub && sub.course) || plannedCourse();
@@ -781,8 +788,7 @@
             const out = [];
             for (const log of (currentSummary && currentSummary.logs) || []) {
                 for (const s of log.sublogs || []) {
-                    if (!s.course || (log.file === currentLogFile && s.start_ts === selectedSublog.start_ts &&
-                                      s.name === selectedSublog.name)) continue;
+                    if (!s.course || (log.file === currentLogFile && isSameSub(s, selectedSublog))) continue;
                     out.push({ log, sub: s });
                 }
             }
@@ -799,17 +805,19 @@
 
         // Positions of matching points (each course's start, marks by number, finish, and
         // the start/finish pins) from another race's marks as laid; the rest of this race's
-        // course (mark order, comments) stays. Starts an edit, so it is saved with Save.
+        // course (mark order, comments, pin colours) stays. Starts an edit, saved with Save.
         async function copyMarksFrom(sel) {
             const x = copyMarksSources()[+sel.value];
             sel.value = '';
-            if (!x) return;
-            if (!markEdit) {
-                await startMarkEdit();
-                if (!markEdit) return;
-            }
+            const race = x && selectedRace();
+            if (!race) return;
+            const ed = markEdit && isSameRace(markEdit.race, race) ? markEdit : await startMarkEdit();
+            // the selection or edit changed while the course was loading: drop the copy
+            if (!ed || markEdit !== ed || !isSameRace(ed.race, selectedRace())) return;
             const src = CourseOrder.subCourses(x.sub.course);
+            const subs = CourseOrder.subCourses(ed.course), multi = subs.length > 1 || src.length > 1;
             let copied = 0, missing = 0;
+            const notes = [];
             const put = (to, from) => {
                 if (!to) return;
                 if (!from || typeof from.lat !== 'number' || typeof from.lon !== 'number') { missing++; return; }
@@ -817,41 +825,79 @@
                 to.lon = from.lon;
                 copied++;
             };
-            for (const sc of CourseOrder.subCourses(markEdit.course)) {
+            for (const sc of subs) {
                 const c = sc.course, f = src[sc.index] && src[sc.index].course;
-                for (const k of ['start', 'finish']) {
-                    put(c[k], f && f[k]);
-                    if (c[k] && f && f[k]) {
-                        if (f[k].pin) c[k].pin = JSON.parse(JSON.stringify(f[k].pin));
-                        else delete c[k].pin;
+                put(c.start, f && f.start);
+                (c.marks || []).forEach((m, i) => put(m, f && (f.marks || [])[i]));
+                put(c.finish, f && f.finish);
+                if (!f) continue;
+                // pins: put each where it was laid there (its line turns about the copied
+                // start/finish), as the pin's distance and angle depend on the course's legs;
+                // start first, as a finish can be laid from the middle of the start line
+                for (const [k, w, label] of [['start', 'S', 'start'], ['finish', 'F', 'finish']]) {
+                    const tp = c[k], sp = f[k];
+                    if (!tp || !sp) continue;
+                    const name = multi ? `Course ${sc.letter} ${label} pin` : `${label[0].toUpperCase()}${label.slice(1)} pin`;
+                    const tHas = !!(tp.pin && tp.pin.dist > 0), sHas = !!(sp.pin && sp.pin.dist > 0);
+                    if (!sHas) {
+                        if (tHas) notes.push(`${name}: none there, kept as it was`);
+                        continue;
+                    }
+                    if (!tHas) {
+                        notes.push(`${name}: not on this course, not copied`);
+                        continue;
+                    }
+                    const spl = CourseOrder.pinLine(f, w);
+                    const keep = JSON.parse(JSON.stringify(tp.pin));
+                    tp.pin.dist = sp.pin.dist;
+                    tp.pin.side = sp.pin.side;
+                    if (typeof sp.pin.skew === 'number') tp.pin.skew = sp.pin.skew; else delete tp.pin.skew;
+                    if (!spl || !CourseOrder.movePinTo(c, w, { lat: spl.pin.lat, lon: spl.pin.lon }, { keepMark: true })) {
+                        tp.pin = keep;
+                        notes.push(`${name}: can't be laid on this course's line, kept as it was`);
                     }
                 }
-                (c.marks || []).forEach((m, i) => put(m, f && (f.marks || [])[i]));
             }
             const extra = src.reduce((n, s) => n + !!s.course.start + !!s.course.finish +
                                      (s.course.marks || []).length, 0) - copied;
+            const plural = n => `${n} point${n > 1 ? 's' : ''}`;
+            if (missing) notes.unshift(`${plural(missing)} here had no match there, left as they were`);
+            if (extra) notes.unshift(`${plural(extra)} there had no match here`);
             refreshCourseDisplay();
-            if (missing || extra) {
-                alert(`Copied ${copied} positions from ${x.sub.name}. The courses differ: ` +
-                      `${missing ? `${missing} point${missing > 1 ? 's' : ''} here had no match there` : ''}` +
-                      `${missing && extra ? ' and ' : ''}` +
-                      `${extra ? `${extra} point${extra > 1 ? 's' : ''} there had no match here` : ''}. Check them before saving.`);
+            if (notes.length) {
+                alert(`Copied ${copied} positions from ${x.sub.name}. The courses differ:\n- ${notes.join('\n- ')}\n\nCheck them before saving.`);
             }
         }
 
+        // Start editing the selected race's marks as laid: from its marks as laid, else the
+        // course at the race time, else (none then) the current course. Returns the edit,
+        // or null if there's nothing to edit or the selection changed while loading.
+        let markEditReq = 0;
         async function startMarkEdit() {
-            if (!isAdmin || selectedSublogIndex().si < 0) return;
-            let base = selectedSublog.course || plannedCourse();
+            const race = isAdmin ? selectedRace() : null;
+            if (!race) return null;
+            const req = ++markEditReq;
+            const wanted = () => req === markEditReq && isSameRace(race, selectedRace());
+            let base = selectedSublog.course;
             if (!base) {
-                // no course for this log: start from the current one
+                const key = plannedCourseKey();
                 try {
-                    const r = await fetch(`${DATA_BASE}course.json`, { cache: 'no-cache' });
-                    if (r.ok) base = await r.json();
-                } catch (e) {}
+                    base = key == null ? null : await loadPlannedCourse(key);
+                } catch (e) {
+                    if (wanted()) alert(`Couldn't load the course for ${race.name}: try again`);
+                    return null;
+                }
+                if (!base && key !== 'current') {
+                    try {
+                        const r = await fetch(`${DATA_BASE}course.json`, { cache: 'no-cache' });
+                        if (r.ok) base = await r.json();
+                    } catch (e) {}
+                }
             }
+            if (!wanted()) return null;
             if (!base) {
                 alert('No course to edit: set up a course first');
-                return;
+                return null;
             }
             if (!showCourse) {
                 showCourse = true;
@@ -859,28 +905,30 @@
             }
             const course = JSON.parse(JSON.stringify(base));
             ['updated', 'updated_iso', 'saved'].forEach(k => delete course[k]);
-            markEdit = { course, logFile: currentLogFile, startTs: selectedSublog.start_ts };
+            markEdit = { course, race };
             refreshCourseDisplay();
             // bring all the points into view to drag them
             const pts = courseMarkers.map(m => m.getLatLng());
             if (pts.length && !pts.every(p => map.getBounds().contains(p))) {
                 map.fitBounds(L.latLngBounds(pts).pad(0.2));
             }
+            return markEdit;
         }
 
         function cancelMarkEdit() {
+            markEditReq++;   // and any edit still loading
             markEdit = null;
             refreshCourseDisplay();
         }
 
         async function saveMarkEdit() {
-            const { si } = selectedSublogIndex();
-            if (!markEdit || si < 0) return;
-            const summary = await postLogAdmin(markEdit.logFile, `sublog/${si}/course`,
-                { course: markEdit.course, start_ts: markEdit.startTs, end_ts: selectedSublog.end_ts,
-                  name: selectedSublog.name }, 'save marks');
+            const ed = markEdit, { si } = selectedSublogIndex();
+            if (!ed || si < 0 || !isSameRace(ed.race, selectedRace())) return;
+            const r = ed.race;
+            const summary = await postLogAdmin(r.file, `sublog/${si}/course`,
+                { course: ed.course, start_ts: r.start_ts, end_ts: r.end_ts, name: r.name }, 'save marks');
             if (!summary) return;
-            markEdit = null;
+            if (markEdit === ed) markEdit = null;
             applySummaryUpdate(summary);
         }
 
@@ -1417,26 +1465,34 @@
 
         // The course in effect at the race (or log) time; fetched on first use, the
         // display refreshes when it arrives
-        const plannedLoading = new Set();
+        const plannedLoading = new Map();   // key -> pending load
         function plannedCourse() {
             const key = plannedCourseKey();
             if (key == null) return null;
             if (plannedCourses.has(key)) return plannedCourses.get(key);
+            loadPlannedCourse(key).catch(e => console.log('Error loading course:', e));
+            return null;
+        }
+
+        // The planned course for a key: a promise of the course, or null if there was none
+        // then; rejects if it couldn't be loaded (so the next use tries again)
+        function loadPlannedCourse(key) {
+            if (plannedCourses.has(key)) return Promise.resolve(plannedCourses.get(key));
             if (!plannedLoading.has(key)) {
-                plannedLoading.add(key);
                 const url = key === 'current' ? `${DATA_BASE}course.json`
                     : `/api/event/${EVENT_ID}/course-at?ts=${key}`;
-                fetch(url, { cache: 'no-cache' })
+                plannedLoading.set(key, fetch(url, { cache: 'no-cache' })
                     .then(r => r.ok ? r.json() : (key === 'current' && r.status === 404 ? null : Promise.reject(r.status)))
                     .then(j => {
-                        const c = key === 'current' ? j : j && j.course;
-                        plannedCourses.set(key, c && typeof c === 'object' && c.start ? c : null);
+                        const c0 = key === 'current' ? j : j && j.course;
+                        const c = c0 && typeof c0 === 'object' && c0.start ? c0 : null;
+                        plannedCourses.set(key, c);
                         if (plannedCourseKey() === key) refreshCourseDisplay();
+                        return c;
                     })
-                    .catch(e => console.log('Error loading course:', e))
-                    .finally(() => plannedLoading.delete(key));
+                    .finally(() => plannedLoading.delete(key)));
             }
-            return null;
+            return plannedLoading.get(key);
         }
 
         // Mobile drawer toggle
