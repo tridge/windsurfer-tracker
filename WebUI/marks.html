@@ -118,7 +118,7 @@
             .brgT, .arrowlbl, .arrowlbl.warn, .arrowlbl.bad { font-size: 13px; }
             .status { font-size: 13px; padding-top: 2px; }
         }
-        @media (orientation: landscape) and (max-height: 300px) {
+        @media (orientation: landscape) and (max-height: 340px) {
             .btn, .targetrow select, .letters button { min-height: 38px; }
             .dist { font-size: clamp(32px, 14vh, 120px); }
             .brg { font-size: clamp(24px, 9vh, 70px); }
@@ -567,8 +567,8 @@
                                               !(num(ev.webkitCompassAccuracy) && ev.webkitCompassAccuracy < 0))) {
             // iOS without a usable reading (uncalibrated: negative accuracy or heading)
             // (also briefly at start, before the first heading: only reported after 2 s)
-            if (!uncalAt) uncalSince = Date.now();
-            heading = null; headVec = null; uncalAt = Date.now(); scheduleUpdate(); return;
+            if (!uncalAt || Date.now() - uncalAt > 1500) uncalSince = Date.now();   // a new run, also after a gap
+            heading = null; headVec = null; uncalAt = Date.now(); tiltedAt = 0; scheduleUpdate(); return;
         }
         if (num(ev.webkitCompassHeading)) {
             // iOS: magnetic, of the phone's natural top (tilt compensated by iOS)
@@ -578,7 +578,7 @@
             let turn = a;
             if (num(ev.alpha) && num(ev.beta) && num(ev.gamma)) {
                 const h0 = headingFromEuler(ev.alpha, ev.beta, ev.gamma, 0), h1 = a ? headingFromEuler(ev.alpha, ev.beta, ev.gamma, a) : h0;
-                if (h0 === null || h1 === null) { tiltedAt = Date.now(); heading = null; scheduleUpdate(); return; }
+                if (h0 === null || h1 === null) { tiltedAt = Date.now(); uncalAt = 0; heading = null; scheduleUpdate(); return; }
                 turn = h1 - h0;
             }
             mag = wrap(ev.webkitCompassHeading + turn);
@@ -587,7 +587,7 @@
         } else if (src === 'abs' && num(ev.alpha) && num(ev.beta) && num(ev.gamma)) {
             // Android absolute orientation: referenced to magnetic north (the sensor's geomagnetic frame)
             mag = headingFromEuler(ev.alpha, ev.beta, ev.gamma);
-            if (mag === null) { tiltedAt = Date.now(); heading = null; scheduleUpdate(); return; }
+            if (mag === null) { tiltedAt = Date.now(); uncalAt = 0; heading = null; scheduleUpdate(); return; }
         } else if (src === 'abs' && num(ev.alpha)) {
             mag = wrap(360 - ev.alpha + screenAngle());
         }
@@ -774,7 +774,7 @@
         // boat track only from a good fix: indoors or with a weak fix, position jumps give a made-up speed and track
         if (good && num(fix.speed)) cogOn = cogOn ? fix.speed >= COG_OFF_MS : fix.speed >= COG_ON_MS;
         else cogOn = false;
-        const cog = cogOn && num(fix.cog) && fix.cog >= 0 ? fix.cog : null;
+        const cog = cogOn && num(fix.cog) && fix.cog >= 0 && fix.cog < 360 ? fix.cog : null;
 
         const dist = document.getElementById('dist'), dist2 = document.getElementById('dist2'),
               brg = document.getElementById('brg'), brgT = document.getElementById('brgT');
