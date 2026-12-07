@@ -64,6 +64,7 @@
         .overlay p, .overlay li { font-size: 19px; font-weight: 600; text-align: left; }
         .overlay .btn { min-height: 72px; font-size: 26px; }
         .hidden { display: none !important; }
+        .head { display: flex; flex-direction: column; gap: 8px; }
         /* short portrait screens (iPhone SE with Safari's bars): distance and bearing beside the
            arrow, sized to the visible height */
         @media (orientation: portrait) and (max-height: 760px) {
@@ -92,7 +93,6 @@
             }
         }
         /* landscape: readout in two columns */
-        .head { display: flex; flex-direction: column; gap: 8px; }
         @media (orientation: landscape) and (max-height: 600px) {
             .head { display: grid; grid-template-columns: 1fr 1fr; }
             .head .letters:not(.hidden) ~ .targetrow { grid-column: 1 / -1; }
@@ -117,6 +117,14 @@
             .dist2, .rows { font-size: 14px; }
             .brgT, .arrowlbl, .arrowlbl.warn, .arrowlbl.bad { font-size: 13px; }
             .status { font-size: 13px; padding-top: 2px; }
+        }
+        @media (orientation: landscape) and (max-height: 300px) {
+            .btn, .targetrow select, .letters button { min-height: 38px; }
+            .dist { font-size: clamp(32px, 14vh, 120px); }
+            .brg { font-size: clamp(24px, 9vh, 70px); }
+            #arrow { width: min(30vh, 200px); height: min(30vh, 200px); }
+            .comment, .dist2, .rows { font-size: 13px; }
+            .brgT, .arrowlbl, .arrowlbl.warn, .arrowlbl.bad, .status { font-size: 12px; }
         }
     </style>
 </head>
@@ -211,7 +219,7 @@
     let fix = null;                 // {lat, lon, acc, ts, speed, cog}
     let gpsError = null, watchId = null;
     let heading = null;             // {mag, true, ts, src, acc}
-    let headVec = null, headSrc = null, compassSeen = false, compassStarted = 0;
+    let headVec = null, headSrc = null, headRough = false, compassSeen = false, compassStarted = 0;
     let onStation = false, cogOn = false, wakeLock = null, wakeWanted = false;
 
     // ---------- theme ----------
@@ -527,8 +535,10 @@
 
     // ---------- compass ----------
     // Screen rotation, clockwise degrees (0 portrait)
+    // (iOS: window.orientation, as screen.orientation.angle had the opposite sign in some versions)
     function screenAngle() {
-        const a = screen.orientation && num(screen.orientation.angle) ? screen.orientation.angle
+        const a = isIOS && num(window.orientation) ? window.orientation
+                : screen.orientation && num(screen.orientation.angle) ? screen.orientation.angle
                 : num(window.orientation) ? window.orientation : 0;
         return wrap(a);
     }
@@ -547,6 +557,7 @@
         const s = angle * r;
         const e = toEarth([Math.sin(s), Math.cos(s), 0]);         // top edge of the screen as shown
         if (Math.hypot(e[0], e[1]) < MIN_TOP_H) return null;       // tilted over 70°: no reliable heading
+        if (R[2][2] < 0) return null;                               // screen facing down (tilted past vertical): the top points backwards
         return wrap(Math.atan2(e[0], e[1]) / r);
     }
 
@@ -555,6 +566,8 @@
         if ('webkitCompassHeading' in ev && !(num(ev.webkitCompassHeading) && ev.webkitCompassHeading >= 0 &&
                                               !(num(ev.webkitCompassAccuracy) && ev.webkitCompassAccuracy < 0))) {
             // iOS without a usable reading (uncalibrated: negative accuracy or heading)
+            // (also briefly at start, before the first heading: only reported after 2 s)
+            if (!uncalAt) uncalSince = Date.now();
             heading = null; headVec = null; uncalAt = Date.now(); scheduleUpdate(); return;
         }
         if (num(ev.webkitCompassHeading)) {
@@ -580,6 +593,7 @@
         }
         if (mag === null) return;
         compassSeen = true;
+        uncalAt = 0; tiltedAt = 0;   // the newest reason for no heading only
         if (acc > ROUGH_COMPASS_ERR) {
             // too inaccurate to steer by: shown, but kept out of the filter (a good reading starts afresh)
             headVec = null;
@@ -587,8 +601,11 @@
             scheduleUpdate();
             return;
         }
-        if (headSrc !== src || !heading || Date.now() - heading.ts > COMPASS_OLD_MS) headVec = null;   // fresh start after a gap
+        // fresh start after a gap, and when accuracy becomes good (not carrying on from rough readings)
+        const rough = acc > MAX_COMPASS_ERR;
+        if (headSrc !== src || !heading || Date.now() - heading.ts > COMPASS_OLD_MS || (headRough && !rough)) headVec = null;
         headSrc = src;
+        headRough = rough;
         // smooth on the unit vector (no 359/0 jump)
         const v = [Math.sin(mag * Math.PI / 180), Math.cos(mag * Math.PI / 180)];
         headVec = headVec ? [headVec[0] * 0.7 + v[0] * 0.3, headVec[1] * 0.7 + v[1] * 0.3] : v;
@@ -609,7 +626,9 @@
     }
 
     const needsIOSPermission = () => isIOS && window.DeviceOrientationEvent && typeof DeviceOrientationEvent.requestPermission === 'function';
-    let compassDenied = false, compassError = false, tiltedAt = 0, uncalAt = 0;
+    let compassDenied = false, compassError = false, tiltedAt = 0, uncalAt = 0, uncalSince = 0;
+    // iOS reporting no usable heading for 2 s or more, still now
+    const uncalibrated = now => uncalAt && now - uncalAt < 3000 && uncalAt - uncalSince >= 2000;
     function askCompass() {
         // must be called straight from a tap, before any await
         compassError = false;
@@ -786,7 +805,8 @@
                 // drawn hollow, so it isn't taken for the phone-relative arrow
                 rel = bT; north = true; lblCls = 'bad';
                 lbl = 'Arrow: NORTH UP, not the way the phone points ' +
-                      (compassFresh ? '(compass inaccurate)' : now - uncalAt < 3000 ? '(compass needs calibrating)' : '(no compass)');
+                      (compassFresh && D === null ? '(magnetic variation unknown)' : compassFresh ? '(compass inaccurate)'
+                       : uncalibrated(now) ? '(compass needs calibrating)' : '(no compass)');
             }
         } else {
             onStation = false;
@@ -811,7 +831,7 @@
         const hr = [];
         if (compassFresh) hr.push(`Phone ${fmt3(heading.mag)}°M` + (heading.acc > 20 ? ` (±${Math.round(heading.acc)}°)` : ''));
         if (compassFresh && !compassOk) hr.push('compass inaccurate: away from metal, move the phone in a figure 8');
-        if (fresh && cogOn && num(fix.cog)) hr.push(`Track ${D !== null ? fmt3(fix.cog - D) + '°M' : fmt3(fix.cog) + '°T'} · ${(fix.speed / 0.514444).toFixed(1)} kn`);
+        if (cog !== null) hr.push(`Track ${D !== null ? fmt3(fix.cog - D) + '°M' : fmt3(fix.cog) + '°T'} · ${(fix.speed / 0.514444).toFixed(1)} kn`);
         else if (fresh && num(fix.speed)) hr.push(`${(fix.speed / 0.514444).toFixed(1)} kn`);
         document.getElementById('headRow').textContent = hr.join(' · ');
         const cr = document.getElementById('compassRow');
@@ -819,7 +839,7 @@
             setHtml(cr, compassDenied ? 'Compass access refused. To allow it, close Safari completely and reopen this page (if that doesn\'t help: Settings → Apps → Safari → Advanced → Website Data, remove this site)'
                 : (compassError ? "Couldn't turn on the compass. " : '') + '<button class="btn" onclick="askCompass()">Enable compass</button>',
                 compassDenied ? 'bad' : 'warn');
-        } else if (compassListening && !compassFresh && now - uncalAt < 3000) {
+        } else if (compassListening && !compassFresh && uncalibrated(now)) {
             setHtml(cr, 'Compass needs calibrating: away from metal, move the phone in a figure 8', 'warn');
         } else if (compassListening && !compassFresh && now - tiltedAt < 1500) {
             setHtml(cr, 'Hold the phone flatter for the compass', 'warn');
