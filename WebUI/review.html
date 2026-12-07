@@ -8,7 +8,7 @@
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
     <link rel="stylesheet" href="css/common.css?v=192905ff" />
     <link rel="stylesheet" href="css/graphs.css?v=321b758e" />
-    <link rel="stylesheet" href="css/review.css?v=e7a2fbae" />
+    <link rel="stylesheet" href="css/review.css?v=c28b7a7d" />
     <link rel="stylesheet" href="js/flatpickr/flatpickr.min.css?v=1b34a425" />
 </head>
 <body>
@@ -128,6 +128,7 @@
     <div id="mark-edit-bar" style="display:none">
         <span id="mark-edit-text"></span>
         <button id="mark-edit-start" onclick="startMarkEdit()">Edit marks</button>
+        <select id="mark-edit-copy" onchange="copyMarksFrom(this)" title="Use the marks as laid for another race from this day"></select>
         <button id="mark-edit-save" onclick="saveMarkEdit()">Save</button>
         <button id="mark-edit-cancel" onclick="cancelMarkEdit()">Cancel</button>
         <button id="mark-edit-reset" onclick="resetSublogCourse()" title="Show the planned course for this race again">Reset to planned</button>
@@ -771,7 +772,71 @@
             document.getElementById('mark-edit-save').style.display = editing ? '' : 'none';
             document.getElementById('mark-edit-cancel').style.display = editing ? '' : 'none';
             document.getElementById('mark-edit-reset').style.display = !editing && sub.course ? '' : 'none';
+            updateCopyMarksSelect();
             positionOrderButtons();
+        }
+
+        // Other races from this day with marks as laid, to copy them from: [{log, sub}]
+        function copyMarksSources() {
+            const out = [];
+            for (const log of (currentSummary && currentSummary.logs) || []) {
+                for (const s of log.sublogs || []) {
+                    if (!s.course || (log.file === currentLogFile && s.start_ts === selectedSublog.start_ts &&
+                                      s.name === selectedSublog.name)) continue;
+                    out.push({ log, sub: s });
+                }
+            }
+            return out.sort((a, b) => a.sub.start_ts - b.sub.start_ts);
+        }
+
+        function updateCopyMarksSelect() {
+            const sel = document.getElementById('mark-edit-copy');
+            const srcs = copyMarksSources();
+            sel.style.display = srcs.length ? '' : 'none';
+            sel.innerHTML = '<option value="">Copy marks from…</option>' + srcs.map((x, i) =>
+                `<option value="${i}">${escapeHtml(x.sub.name)} (${formatTimeShortInTz(x.sub.start_ts)})</option>`).join('');
+        }
+
+        // Positions of matching points (each course's start, marks by number, finish, and
+        // the start/finish pins) from another race's marks as laid; the rest of this race's
+        // course (mark order, comments) stays. Starts an edit, so it is saved with Save.
+        async function copyMarksFrom(sel) {
+            const x = copyMarksSources()[+sel.value];
+            sel.value = '';
+            if (!x) return;
+            if (!markEdit) {
+                await startMarkEdit();
+                if (!markEdit) return;
+            }
+            const src = CourseOrder.subCourses(x.sub.course);
+            let copied = 0, missing = 0;
+            const put = (to, from) => {
+                if (!to) return;
+                if (!from || typeof from.lat !== 'number' || typeof from.lon !== 'number') { missing++; return; }
+                to.lat = from.lat;
+                to.lon = from.lon;
+                copied++;
+            };
+            for (const sc of CourseOrder.subCourses(markEdit.course)) {
+                const c = sc.course, f = src[sc.index] && src[sc.index].course;
+                for (const k of ['start', 'finish']) {
+                    put(c[k], f && f[k]);
+                    if (c[k] && f && f[k]) {
+                        if (f[k].pin) c[k].pin = JSON.parse(JSON.stringify(f[k].pin));
+                        else delete c[k].pin;
+                    }
+                }
+                (c.marks || []).forEach((m, i) => put(m, f && (f.marks || [])[i]));
+            }
+            const extra = src.reduce((n, s) => n + !!s.course.start + !!s.course.finish +
+                                     (s.course.marks || []).length, 0) - copied;
+            refreshCourseDisplay();
+            if (missing || extra) {
+                alert(`Copied ${copied} positions from ${x.sub.name}. The courses differ: ` +
+                      `${missing ? `${missing} point${missing > 1 ? 's' : ''} here had no match there` : ''}` +
+                      `${missing && extra ? ' and ' : ''}` +
+                      `${extra ? `${extra} point${extra > 1 ? 's' : ''} there had no match here` : ''}. Check them before saving.`);
+            }
         }
 
         async function startMarkEdit() {

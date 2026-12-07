@@ -1072,6 +1072,14 @@ body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-
     font-size: 12px;
 }
 
+#mark-edit-copy {
+    padding: 3px 4px;
+    border: 1px solid #bbb;
+    border-radius: 4px;
+    font-size: 12px;
+    max-width: 200px;
+}
+
 #mark-edit-save { background: #27ae60 !important; }
 #mark-edit-cancel { background: #95a5a6 !important; }
 #mark-edit-reset { background: #e67e22 !important; }
