@@ -45,6 +45,7 @@
         .arrowbox { position: relative; display: flex; flex-direction: column; align-items: center; }
         #arrow { width: min(46vw, 34vh, 240px); height: min(46vw, 34vh, 240px); }
         .arrowlbl { font-size: 16px; font-weight: 800; }
+        .arrowlbl.warn, .arrowlbl.bad { font-size: 17px; }
         .rows { font-size: 18px; display: flex; flex-direction: column; gap: 4px; }
         .station { background: var(--ok); color: #fff; font-size: clamp(28px, 9vw, 48px); font-weight: 900; border-radius: 10px; padding: 8px; }
         body.dark .station { color: #000; }
@@ -55,11 +56,6 @@
         .linkbtn { background: none; border: 0; padding: 0; font: inherit; text-decoration: underline; cursor: pointer; color: inherit; }
         .ok { color: var(--ok); } .warn { color: var(--warn); } .bad { color: var(--bad); }
         .weak .dist, .weak .brg { color: var(--warn); }
-        .wind { display: flex; align-items: center; justify-content: center; gap: 10px; border: 3px solid var(--line); border-radius: 10px; padding: 6px; }
-        .wind svg { width: 64px; height: 64px; flex: none; }
-        .wind .wtxt { text-align: left; font-size: 18px; }
-        .wind.old { border-style: dashed; }
-        .coords { font-size: 18px; font-variant-numeric: tabular-nums; }
         .overlay { position: fixed; inset: 0; background: var(--bg); color: var(--fg); z-index: 10; display: flex; flex-direction: column;
                    justify-content: flex-start; align-items: stretch; gap: 14px; padding: 20px; text-align: center; overflow: auto; }
         .overlay > :first-child { margin-top: auto; }   /* centred, but scrolls from the top when tall */
@@ -68,18 +64,59 @@
         .overlay p, .overlay li { font-size: 19px; font-weight: 600; text-align: left; }
         .overlay .btn { min-height: 72px; font-size: 26px; }
         .hidden { display: none !important; }
+        /* short portrait screens (iPhone SE with Safari's bars): distance and bearing beside the
+           arrow, sized to the visible height */
+        @media (orientation: portrait) and (max-height: 760px) {
+            #app { padding: 6px; gap: 6px; }
+            .head { gap: 6px; }
+            .btn { min-height: 48px; min-width: 48px; font-size: 18px; }
+            .letters button { min-height: 44px; font-size: 20px; }
+            .targetrow select { min-height: 48px; font-size: 20px; }
+            .tname { font-size: 22px; }
+            .comment { font-size: 15px; }
+            .readout { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); align-items: center; gap: 4px; }
+            .readout > .full { grid-column: 1 / -1; }
+            .dist { font-size: clamp(40px, min(15vw, 11vh), 96px); }
+            .brg { font-size: clamp(28px, min(9.5vw, 7vh), 64px); }
+            #arrow { width: min(42vw, 30vh, 240px); height: min(42vw, 30vh, 240px); }
+            .dist2, .rows { font-size: 15px; }
+            .brgT, .arrowlbl, .arrowlbl.warn, .arrowlbl.bad { font-size: 14px; }
+            .status { font-size: 14px; padding-top: 4px; }
+        }
+        @media (orientation: portrait) and (max-height: 500px) { .tname { display: none; } #app { gap: 4px; } .readout { gap: 2px; } }
+        @supports (height: 1svh) {
+            @media (orientation: portrait) and (max-height: 760px) {
+                .dist { font-size: clamp(40px, min(15vw, 11svh), 96px); }
+                .brg { font-size: clamp(28px, min(9.5vw, 7svh), 64px); }
+                #arrow { width: min(42vw, 30svh, 240px); height: min(42vw, 30svh, 240px); }
+            }
+        }
         /* landscape: readout in two columns */
         .head { display: flex; flex-direction: column; gap: 8px; }
         @media (orientation: landscape) and (max-height: 600px) {
             .head { display: grid; grid-template-columns: 1fr 1fr; }
             .head .letters:not(.hidden) ~ .targetrow { grid-column: 1 / -1; }
-            .tname { display: none; }
+            .tname { font-size: 22px; }
             .comment { font-size: 15px; }
             .readout { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; }
             .readout > .full { grid-column: 1 / -1; }
             .dist { font-size: clamp(48px, 17vh, 120px); }
             .brg { font-size: clamp(32px, 11vh, 70px); }
             #arrow { width: min(40vh, 200px); height: min(40vh, 200px); }
+        }
+        @media (orientation: landscape) and (max-height: 400px) {
+            #app { padding: 4px 8px; gap: 4px; }
+            .head { gap: 4px; }
+            .btn { min-height: 44px; min-width: 44px; font-size: 17px; }
+            .letters button { min-height: 44px; font-size: 20px; }
+            .targetrow select { min-height: 44px; font-size: 19px; }
+            .readout { gap: 2px; }
+            .dist { font-size: clamp(36px, 15vh, 120px); }
+            .brg { font-size: clamp(26px, 10vh, 70px); }
+            #arrow { width: min(34vh, 200px); height: min(34vh, 200px); }
+            .dist2, .rows { font-size: 14px; }
+            .brgT, .arrowlbl, .arrowlbl.warn, .arrowlbl.bad { font-size: 13px; }
+            .status { font-size: 13px; padding-top: 2px; }
         }
     </style>
 </head>
@@ -115,7 +152,7 @@
         <div class="arrowbox">
             <svg id="arrow" viewBox="-100 -100 200 200" aria-hidden="true">
                 <circle r="94" fill="none" stroke="var(--line)" stroke-width="5"/>
-                <g id="arrowG" class="hidden"><path d="M0,-86 L40,-10 L14,-14 L14,70 L-14,70 L-14,-14 L-40,-10 Z" fill="var(--arrow)"/></g>
+                <g id="arrowG" class="hidden"><path id="arrowP" d="M0,-86 L40,-10 L14,-14 L14,70 L-14,70 L-14,-14 L-40,-10 Z" fill="var(--arrow)"/></g>
                 <g id="northG" class="hidden"><text x="-98" y="-74" font-size="28" font-weight="900" fill="var(--fg)">N↑</text></g>
             </svg>
             <div class="arrowlbl" id="arrowLbl"></div>
@@ -123,15 +160,6 @@
         <div class="full rows">
             <div id="headRow"></div>
             <div id="compassRow"></div>
-        </div>
-        <div class="full wind hidden" id="wind">
-            <svg viewBox="-20 -20 40 40" aria-hidden="true"><circle r="18" fill="none" stroke="var(--line)" stroke-width="2"/>
-                <path id="windArrow" d="M0,15 L7,-1 L2,-1 L2,-15 L-2,-15 L-2,-1 L-7,-1 Z" fill="var(--fg)"/></svg>
-            <div class="wtxt" id="windTxt"></div>
-        </div>
-        <div class="full">
-            <button class="btn ghost" id="coordsBtn" onclick="toggleCoords()">Show lat/lon</button>
-            <div class="coords hidden" id="coords"></div>
         </div>
     </div>
     <div class="status" id="status"><span id="gpsStatus">GPS: not started</span><button class="linkbtn hidden" id="gpsAction"></button><span id="wakeStatus"></span></div>
@@ -154,7 +182,6 @@
 
 <script src="js/wmm.js?v=b995cae3"></script>
 <script src="js/course-order.js?v=711061ac"></script>
-<script src="js/wind.js?v=53ed53ca"></script>
 <script>
     const params = new URLSearchParams(location.search);
     const API_BASE = params.get('api') || location.origin;
@@ -166,7 +193,8 @@
     const GOOD_ACC_M = 20;                              // worse than this: no ON STATION, readout amber
     const FIX_OLD_S = 30;                               // a still phone may report less often
     const COMPASS_OLD_MS = 3000;
-    const MAX_COMPASS_ERR = 30;                         // iOS reported compass accuracy, degrees
+    const MAX_COMPASS_ERR = 30;                         // iOS reported compass accuracy (degrees) good enough to steer by
+    const ROUGH_COMPASS_ERR = 60;                       // up to this: used (amber) when there's no boat track
     const COG_ON_MS = 0.514, COG_OFF_MS = 0.36;         // 1 kn / 0.7 kn
     const esc = CourseOrder.escHtml;
     const wrap = a => ((a % 360) + 360) % 360;
@@ -527,7 +555,7 @@
         if ('webkitCompassHeading' in ev && !(num(ev.webkitCompassHeading) && ev.webkitCompassHeading >= 0 &&
                                               !(num(ev.webkitCompassAccuracy) && ev.webkitCompassAccuracy < 0))) {
             // iOS without a usable reading (uncalibrated: negative accuracy or heading)
-            heading = null; headVec = null; scheduleUpdate(); return;
+            heading = null; headVec = null; uncalAt = Date.now(); scheduleUpdate(); return;
         }
         if (num(ev.webkitCompassHeading)) {
             // iOS: magnetic, of the phone's natural top (tilt compensated by iOS)
@@ -552,7 +580,7 @@
         }
         if (mag === null) return;
         compassSeen = true;
-        if (acc > MAX_COMPASS_ERR) {
+        if (acc > ROUGH_COMPASS_ERR) {
             // too inaccurate to steer by: shown, but kept out of the filter (a good reading starts afresh)
             headVec = null;
             heading = { mag, ts: Date.now(), src, acc };
@@ -581,7 +609,7 @@
     }
 
     const needsIOSPermission = () => isIOS && window.DeviceOrientationEvent && typeof DeviceOrientationEvent.requestPermission === 'function';
-    let compassDenied = false, compassError = false, tiltedAt = 0;
+    let compassDenied = false, compassError = false, tiltedAt = 0, uncalAt = 0;
     function askCompass() {
         // must be called straight from a tap, before any await
         compassError = false;
@@ -644,7 +672,6 @@
         if (document.visibilityState === 'visible') {
             if (wakeWanted) requestWake();
             loadCourse();
-            WindDisplay.poll();
             update();
         }
     });
@@ -669,15 +696,11 @@
         const thou = Math.round(Math.abs(v) * 60000), d = Math.floor(thou / 60000), m = (thou - d * 60000) / 1000;
         return `${d}°${m.toFixed(3).padStart(6, '0')}′${v < 0 ? neg : pos}`;
     }
-    const normLon = v => ((v + 180) % 360 + 360) % 360 - 180;
     // set innerHTML only when it changes, so a focused or half-tapped button isn't replaced
     function setHtml(el, h, cls) {
         if (el._h !== h) { el.innerHTML = h; el._h = h; }
         if (cls !== undefined) el.className = cls;
     }
-
-    let coordsShown = false;
-    function toggleCoords() { coordsShown = !coordsShown; update(); }
 
     function update() {
         const now = Date.now();
@@ -689,10 +712,6 @@
         document.getElementById('tSwatch').classList.toggle('hidden', !t);
         const cm = t && (t.unavailableWhy || t.comment);
         document.getElementById('tComment').innerHTML = cm ? CourseOrder.commentHtml(cm) || '' : '';
-        document.getElementById('coordsBtn').textContent = coordsShown ? 'Hide lat/lon' : 'Show lat/lon';
-        document.getElementById('coords').classList.toggle('hidden', !coordsShown);
-        document.getElementById('coords').innerHTML = pt
-            ? `${ddm(pt.lat, 'N', 'S')} ${ddm(pt.lon, 'E', 'W')}<br>${pt.lat.toFixed(6)}, ${normLon(pt.lon).toFixed(6)}` : 'No position';
 
         // fix quality
         const age = fix ? Math.max(0, (now - fix.ts) / 1000) : null;
@@ -729,16 +748,18 @@
         const D = fix ? wmmDeclination(fix.lat, fix.lon) : null;
         // heading sources
         const compassFresh = heading && now - heading.ts <= COMPASS_OLD_MS;
-        // a compass reporting poor accuracy isn't used to steer (boat track or north up instead)
+        // compass accuracy (iOS): good, rough (used if there's no boat track, shown amber), or unusable
         const compassOk = compassFresh && !(heading.acc > MAX_COMPASS_ERR);
-        const hTrue = compassOk && D !== null ? wrap(heading.mag + D) : null;
-        if (fix && num(fix.speed)) cogOn = cogOn ? fix.speed >= COG_OFF_MS : fix.speed >= COG_ON_MS;
+        const compassRough = compassFresh && !compassOk && !(heading.acc > ROUGH_COMPASS_ERR);
+        const hTrue = (compassOk || compassRough) && D !== null ? wrap(heading.mag + D) : null;
+        // boat track only from a good fix: indoors or with a weak fix, position jumps give a made-up speed and track
+        if (good && num(fix.speed)) cogOn = cogOn ? fix.speed >= COG_OFF_MS : fix.speed >= COG_ON_MS;
         else cogOn = false;
-        const cog = fresh && cogOn && num(fix.cog) ? fix.cog : null;
+        const cog = cogOn && num(fix.cog) && fix.cog >= 0 ? fix.cog : null;
 
         const dist = document.getElementById('dist'), dist2 = document.getElementById('dist2'),
               brg = document.getElementById('brg'), brgT = document.getElementById('brgT');
-        let rel = null, lbl = '', north = false;
+        let rel = null, lbl = '', north = false, lblCls = '';
         if (pt && fix) {
             const m = CourseOrder.distanceKm(fix, pt) * 1000, bT = CourseOrder.bearingDeg(fix, pt);
             const f = fmtDist(m);
@@ -747,15 +768,26 @@
             // inside the GPS error (or on top of it) the bearing is noise: not shown
             const noBrg = m < Math.max(1, num(fix.acc) ? fix.acc : 0);
             brg.textContent = noBrg ? '—' : D !== null ? `${fmt3(bT - D)}°M` : `${fmt3(bT)}°T`;
+            // the GPS error's effect on the bearing, shown when it's more than a few degrees
+            const brgErr = !noBrg && num(fix.acc) ? Math.asin(Math.min(1, fix.acc / m)) * 180 / Math.PI : 0;
             brgT.textContent = noBrg ? 'bearing within GPS error'
-                : D !== null ? `${fmt3(bT)}°T · variation ${Math.abs(D).toFixed(1)}°${D >= 0 ? 'E' : 'W'}` : 'magnetic variation unknown';
+                : (D !== null ? `${fmt3(bT)}°T · variation ${Math.abs(D).toFixed(1)}°${D >= 0 ? 'E' : 'W'}` : 'magnetic variation unknown') +
+                  (brgErr >= 5 ? ` · ±${Math.round(brgErr)}° (GPS)` : '');
             // ON STATION only on a fresh, good fix
             onStation = good && (onStation ? m <= OFF_STATION_M : m <= ON_STATION_M);
             if (!fresh) { lbl = 'GPS position is old: no arrow'; }
             else if (noBrg) { lbl = m < 1 && !(fix.acc > 1) ? 'Less than 1 m from the target' : `Within GPS error (±${Math.round(fix.acc)} m)`; }
-            else if (hTrue !== null) { rel = bT - hTrue; lbl = 'Arrow: relative to the phone'; }
+            else if (hTrue !== null && compassOk) { rel = bT - hTrue; lbl = 'Arrow: relative to the phone'; }
             else if (cog !== null) { rel = bT - cog; lbl = 'Arrow: relative to boat track'; }
-            else { rel = bT; north = true; lbl = 'Arrow: north up (no compass)'; }
+            else if (hTrue !== null) {
+                rel = bT - hTrue; lblCls = 'warn';
+                lbl = `Arrow: relative to the phone, compass ±${Math.round(heading.acc)}°`;
+            } else {
+                // drawn hollow, so it isn't taken for the phone-relative arrow
+                rel = bT; north = true; lblCls = 'bad';
+                lbl = 'Arrow: NORTH UP, not the way the phone points ' +
+                      (compassFresh ? '(compass inaccurate)' : now - uncalAt < 3000 ? '(compass needs calibrating)' : '(no compass)');
+            }
         } else {
             onStation = false;
             dist.textContent = '—'; setHtml(dist2, '');
@@ -768,11 +800,17 @@
         document.getElementById('arrowG').classList.toggle('hidden', rel === null);
         document.getElementById('northG').classList.toggle('hidden', !north);
         document.getElementById('arrowLbl').textContent = lbl;
+        document.getElementById('arrowLbl').className = 'arrowlbl ' + lblCls;
+        const ap = document.getElementById('arrowP');
+        ap.setAttribute('fill', north ? 'none' : lblCls === 'warn' ? 'var(--warn)' : 'var(--arrow)');
+        ap.setAttribute('stroke', north ? 'var(--arrow)' : 'none');
+        ap.setAttribute('stroke-width', north ? '7' : '0');
+        ap.setAttribute('stroke-dasharray', north ? '14 8' : 'none');
 
         // heading rows
         const hr = [];
         if (compassFresh) hr.push(`Phone ${fmt3(heading.mag)}°M` + (heading.acc > 20 ? ` (±${Math.round(heading.acc)}°)` : ''));
-        if (compassFresh && !compassOk) hr.push('compass inaccurate: move the phone in a figure 8');
+        if (compassFresh && !compassOk) hr.push('compass inaccurate: away from metal, move the phone in a figure 8');
         if (fresh && cogOn && num(fix.cog)) hr.push(`Track ${D !== null ? fmt3(fix.cog - D) + '°M' : fmt3(fix.cog) + '°T'} · ${(fix.speed / 0.514444).toFixed(1)} kn`);
         else if (fresh && num(fix.speed)) hr.push(`${(fix.speed / 0.514444).toFixed(1)} kn`);
         document.getElementById('headRow').textContent = hr.join(' · ');
@@ -781,37 +819,15 @@
             setHtml(cr, compassDenied ? 'Compass access refused. To allow it, close Safari completely and reopen this page (if that doesn\'t help: Settings → Apps → Safari → Advanced → Website Data, remove this site)'
                 : (compassError ? "Couldn't turn on the compass. " : '') + '<button class="btn" onclick="askCompass()">Enable compass</button>',
                 compassDenied ? 'bad' : 'warn');
+        } else if (compassListening && !compassFresh && now - uncalAt < 3000) {
+            setHtml(cr, 'Compass needs calibrating: away from metal, move the phone in a figure 8', 'warn');
         } else if (compassListening && !compassFresh && now - tiltedAt < 1500) {
             setHtml(cr, 'Hold the phone flatter for the compass', 'warn');
         } else if (compassListening && !compassFresh && now - compassStarted > COMPASS_OLD_MS) {
             setHtml(cr, compassSeen ? 'Compass not updating' : 'No compass on this device: the arrow uses the boat track when moving', 'warn');
         } else setHtml(cr, '', 'warn');
-
-        renderWind(hTrue);
     }
 
-    // ---------- wind ----------
-    function renderWind(hTrue) {
-        const el = document.getElementById('wind'), w = WindDisplay.reading();
-        el.classList.toggle('hidden', !w);
-        if (!w) return;
-        const st = w.station, Dw = num(st.lat) && num(st.lon) ? wmmDeclination(st.lat, st.lon) : (fix ? wmmDeclination(fix.lat, fix.lon) : null);
-        // arrow head down at 0: the way the wind blows; turned to the phone heading when there is one
-        const hasDir = w.dir !== null;
-        const rot = !hasDir ? 0 : hTrue !== null ? wrap(w.dir - hTrue) : wrap(w.dir);
-        document.getElementById('windArrow').setAttribute('transform', `rotate(${rot})`);
-        document.getElementById('windArrow').style.visibility = hasDir ? '' : 'hidden';
-        const ageTxt = w.age === null ? 'time unknown' : w.age < 90 ? 'now' : `${Math.round(w.age / 60)} min old`;
-        document.getElementById('windTxt').innerHTML =
-            `Wind ${w.speed_kn.toFixed(1)} kn` + (w.gust_kn !== null ? `, gust ${w.gust_kn.toFixed(1)}` : '') +
-            (!hasDir ? `<br>${w.speed_kn < 0.5 ? 'calm' : 'direction unknown'}`
-                : `<br>from ${Dw !== null ? `${fmt3(w.dir - Dw)}°M (${fmt3(w.dir)}°T)` : `${fmt3(w.dir)}°T`}`) +
-            `<br><span class="${w.old ? 'warn' : ''}">${st.name ? esc(st.name) + ' · ' : ''}${ageTxt}${!w.obsKnown && w.age !== null ? ' (fetch)' : ''}</span>` +
-            `<br><span style="font-size:14px">arrow: the way the wind blows, ${hTrue !== null ? 'relative to the phone' : 'north up'}</span>`;
-        el.classList.toggle('old', w.old);
-    }
-
-    WindDisplay.init(null, { url: `${EVENT_ID}/wind.json`, onUpdate: () => update() });
     loadCourse();
     setInterval(loadCourse, 60000);
     setInterval(update, 1000);       // fix and compass ages
