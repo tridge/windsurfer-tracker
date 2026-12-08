@@ -1,8 +1,10 @@
 // Course mark rounding order (course.order, e.g. "S12313F") and per-mark
 // rounding (mark.rounding: 'port' = left, 'starboard' = right, 'both' = either
 // direction; start.rounding for crossing the start line mid-race), shared by the
-// course pages. start.roundMark: a mid-race S rounds the start mark itself instead
-// of crossing the line between it and the pin.
+// course pages. start.roundMark: a mid-race S rounds the start mark itself (true) or
+// the start pin ('pin') instead of crossing the line between them.
+// finish.atStart: the finish line is laid from the start mark (the same boat), its pin
+// turned from the start line.
 // routeLayer() needs Leaflet; uses wmmDeclination() from wmm.js for labels if loaded.
 const CourseOrder = (() => {
     const EARTH_R = 6371000;
@@ -254,14 +256,31 @@ const CourseOrder = (() => {
             for (let i = 1; i <= nm; i++) ks.push(i);
             if (course.finish) ks.push('F');
         }
+        const fin = finishPoint(course);
         return ks.map(k => k === 'S' ? { key: k, pt: course.start, mark: null }
-                         : k === 'F' ? { key: k, pt: course.finish, mark: null }
+                         : k === 'F' ? { key: k, pt: fin, mark: null }
                          : { key: k, pt: course.marks[k - 1], mark: k - 1 })
                  .filter(e => e.pt);
     }
 
-    // mid-race S visits round the start mark rather than crossing the start line
-    const roundsStartMark = course => !!(course.start && course.start.roundMark === true && course.start.pin && course.start.pin.dist > 0);
+    // what a mid-race S rounds instead of crossing the start line: 'mark', 'pin' or null
+    const startRounds = course => !(course.start && course.start.pin && course.start.pin.dist > 0) ? null
+        : course.start.roundMark === true ? 'mark' : course.start.roundMark === 'pin' ? 'pin' : null;
+    const roundsStartMark = course => !!startRounds(course);
+    // finish line from the start mark: the finish at the start's position
+    const finishAtStart = course => !!(course.finish && course.finish.atStart === true && course.start);
+    function finishPoint(course) {
+        const f = course.finish;
+        return f && finishAtStart(course) ? Object.assign({}, f, { lat: course.start.lat, lon: course.start.lon }) : f;
+    }
+    // store the start's position in each finish laid from it (for readers that don't know)
+    function syncFinish(course) {
+        for (const sc of subCourses(course)) {
+            const c = sc.course;
+            if (finishAtStart(c)) { c.finish.lat = c.start.lat; c.finish.lon = c.start.lon; }
+        }
+        return course;
+    }
 
     // Start/finish line with a pin: course.start.pin / course.finish.pin = {dist (m), side, skew}.
     // The pin lies square to the first leg (start) or last leg (finish); left/right is
@@ -269,36 +288,36 @@ const CourseOrder = (() => {
     // previous mark. skew (optional, degrees, -90..90) turns the line clockwise from square.
     // Returns {mark, pin, mid, face, nb} or null; face: unit {north, east} from mid to the
     // neighbour nb (the point the leg is sailed to/from).
+    // finish.atStart: the finish pin is turned from the start line instead (side and skew
+    // as the start pin's: the same settings give the same line).
     function pinLine(course, which) {
-        const pt = which === 'S' ? course.start : course.finish;
+        const pt = which === 'S' ? course.start : finishPoint(course);
         if (!pt || !pt.pin || !(pt.pin.dist > 0)) return null;
-        // the line is laid once: square to the first order's legs, whichever order is drawn
-        const seq = rawSequence(course, true);
-        const i = seq.findIndex(e => e.key === which);
-        if (i < 0) return null;
-        // nearest point along the course that isn't on top of this one; for the finish,
-        // a start visit (…S F) counts as the middle of the start line if it has a pin
-        let nb = null, startMid;
-        for (let j = which === 'S' ? i + 1 : i - 1; j >= 0 && j < seq.length; j += which === 'S' ? 1 : -1) {
-            let q = seq[j].pt;
-            if (which === 'F' && seq[j].key === 'S' && !(j > 0 && roundsStartMark(course))) {
-                if (startMid === undefined) { const sp = pinLine(course, 'S'); startMid = sp ? sp.mid : null; }
-                if (startMid) q = startMid;
-            }
-            const d = metresNE(pt, q);
-            if (Math.hypot(d.north, d.east) > 0.5) { nb = q; break; }
-        }
-        if (!nb) return null;
+        const nb = neighbour(course, which, pt);
         const sgn = pt.pin.side === 'right' ? 1 : -1;            // right of facing (n,e) is (-e,n)
-        // The leg is sailed from/to the middle of the line, so the line is square (plus skew)
-        // to the direction phi from its middle to the neighbour, and the middle depends on
-        // phi: solve phi = bearing(neighbour - middle(phi)) in metres around the mark.
         const sk = isNum(pt.pin.skew) ? pt.pin.skew * rad : 0, cs = Math.cos(sk), sn = Math.sin(sk);
-        const b = metresNE(pt, nb), half = pt.pin.dist / 2;
         const dir = phi => {                                     // mark -> pin, unit
             const fn = Math.cos(phi), fe = Math.sin(phi), qn = sgn * -fe, qe = sgn * fn;
             return { n: qn * cs - qe * sn, e: qn * sn + qe * cs };
         };
+        const at = (u, d) => ({ lat: pt.lat + (u.n * d / EARTH_R) / rad, lon: pt.lon + (u.e * d / (EARTH_R * Math.cos(pt.lat * rad))) / rad });
+        if (which === 'F' && finishAtStart(course)) {
+            const ref = startLineFacing(course);
+            if (ref === null) return null;
+            const pin = at(dir(ref), pt.pin.dist);
+            const mid = { lat: (pt.lat + pin.lat) / 2, lon: (pt.lon + unwrapLon(pin.lon, pt.lon)) / 2 };
+            let face = { north: Math.cos(ref), east: Math.sin(ref) };
+            if (nb) {
+                const f = metresNE(mid, nb), fl = Math.hypot(f.north, f.east);
+                if (fl > 0.5) face = { north: f.north / fl, east: f.east / fl };
+            }
+            return { mark: pt, pin, mid, face, nb, ref };
+        }
+        if (!nb) return null;
+        // The leg is sailed from/to the middle of the line, so the line is square (plus skew)
+        // to the direction phi from its middle to the neighbour, and the middle depends on
+        // phi: solve phi = bearing(neighbour - middle(phi)) in metres around the mark.
+        const b = metresNE(pt, nb), half = pt.pin.dist / 2;
         const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
         const resid = phi => { const u = dir(phi); return wrap(Math.atan2(b.east - half * u.e, b.north - half * u.n) - phi); };
         const phi0 = Math.atan2(b.east, b.north);
@@ -338,6 +357,41 @@ const CourseOrder = (() => {
         return { mark: pt, pin, mid, face, nb };
     }
 
+    // The point a start/finish line is laid square to: the nearest point along the
+    // course (first order) that isn't on top of it; before the finish, a start visit is
+    // the middle of the start line, or what a mid-race S rounds
+    function neighbour(course, which, pt) {
+        // the line is laid once: square to the first order's legs, whichever order is drawn
+        const seq = rawSequence(course, true);
+        const i = which === 'S' ? seq.findIndex(e => e.key === 'S') : seq.map(e => e.key).lastIndexOf('F');
+        if (i < 0) return null;
+        let sp;
+        for (let j = which === 'S' ? i + 1 : i - 1; j >= 0 && j < seq.length; j += which === 'S' ? 1 : -1) {
+            let q = seq[j].pt;
+            if (which === 'F' && seq[j].key === 'S') {
+                const what = j > 0 ? startRounds(course) : null;
+                if (what !== 'mark') {
+                    if (sp === undefined) sp = pinLine(course, 'S');
+                    if (sp) q = what === 'pin' ? sp.pin : sp.mid;
+                }
+            }
+            const d = metresNE(pt, q);
+            if (Math.hypot(d.north, d.east) > 0.5) return q;
+        }
+        return null;
+    }
+
+    // bearing (radians) a finish laid from the start mark is turned from: the start line's
+    // facing (towards the first leg), or the first leg's own without a start pin
+    function startLineFacing(course) {
+        const sp = pinLine(course, 'S');
+        if (sp) return Math.atan2(sp.face.east, sp.face.north);
+        const nb = course.start && neighbour(course, 'S', course.start);
+        if (!nb) return null;
+        const d = metresNE(course.start, nb);
+        return Math.atan2(d.east, d.north);
+    }
+
     // "50 m left", plus the skew when the line isn't square to its leg
     function pinText(pin) {
         if (!pin) return '';
@@ -354,6 +408,7 @@ const CourseOrder = (() => {
         const pt = which === 'S' ? course.start : course.finish;
         const pl = pinLine(course, which);
         if (!pl || !pl.face) return false;
+        if (which === 'F' && finishAtStart(course)) return moveStartFinishPin(course, pl, latlng, opts);
         const M = opts.keepMark ? pt : pl.mid;
         const P = { lat: latlng.lat, lon: unwrapLon(latlng.lng !== undefined ? latlng.lng : latlng.lon, M.lon) };
         const h = metresNE(M, P), half = opts.keepMark ? Math.hypot(h.north, h.east) / 2 : Math.hypot(h.north, h.east);
@@ -407,6 +462,25 @@ const CourseOrder = (() => {
         return true;
     }
 
+    // A finish pin laid from the start mark: the mark stays, the pin turns from the start line
+    function moveStartFinishPin(course, pl, latlng, opts) {
+        const pt = course.finish, M = pl.mark;
+        const P = { lat: latlng.lat, lon: unwrapLon(latlng.lng !== undefined ? latlng.lng : latlng.lon, M.lon) };
+        const h = metresNE(M, P), dist = Math.round(Math.hypot(h.north, h.east) * 10) / 10;
+        if (!(dist >= 1) || dist > MAX_PIN_M) return false;
+        // bearing from the start line's facing: right of it is (0, 180)
+        let a = (Math.atan2(h.east, h.north) - pl.ref) / rad;
+        a = ((a + 540) % 360) - 180;
+        const side = a >= 0 ? 'right' : 'left';
+        let sk = side === 'right' ? a - 90 : a + 90;
+        if (!opts.noSnap && Math.abs(sk) < 2) sk = 0;       // near square snaps to square
+        sk = Math.round(sk * 10) / 10;
+        pt.pin.dist = dist;
+        pt.pin.side = side;
+        if (sk) pt.pin.skew = sk; else delete pt.pin.skew;
+        return true;
+    }
+
     // Visiting sequence: [{key, pt, mark}] where mark is the 0-based mark index or null.
     // A start/finish with a pin is represented by the middle of its line.
     function sequence(course) {
@@ -414,7 +488,12 @@ const CourseOrder = (() => {
         for (const which of ['S', 'F']) {
             const pl = pinLine(course, which);
             if (!pl) continue;
-            seq.forEach((e, i) => { if (e.key === which && !(which === 'S' && i > 0 && roundsStartMark(course))) e.pt = pl.mid; });
+            const what = which === 'S' ? startRounds(course) : null;
+            seq.forEach((e, i) => {
+                if (e.key !== which) return;
+                if (which === 'S' && i > 0 && what) { if (what === 'pin') e.pt = pl.pin; }   // rounded, not crossed
+                else e.pt = pl.mid;
+            });
         }
         return seq;
     }
@@ -459,7 +538,8 @@ const CourseOrder = (() => {
     function incomingLegsHtml(course, key, letter, multi) {
         const legs = incomingLegs(course, key);
         const both = legs.some(l => l.startMark) && legs.some(l => l.from === 'S' && !l.startMark);
-        const name = l => l.from === 'S' ? (l.startMark ? 'start mark' : both ? 'start line' : 'start')
+        const rounded = startRounds(course) === 'pin' ? 'start pin' : 'start mark';
+        const name = l => l.from === 'S' ? (l.startMark ? rounded : both ? 'start line' : 'start')
             : l.from === 'F' ? 'finish' : `mark ${markName(letter, l.from, multi)}`;
         return legs.map(l =>
             `<br><small>From ${name(l)}: ${l.km.toFixed(2)} km / ${(l.km / 1.852).toFixed(2)} nm</small>`).join('');
@@ -816,8 +896,8 @@ const CourseOrder = (() => {
         const lp = p => map.latLngToLayerPoint([p.lat, unwrapLon(p.lon, ref)]);
         const ends = [];
         for (const w of ['S', 'F']) {
-            const pt = w === 'S' ? course.start : course.finish, pl = pinLine(course, w);
-            if (pt) ends.push(box(lp(pt), 30, 30));
+            const pt = w === 'S' ? course.start : finishPoint(course), pl = pinLine(course, w);
+            if (pt && !(w === 'F' && finishAtStart(course))) ends.push(box(lp(pt), 30, 30));
             if (pl) ends.push(box(lp(pl.pin), 16, 16));
         }
         // every mark icon, including marks this order doesn't visit
@@ -1009,8 +1089,10 @@ const CourseOrder = (() => {
         if (p.comment !== undefined && typeof p.comment !== 'string') throw new Error(`invalid ${what} comment`);
         if ((kind === 'mark' || kind === 'S') && p.rounding !== undefined && !ROUNDINGS.includes(p.rounding))
             throw new Error(`invalid ${what} rounding`);
-        if (kind === 'S' && p.roundMark !== undefined && typeof p.roundMark !== 'boolean')
+        if (kind === 'S' && p.roundMark !== undefined && typeof p.roundMark !== 'boolean' && p.roundMark !== 'pin')
             throw new Error(`invalid ${what} round mark`);
+        if (kind === 'F' && p.atStart !== undefined && typeof p.atStart !== 'boolean')
+            throw new Error(`invalid ${what} at start`);
         if ((kind === 'mark' || kind === 'F') && p.color !== undefined && p.color !== safeColor(p.color, null))
             throw new Error(`invalid ${what} colour`);
         if (kind === 'mark') {
@@ -1173,7 +1255,7 @@ const CourseOrder = (() => {
 
     return {
         parse, format, keys, parseOrders, formatOrders, orderList, orderNames, resolveOrder, forRoute, routeName, orderButtons, sequence, lengthKm, incomingLegs, incomingLegsHtml, autoSide, markSide, sideName, isBoth, insertMark, deleteMark,
-        pinLine, pinLayers, pinText, movePinTo, splitLeg, escHtml, commentHtml, safeColor, distanceKm, bearingDeg,
+        pinLine, pinLayers, pinText, movePinTo, startRounds, finishAtStart, finishPoint, syncFinish, splitLeg, escHtml, commentHtml, safeColor, distanceKm, bearingDeg,
         darkenColor, startIcon, markIcon, finishIcon, checkCourse, setColorChoice, MAX_INFO,
         MAX_COURSES, COURSE_COLORS, letterOf, subCourses, subCourse, courseCount, plainCourse, removeCourse, markName,
         setLabelOptions: o => Object.assign(labelOpts, o),

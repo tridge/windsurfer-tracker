@@ -143,11 +143,18 @@ def course_seq(c, xy):
     ks = parse_order(c.get('order'), nm)
     if not ks:
         ks = (['S'] if c.get('start') else [])+list(range(1, nm+1))+(['F'] if c.get('finish') else [])
-    pt = lambda k: c['start'] if k == 'S' else c['finish'] if k == 'F' else c['marks'][k-1]
+    # finish.atStart: the finish line is laid from the start mark, its pin turned from the start line
+    at_start = bool(c.get('start') and c.get('finish') and c['finish'].get('atStart') is True)
+    fin = dict(c['finish'], lat=c['start']['lat'], lon=c['start']['lon']) if at_start else c.get('finish')
+    pt = lambda k: c['start'] if k == 'S' else fin if k == 'F' else c['marks'][k-1]
     seq = [(k, xy(pt(k)['lat'], pt(k)['lon'])) for k in ks if pt(k)]
     lines = {}
+    s_phi = None    # the start line's facing (bearing middle -> first leg)
+    st = c.get('start') or {}
+    rounds = None if not (st.get('pin') or {}).get('dist', 0) > 0 else \
+        'mark' if st.get('roundMark') is True else 'pin' if st.get('roundMark') == 'pin' else None
     for which in 'SF':
-        p = c.get('start' if which == 'S' else 'finish')
+        p = c.get('start') if which == 'S' else fin
         if not p or not (p.get('pin') or {}).get('dist', 0) > 0: continue
         idx = [i for i, (k, _) in enumerate(seq) if k == which]
         if not idx: continue
@@ -157,18 +164,31 @@ def course_seq(c, xy):
         step = 1 if which == 'S' else -1
         j = i+step
         while 0 <= j < len(seq) and math.hypot(seq[j][1][0]-P[0], seq[j][1][1]-P[1]) <= 0.5: j += step
-        if not 0 <= j < len(seq): continue
-        nb = seq[j][1]
+        nb = seq[j][1] if 0 <= j < len(seq) else None
+        if nb is None and not (which == 'F' and at_start): continue
         sgn = 1 if p['pin'].get('side') == 'right' else -1
         sk = p['pin'].get('skew')    # degrees clockwise from square, as CourseOrder.pinLine
         sk = math.radians(sk) if isinstance(sk, (int, float)) else 0.0
         cs, sn = math.cos(sk), math.sin(sk)
         d = p['pin']['dist']; half = d / 2
-        bx, by = nb[0]-P[0], nb[1]-P[1]
-        if math.hypot(bx, by) < 0.5: continue
         def u(phi):    # mark -> pin unit (x=east, y=north); phi = bearing middle -> neighbour
             fe, fn = math.sin(phi), math.cos(phi); qn, qe = -sgn*fe, sgn*fn
             return (qn*sn+qe*cs, qn*cs-qe*sn)
+        if which == 'F' and at_start:
+            phi = s_phi
+            if phi is None:    # no start line: the first leg's bearing
+                S = xy(c['start']['lat'], c['start']['lon'])
+                nxt = next((v for k, v in seq[1:] if math.hypot(v[0]-S[0], v[1]-S[1]) > 0.5), None)
+                if nxt is None: continue
+                phi = math.atan2(nxt[0]-S[0], nxt[1]-S[1])
+            ux, uy = u(phi)
+            pin = (P[0]+ux*d, P[1]+uy*d)
+            lines['F'] = (P, pin)
+            frm = ((P[0]+pin[0])/2, (P[1]+pin[1])/2)
+            seq = [(k, frm if k == 'F' else v) for k, v in seq]
+            continue
+        bx, by = nb[0]-P[0], nb[1]-P[1]
+        if math.hypot(bx, by) < 0.5: continue
         wrap = lambda a: math.atan2(math.sin(a), math.cos(a))
         def resid(phi):
             ux, uy = u(phi)
@@ -197,9 +217,11 @@ def course_seq(c, xy):
         frm = ((P[0]+pin[0])/2, (P[1]+pin[1])/2)
         if pin:
             lines[which] = (P, pin)
-            # start.roundMark: mid-race S visits round the start mark, not the line middle
-            rm = which == 'S' and p.get('roundMark') is True
-            seq = [(k, frm if k == which and not (rm and n > 0) else v) for n, (k, v) in enumerate(seq)]
+            if which == 'S': s_phi = phi
+            # start.roundMark: mid-race S visits round the start mark (or pin), not the line middle
+            rm = rounds if which == 'S' else None
+            seq = [(k, (pin if rm == 'pin' else v) if k == which and rm and n > 0 else frm if k == which else v)
+                   for n, (k, v) in enumerate(seq)]
     return seq, lines
 
 def course_legs(c, xy):
@@ -330,7 +352,7 @@ class Day:
         visits = [(k, v) for k, v in seq[1:]]
         if visits and visits[-1][0] == 'F': visits = visits[:-1]
         if not visits: return None
-        s_line = 'S' in lines and (c.get('start') or {}).get('roundMark') is not True
+        s_line = 'S' in lines and (c.get('start') or {}).get('roundMark') not in (True, 'pin')
 
         def first_pass(pos, t0, R):
             ins = []

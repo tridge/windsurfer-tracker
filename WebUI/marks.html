@@ -258,7 +258,7 @@
 </div>
 
 <script src="js/wmm.js?v=b995cae3"></script>
-<script src="js/course-order.js?v=59f1f347"></script>
+<script src="js/course-order.js?v=50c17b67"></script>
 <script>
     const params = new URLSearchParams(location.search);
     const API_BASE = params.get('api') || location.origin;
@@ -369,10 +369,12 @@
                        color: CourseOrder.safeColor(m.color, multi ? s.color : '#f97316'), comment: m.comment });
         });
         const pre = multi ? `${l} ` : '';
+        const atStart = CourseOrder.finishAtStart(c);
         for (const [w, name, key] of [['S', 'Start', 'start'], ['F', 'Finish', 'finish']]) {
             const p = w === 'S' ? c.start : c.finish;
             if (!ok(p)) continue;
-            out.push({ key, letter: l, label: `${pre}${name}`, short: `${pre}${name}`, pt: { lat: p.lat, lon: p.lon },
+            // a finish line from the start boat: only its pin to lay
+            if (!(w === 'F' && atStart)) out.push({ key, letter: l, label: `${pre}${name}`, short: `${pre}${name}`, pt: { lat: p.lat, lon: p.lon },
                        // as drawn on the map: start always green, finish its fill colour or chequered
                        color: w === 'S' ? '#22c55e' : CourseOrder.safeColor(p.color, 'checker'), comment: p.comment });
             if (p.pin && p.pin.dist > 0) {
@@ -380,7 +382,7 @@
                 out.push({ key: `${key}pin`, letter: l, label: `${pre}${name} pin`, short: `${pre}${name} pin`,
                            pt: pl ? { lat: pl.pin.lat, lon: pl.pin.lon } : null,
                            color: CourseOrder.safeColor(p.pin.color),
-                           comment: pl ? `${Math.round(p.pin.dist)} m from the ${name.toLowerCase()} mark` : null,
+                           comment: pl ? `${Math.round(p.pin.dist)} m from the ${w === 'F' && atStart ? 'start boat' : `${name.toLowerCase()} mark`}` : null,
                            unavailableWhy: pl ? null : `The ${name.toLowerCase()} pin position can't be worked out (no next mark to square the line to)` });
             }
         }
@@ -1062,7 +1064,7 @@
             add(c.start, CourseOrder.startIcon(null, multi ? letter : null));
             (c.marks || []).forEach((mk, i) => add(mk, CourseOrder.markIcon(CourseOrder.markName(letter, i + 1, multi),
                 CourseOrder.safeColor(mk.color, multi ? sc.color : undefined))));
-            add(c.finish, CourseOrder.finishIcon(null, multi ? letter : null, sc.color, c.finish && c.finish.color));
+            if (!CourseOrder.finishAtStart(c)) add(c.finish, CourseOrder.finishIcon(null, multi ? letter : null, sc.color, c.finish && c.finish.color));
             CourseOrder.pinLayers(c, { ref, interactive: false }).forEach(l => mapCourseLayers.push(l.addTo(map)));
             for (const w of ['S', 'F']) { const pl = CourseOrder.pinLine(c, w); if (pl) pts.push(ll(pl.pin)); }
             if (CourseOrder.keys(c)) {
