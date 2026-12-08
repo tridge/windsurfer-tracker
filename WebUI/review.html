@@ -561,6 +561,7 @@
                 return;
             }
 
+            const day = dateGen;
             try {
                 const response = await fetch(`/api/event/${EVENT_ID}/log/${currentLogFile}/sublog`, {
                     method: 'POST',
@@ -572,7 +573,7 @@
                 });
 
                 if (response.ok) {
-                    applySummaryUpdate(await response.json());
+                    applySummaryUpdate(await response.json(), day);
                     alert(`Race "${name}" added successfully`);
                 } else {
                     const error = await response.json();
@@ -593,13 +594,16 @@
                 const id = sub ? Object.fromEntries(Object.entries({ start_ts: sub.start_ts, end_ts: sub.end_ts, name: sub.name })
                     .filter(([, v]) => v !== undefined && v !== null)) : null;
                 const q = id ? '?' + new URLSearchParams(id) : '';
+                const day = dateGen, wasSelected = logFile === currentLogFile && isSameSub(sub, selectedSublog);
                 const response = await fetch(`/api/event/${EVENT_ID}/log/${encodeURIComponent(logFile)}/sublog/${sublogIndex}${q}`, {
                     method: 'DELETE',
                     headers: { 'X-Admin-Password': getAdminPassword() }
                 });
 
                 if (response.ok) {
-                    applySummaryUpdate(await response.json());   // a deleted race's marks as laid go too
+                    applySummaryUpdate(await response.json(), day);   // a deleted race's marks as laid go too
+                    // the race being viewed: back to the whole log
+                    if (wasSelected && day === dateGen && logFile === currentLogFile && isSameSub(sub, selectedSublog)) clearSublogTimeRange();
                 } else {
                     const error = await response.json();
                     alert(`Failed to delete race: ${error.error || 'Unknown error'}`);
@@ -617,6 +621,7 @@
 
         // POST an admin edit of a log's summary entry; the updated summary, or null after an alert
         async function postLogAdmin(logFile, path, body, what) {
+            const day = dateGen;
             try {
                 const response = await fetch(`/api/event/${EVENT_ID}/log/${encodeURIComponent(logFile)}/${path}`, {
                     method: 'POST',
@@ -624,7 +629,7 @@
                     body: JSON.stringify(body)
                 });
                 const data = await response.json().catch(() => ({}));
-                if (response.ok && data && Array.isArray(data.logs)) return data;
+                if (response.ok && data && Array.isArray(data.logs)) return day === dateGen ? data : null;   // null: for another day
                 alert(`Failed to ${what}: ${data.error || response.status}`);
             } catch (e) {
                 alert(`Failed to ${what}: ${e.message}`);
@@ -633,8 +638,9 @@
         }
 
         // Take a summary returned by an admin edit, keeping the current selection
-        function applySummaryUpdate(summary) {
+        function applySummaryUpdate(summary, day = dateGen) {
             // a reply that arrives after changing to another day is for that day, not this one
+            if (day !== dateGen) return;
             if (currentSummary && summary.date && currentSummary.date && summary.date !== currentSummary.date) return;
             const { si } = selectedSublogIndex();
             currentSummary = summary;
@@ -844,16 +850,28 @@
                     }
                     const spl = CourseOrder.pinLine(f, w);
                     const keep = JSON.parse(JSON.stringify(tp.pin));
-                    tp.pin.dist = sp.pin.dist;
-                    tp.pin.side = sp.pin.side;
-                    if (typeof sp.pin.skew === 'number') tp.pin.skew = sp.pin.skew; else delete tp.pin.skew;
+                    const fromSrc = () => {
+                        const p = JSON.parse(JSON.stringify(keep));
+                        p.dist = sp.pin.dist;
+                        p.side = sp.pin.side;
+                        if (typeof sp.pin.skew === 'number') p.skew = sp.pin.skew; else delete p.skew;
+                        return p;
+                    };
+                    tp.pin = fromSrc();
                     if (!spl || !CourseOrder.movePinTo(c, w, { lat: spl.pin.lat, lon: spl.pin.lon }, { keepMark: true, noSnap: true })) {
-                        // can't be solved for (e.g. a short leg): the source's settings, if they put
-                        // the pin within a metre of where it was
-                        const now = spl && CourseOrder.pinLine(c, w);
-                        if (!now || CourseOrder.distanceKm(now.pin, spl.pin) * 1000 > 1) {
-                            tp.pin = keep;
-                            notes.push(`${name}: can't be laid on this course's line, kept as it was`);
+                        // can't be solved for (e.g. a short leg): this pin's own settings, else the
+                        // source's, if they put the pin within a metre of where it was there
+                        const near = () => {
+                            const now = spl && CourseOrder.pinLine(c, w);
+                            return !!now && CourseOrder.distanceKm(now.pin, spl.pin) * 1000 <= 1;
+                        };
+                        tp.pin = JSON.parse(JSON.stringify(keep));
+                        if (!near()) {
+                            tp.pin = fromSrc();
+                            if (!near()) {
+                                tp.pin = keep;
+                                notes.push(`${name}: can't be laid on this course's line, kept as it was`);
+                            }
                         }
                     }
                 }
@@ -921,12 +939,21 @@
             refreshCourseDisplay();
         }
 
+        let markSaving = false;
         async function saveMarkEdit() {
             const ed = markEdit, { si } = selectedSublogIndex();
-            if (!ed || si < 0 || !isSameRace(ed.race, selectedRace())) return;
-            const r = ed.race, sent = JSON.stringify(ed.course);
-            const summary = await postLogAdmin(r.file, `sublog/${si}/course`,
-                { course: JSON.parse(sent), start_ts: r.start_ts, end_ts: r.end_ts, name: r.name }, 'save marks');
+            if (markSaving || !ed || si < 0 || !isSameRace(ed.race, selectedRace())) return;
+            const r = ed.race, sent = JSON.stringify(ed.course), btn = document.getElementById('mark-edit-save');
+            markSaving = true;
+            btn.disabled = true;   // one save at a time
+            let summary;
+            try {
+                summary = await postLogAdmin(r.file, `sublog/${si}/course`,
+                    { course: JSON.parse(sent), start_ts: r.start_ts, end_ts: r.end_ts, name: r.name }, 'save marks');
+            } finally {
+                markSaving = false;
+                btn.disabled = false;
+            }
             if (!summary) return;
             // changes made while saving (a drag, another copy) stay in the edit, to save again
             if (markEdit === ed && JSON.stringify(ed.course) === sent) markEdit = null;
@@ -974,6 +1001,23 @@
             rangeStartTime = sliderMinTime;
             rangeEndTime = sliderMaxTime;
 
+            updateSliderRange();
+            updateTimeDisplay();
+            resetPlaybackPosition();
+            redrawAll();
+            refreshCourseDisplay();
+        }
+
+        // Undo applySublogTimeRange: the whole log again
+        function clearSublogTimeRange() {
+            selectedSublog = null;
+            sliderMinTime = minTime;
+            sliderMaxTime = maxTime;
+            document.getElementById('start-slider').value = 0;
+            document.getElementById('end-slider').value = 100;
+            rangeStartTime = sliderMinTime;
+            rangeEndTime = sliderMaxTime;
+            updateSliderEndpoints();
             updateSliderRange();
             updateTimeDisplay();
             resetPlaybackPosition();
