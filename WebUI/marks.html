@@ -28,15 +28,23 @@
         .title .sub { font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         /* compass / map buttons: bottom right, one above the other; on the map in map mode */
         .modes { display: flex; flex-direction: column; gap: 6px; z-index: 5; }
-        .modes.floating { position: fixed; right: calc(8px + env(safe-area-inset-right)); bottom: calc(8px + env(safe-area-inset-bottom)); }
-        .modes.onmap { position: absolute; right: 8px; bottom: 26px; z-index: 1000; }
-        body:not(.mapmode) .rows, body:not(.mapmode) .status { padding-right: 60px; }
+        .modes.infoot { flex: none; }
+        .modes.onmap { position: absolute; right: 11px; bottom: 26px; z-index: 1000; }
+        /* compass mode buttons beside the heading rows and status at the bottom; in landscape
+           beside the readout too */
+        #main { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: 1fr auto;
+                grid-template-areas: "readout readout" "foot modes"; gap: 8px; }
+        #main > .readout { grid-area: readout; }
+        .footl { grid-area: foot; min-width: 0; display: flex; flex-direction: column; gap: 6px; align-self: end; }
+        #main > .modes { grid-area: modes; align-self: end; }
+        body.mapmode #main { flex: none; }
+        @media (orientation: landscape) { #main { grid-template-areas: "readout modes" "foot modes"; } }
         .btn.mode { padding: 0; display: flex; align-items: center; justify-content: center; }
         .btn.mode svg { width: 30px; height: 30px; }
         .btn.mode:not(.on) { background: var(--bg); color: var(--fg); }
         /* map mode: distance and bearing over a map filling the rest of the screen */
-        body.mapmode #app { height: 100%; }
-        #mapView { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 6px; position: relative; }
+        /* own stacking context, below the dialogs */
+        #mapView { flex: 1; display: flex; flex-direction: column; gap: 6px; position: relative; z-index: 0; isolation: isolate; }
         .minfo { display: flex; align-items: baseline; justify-content: space-around; gap: 10px; flex-wrap: wrap; text-align: center; }
         .mdist, .mbrg { font-size: clamp(36px, 11vw, 64px); font-weight: 900; line-height: 1; font-variant-numeric: tabular-nums; }
         .mdist small { font-size: 0.45em; }
@@ -44,9 +52,10 @@
         .mnote:empty { display: none; }
         /* own stacking context and clip: Safari can otherwise paint the map's moving layers over
            the rest of the page and its dialogs */
-        #map { flex: 1; min-height: 120px; border: 3px solid var(--line); border-radius: 10px; position: relative; z-index: 0;
+        /* tall enough for its controls; the page scrolls rather than squeezing it */
+        #mapWrap { flex: 1; min-height: 170px; position: relative; display: flex; }
+        #map { flex: 1; min-height: 0; border: 3px solid var(--line); border-radius: 10px; position: relative; z-index: 0;
                isolation: isolate; overflow: hidden; -webkit-mask-image: -webkit-radial-gradient(white, black); }
-        @media (orientation: landscape) and (max-height: 400px) { #map { min-height: 90px; } }
         #map .leaflet-control-zoom a { width: 44px; height: 44px; line-height: 44px; font-size: 26px; }
         .mapfit { width: 44px; height: 44px; font-size: 24px; font-weight: 900; background: #fff; color: #000; border: 0; cursor: pointer; }
         .mapmsg { display: flex; align-items: center; justify-content: center; padding: 16px; font-size: 18px; text-align: center; }
@@ -70,7 +79,7 @@
         .brg { font-size: clamp(40px, 13vw, 80px); font-weight: 900; line-height: 1; font-variant-numeric: tabular-nums; }
         .brgT { font-size: 18px; font-weight: 700; }
         .arrowbox { position: relative; display: flex; flex-direction: column; align-items: center; }
-        #arrow { width: min(46vw, 34vh, 240px); height: min(46vw, 34vh, 240px); }
+        #arrow { width: min(46vw, 34vh, 240px); height: min(46vw, 34vh, 240px); max-width: 100%; }
         .arrowlbl { font-size: 16px; font-weight: 800; }
         .arrowlbl.warn, .arrowlbl.bad { font-size: 17px; }
         .rows { font-size: 18px; display: flex; flex-direction: column; gap: 4px; }
@@ -111,12 +120,19 @@
             .brgT, .arrowlbl, .arrowlbl.warn, .arrowlbl.bad { font-size: 14px; }
             .status { font-size: 14px; padding-top: 4px; }
         }
-        @media (orientation: portrait) and (max-height: 500px) { .tname { display: none; } #app { gap: 4px; } .readout { gap: 2px; } }
+        @media (orientation: portrait) and (max-height: 500px) {
+            .tname { display: none; } #app, #main { gap: 4px; } .readout { gap: 2px; }
+            .btn.mode { min-height: 44px; min-width: 44px; }
+            #arrow { width: min(42vw, 26vh, 240px); height: min(42vw, 26vh, 240px); }
+        }
         @supports (height: 1svh) {
             @media (orientation: portrait) and (max-height: 760px) {
                 .dist { font-size: clamp(40px, min(15vw, 11svh), 96px); }
                 .brg { font-size: clamp(28px, min(9.5vw, 7svh), 64px); }
                 #arrow { width: min(42vw, 30svh, 240px); height: min(42vw, 30svh, 240px); }
+            }
+            @media (orientation: portrait) and (max-height: 500px) {
+                #arrow { width: min(42vw, 26svh, 240px); height: min(42vw, 26svh, 240px); }
             }
         }
         /* landscape: readout in two columns */
@@ -144,14 +160,21 @@
             .dist2, .rows { font-size: 14px; }
             .brgT, .arrowlbl, .arrowlbl.warn, .arrowlbl.bad { font-size: 13px; }
             .status { font-size: 13px; padding-top: 2px; }
+            #mapWrap { min-height: 140px; }
+            #map .leaflet-control-zoom a, #map .mapfit { width: 36px; height: 36px; line-height: 36px; font-size: 22px; }
+            #map .leaflet-top .leaflet-control { margin-top: 6px; }
         }
         @media (orientation: landscape) and (max-height: 340px) {
             .btn, .targetrow select, .letters button { min-height: 38px; }
             .dist { font-size: clamp(32px, 14vh, 120px); }
             .brg { font-size: clamp(24px, 9vh, 70px); }
             #arrow { width: min(30vh, 200px); height: min(30vh, 200px); }
+            #mapWrap { min-height: 128px; }
             .comment, .dist2, .rows { font-size: 13px; }
             .brgT, .arrowlbl, .arrowlbl.warn, .arrowlbl.bad, .status { font-size: 12px; }
+        }
+        @media (orientation: landscape) and (max-height: 300px) {
+            #arrow { width: min(26vh, 200px); height: min(26vh, 200px); }
         }
     </style>
 </head>
@@ -176,8 +199,9 @@
     <div id="mapView" class="hidden">
         <div class="minfo"><div class="mdist" id="mDist">—</div><div class="mbrg" id="mBrg">—</div></div>
         <div class="mnote" id="mNote"></div>
-        <div id="map"></div>
+        <div id="mapWrap"><div id="map"></div></div>
     </div>
+    <div id="main">
     <div class="readout" id="readout">
         <div class="full">
             <div class="tname"><span class="swatch" id="tSwatch"></span><span id="tName">—</span></div>
@@ -197,12 +221,15 @@
             </svg>
             <div class="arrowlbl" id="arrowLbl"></div>
         </div>
-        <div class="full rows">
+    </div>
+    <div class="footl">
+        <div class="rows" id="rows">
             <div id="headRow"></div>
             <div id="compassRow"></div>
         </div>
+        <div class="status" id="status"><span id="gpsStatus">GPS: not started</span><button class="linkbtn hidden" id="gpsAction"></button><span id="wakeStatus"></span></div>
     </div>
-        <div class="modes floating" id="modes" role="group" aria-label="Display">
+    <div class="modes infoot" id="modes" role="group" aria-label="Display">
         <button class="btn mode" id="modeCompass" onclick="setMode('compass')" title="Compass: arrow to the mark" aria-label="Compass mode">
             <svg viewBox="-16 -16 32 32" aria-hidden="true"><circle r="13" fill="none" stroke="currentColor" stroke-width="2.5"/>
                 <path d="M0,-10 L4,0 L-4,0 Z" fill="currentColor"/><path d="M0,10 L4,0 L-4,0 Z" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>
@@ -212,7 +239,7 @@
                 <path d="M-5,-12 L-5,9 M5,-9 L5,12" stroke="currentColor" stroke-width="2"/></svg>
         </button>
     </div>
-    <div class="status" id="status"><span id="gpsStatus">GPS: not started</span><button class="linkbtn hidden" id="gpsAction"></button><span id="wakeStatus"></span></div>
+    </div>
 </div>
 
 <div class="overlay hidden" id="startCard">
@@ -910,7 +937,7 @@
     let mode = store.get('marksMode') === 'map' ? 'map' : 'compass';
     let map = null, mapCourse = null, mapCourseLayers = [], mapCourseBounds = null, mapTarget = null, mapLine = null,
         mapBoat = null, mapTrail = null, mapAuto = true, mapFitting = false, mapFitSize = '', boatHdg = 0, leafletP = null,
-        leafletCss = null, leafletOk = false, mapRef = null, trailVer = 0, mapTrailKey = '';
+        leafletCss = null, leafletJs = null, leafletOk = false, mapRef = null, trailVer = 0, mapTrailKey = '';
     const trail = [];                // [[lat, lon], ...] segments, from good fixes in either mode
     const TRAIL_MAX = 5000, TRAIL_STEP_M = 3, TRAIL_GAP_S = 120;
 
@@ -936,12 +963,14 @@
         const mv = document.getElementById('mapView'), wasHidden = mv.classList.contains('hidden');
         mv.classList.toggle('hidden', !(isMap && show));
         document.getElementById('readout').classList.toggle('hidden', !(!isMap && show));
-        // the mode buttons on the map in map mode, else floating at the bottom right
-        const modes = document.getElementById('modes'), onMap = isMap && show;
-        if (onMap && modes.parentNode !== mv) mv.appendChild(modes);
-        if (!onMap && modes.parentNode !== document.getElementById('app')) document.getElementById('app').appendChild(modes);
+        document.getElementById('rows').classList.toggle('hidden', !(!isMap && show));
+        // the mode buttons on the map in map mode, else at the bottom right
+        const modes = document.getElementById('modes'), onMap = isMap && show, wrap = document.getElementById('mapWrap');
+        if (onMap && modes.parentNode !== wrap) wrap.appendChild(modes);
+        if (!onMap && modes.parentNode !== document.getElementById('main')) document.getElementById('main').appendChild(modes);
         modes.classList.toggle('onmap', onMap);
-        modes.classList.toggle('floating', !onMap);
+        modes.classList.toggle('infoot', !onMap);
+        if (isMap && show && wasHidden) window.scrollTo(0, 0);   // the readout above the map in view
         if (isMap && show && (wasHidden || !map)) ensureMap();
     }
 
@@ -957,7 +986,8 @@
         if (!leafletP) {
             const css = leafletCss || (leafletCss = load('link', { rel: 'stylesheet', href: 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css' })
                 .catch(e => { leafletCss = null; throw e; }));
-            const js = window.L ? Promise.resolve() : load('script', { src: 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js' });
+            const js = window.L ? Promise.resolve() : leafletJs || (leafletJs = load('script', { src: 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js' })
+                .catch(e => { leafletJs = null; throw e; }));
             leafletP = Promise.all([css, js]).then(() => { leafletOk = true; }).catch(e => { leafletP = null; throw e; });
         }
         return leafletP;
@@ -994,7 +1024,7 @@
             map.addControl(new Fit());
             mapAuto = true;
             // the map's box changes with banners, ON STATION and the status line, not just the window
-            const resized = () => { if (!map) return; mapFitting = true; map.invalidateSize(); mapFitting = false; fitMap(false); };
+            const resized = () => { if (!map || !mapShown()) return; mapFitting = true; map.invalidateSize(); mapFitting = false; fitMap(false); };
             if (typeof ResizeObserver === 'function') new ResizeObserver(resized).observe(el);
             else window.addEventListener('resize', resized);
         }
@@ -1060,8 +1090,13 @@
 
     // the whole course, plus the boat and the mark being laid (refitted only when one of them
     // leaves the view, or forced)
+    // hidden (compass mode, or paused): nothing to fit to
+    function mapShown() {
+        const el = document.getElementById('map');
+        return el.clientWidth > 0 && el.clientHeight > 0;
+    }
     function fitMap(force) {
-        if (!map || !mapAuto) return;
+        if (!map || !mapAuto || !mapShown()) return;
         const pts = [];
         if (mapCourseBounds) pts.push(mapCourseBounds.getSouthWest(), mapCourseBounds.getNorthEast());
         if (fix) pts.push(L.latLng(mapLL(fix)));
@@ -1109,7 +1144,7 @@
                 else mapLine.setLatLngs([bp, tp]);
             }
         }
-        if (!fix && mapBoat) { map.removeLayer(mapBoat); mapBoat = null; }
+        if (!fix && mapBoat) { map.removeLayer(mapBoat); mapBoat = null; boatHdg = 0; }
         if ((!fix || !tp) && mapLine) { map.removeLayer(mapLine); mapLine = null; }
         const tk = `${trailVer}|${mapCourse === null ? '' : mapCourseBounds && mapCourseBounds.getCenter().lng}`;
         if (tk !== mapTrailKey) {
