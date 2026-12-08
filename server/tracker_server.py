@@ -17,6 +17,7 @@ import os
 import re
 import sys
 import threading
+import copy
 import shutil
 import traceback
 import email.utils
@@ -872,6 +873,14 @@ from protocol_GT06 import (GT06Listener, GT06Connection, load_gt06_config,
 from protocol_JT808 import JT808Listener, load_jt808_config
 
 
+# An event's URL slug: /<slug>/event.html is event.html?eid=N (Apache rewrites the path
+# from slugs.map; pages find the event from slugs.js)
+EVENT_SLUG_RE = re.compile(r'^[a-z][a-z0-9-]{1,39}$')
+# never slugs: top-level names in the web root, or that may be one day
+RESERVED_SLUGS = {'api', 'app', 'beta', 'css', 'js', 'events', 'install', 'logs', 'static',
+                  'index', 'www', 'admin', 'manage', 'images', 'img', 'fonts', 'assets'}
+
+
 class EventManager:
     """Manages multiple events with their configurations and passwords."""
 
@@ -916,9 +925,89 @@ class EventManager:
             log(f"[EVENTS] Loaded {len(self.events)} events from {self.events_file}")
         except Exception as e:
             log(f"[EVENTS] Error loading events file: {e}")
+        # a hand-edited slug that's invalid, reserved or another event's: not used
+        seen = set()
+        for eid in sorted(self.events):
+            ev = self.events[eid]
+            slug = ev.get('slug')
+            if slug is None:
+                continue
+            # (of duplicates, the highest eid keeps it: check_slug sees the later ones)
+            err = self.check_slug(slug, eid) if slug != '' else "empty slug"
+            if not err and slug in seen:
+                err = f"slug '{slug}' is already used by another event"
+            if err:
+                log(f"[EVENTS] ERROR: event {eid}: {err}: not used")
+                ev.pop('slug', None)
+            else:
+                seen.add(slug)
+        try:
+            self._write_slug_files()
+        except Exception as e:
+            log(f"[EVENTS] ERROR writing the slug files: {e}")
 
-    def _save_events(self):
-        """Save events to JSON file (atomic write)."""
+    def check_slug(self, slug, eid: int | None = None) -> str | None:
+        """Error message for a slug that can't be used for event eid, else None
+        ('' clears it). Call with the lock held."""
+        if slug == '':
+            return None
+        if not isinstance(slug, str) or not EVENT_SLUG_RE.match(slug):
+            return "slug must be 2-40 characters: lower case letters, digits and -, starting with a letter"
+        if slug in RESERVED_SLUGS or (self.html_dir and (self.html_dir / slug).exists()):
+            return f"slug '{slug}' is reserved"
+        for other, ev in self.events.items():
+            if other != eid and ev.get('slug') == slug:
+                return f"slug '{slug}' is already used by event {other}"
+        return None
+
+    def slug_eid(self, slug: str) -> int | None:
+        with self._lock:
+            return next((eid for eid, ev in self.events.items() if ev.get('slug') == slug), None)
+
+    def _write_slug_files(self):
+        """slugs.js in the web root (pages map a /<slug>/ path to the event) and slugs.map
+        beside the events file (Apache's RewriteMap of the slug paths it rewrites)"""
+        slugs = {ev['slug']: eid for eid, ev in sorted(self.events.items()) if ev.get('slug')}
+        files = []
+        if self.html_dir:
+            files.append((self.html_dir / 'slugs.js',
+                          "// written by the tracker server: event URL slugs -> event ids\n"
+                          f"window.EVENT_SLUGS = {json.dumps(slugs)};\n"))
+        files.append((self.events_file.parent / 'slugs.map',
+                      "# written by the tracker server: event URL slug -> event id (Apache RewriteMap)\n" +
+                      ''.join(f"{slug} {eid}\n" for slug, eid in slugs.items())))
+        for path, text in files:     # raises OSError if one can't be written
+            if path.exists() and path.read_bytes() == text.encode():
+                continue
+            tmp = path.with_name(path.name + '.tmp')
+            tmp.write_text(text)
+            tmp.rename(path)
+
+    def _set_slug(self, eid: int, slug: str):
+        """Set (or with '' clear) event eid's slug and publish the slug files; on a write
+        failure, put the old slug back and raise. Call with the lock held, slug checked."""
+        event = self.events[eid]
+        old = event.get('slug')
+        if slug:
+            event['slug'] = slug
+        else:
+            event.pop('slug', None)
+        try:
+            self._write_slug_files()
+        except Exception as e:
+            if old:
+                event['slug'] = old
+            else:
+                event.pop('slug', None)
+            try:
+                self._write_slug_files()
+            except Exception:
+                pass
+            raise RuntimeError(f"couldn't publish the slug: {e}")
+
+    def _save_events(self, strict: bool = False):
+        """Save events to JSON file (atomic write). strict: raise RuntimeError if it can't
+        be saved (else logged)."""
         output = {
             "next_eid": self.next_eid,
             "manager_password": self.manager_password,
@@ -929,9 +1018,15 @@ class EventManager:
             with open(tmp_file, 'w') as f:
                 json.dump(output, f, indent=2)
             tmp_file.rename(self.events_file)
-            log(f"[EVENTS] Saved {len(self.events)} events to {self.events_file}")
         except Exception as e:
             log(f"[EVENTS] Error saving events file: {e}")
+            if strict:
+                raise RuntimeError(f"couldn't save the events file: {e}")
+            return
+        try:    # saved: a failure to log it isn't a failure to save
+            log(f"[EVENTS] Saved {len(self.events)} events to {self.events_file}")
+        except Exception:
+            pass
 
     def get_event(self, eid: int) -> dict | None:
         """Get event by ID."""
@@ -961,6 +1056,7 @@ class EventManager:
                         "enable_simulator": event.get("enable_simulator", False),
                         "enable_sleep": event.get("enable_sleep", False),
                         "priority": event.get("priority", 0),
+                        "slug": event.get("slug") or None,
                     })
             # Higher priority first, then by name
             result.sort(key=lambda e: (-e.get("priority", 0), e.get("name", "")))
@@ -983,12 +1079,20 @@ class EventManager:
                      admin_password: str, tracker_password="",
                      timezone: str = "Australia/Sydney",
                      home_location: str = "", home_lat: float = None,
-                     home_lon: float = None) -> int:
-        """Create new event, return event ID."""
+                     home_lon: float = None, slug: str = '', extra: dict | None = None) -> int:
+        """Create new event, return event ID: all of it (with its slug, its data directory
+        and the extra update_event fields) or none of it. Raises ValueError for a slug or
+        extra field that can't be used, RuntimeError if it couldn't be saved."""
+        extra = extra or {}
+        has_sched = 'sleep_schedule' in extra
+        cleaned_sched = clean_sleep_schedule(extra['sleep_schedule']) if has_sched and extra['sleep_schedule'] else None
         # Normalize tracker_password to list
         if isinstance(tracker_password, str):
             tracker_password = [tracker_password] if tracker_password else []
         with self._lock:
+            err = self.check_slug(slug)
+            if err:
+                raise ValueError(err)
             eid = self.next_eid
             self.next_eid += 1
             self.events[eid] = {
@@ -1009,10 +1113,27 @@ class EventManager:
                 "created": time.time(),
                 "created_iso": datetime.now().isoformat()
             }
-            self._save_events()
-            # Create event data directory
-            self._ensure_event_dir(eid)
+            try:
+                self._ensure_event_dir(eid)     # (an empty directory left by a failure is harmless)
+                if slug:
+                    self._set_slug(eid, slug)
+                self._apply_update(eid, extra, has_sched, cleaned_sched, None)   # and saves
+            except Exception:
+                # nothing of it kept: not in memory, the routes or (the next) eid
+                del self.events[eid]
+                self.next_eid -= 1
+                if slug:
+                    try:
+                        self._write_slug_files()
+                    except Exception:
+                        pass
+                raise
             log(f"[EVENTS] Created event {eid}: {name} (timezone: {timezone}, location: {home_location})")
+            if extra.get('admin_emails'):
+                try:
+                    update_postfix_virtual_aliases()
+                except Exception as e:
+                    log(f"[EVENTS] Failed to update postfix aliases: {e}")
             return eid
 
     def update_event(self, eid: int, updates: dict) -> bool:
@@ -1028,38 +1149,27 @@ class EventManager:
         with self._lock:
             if eid not in self.events:
                 return False
-            event = self.events[eid]
-            # Only allow updating certain fields (sleep_schedule handled below)
-            allowed_fields = ['name', 'description', 'archived', 'assist_enabled',
-                              'idle_interval', 'admin_emails', 'enable_simulator', 'enable_sleep',
-                              'admin_password', 'tracker_password', 'timezone',
-                              'home_location', 'home_lat', 'home_lon', 'priority']
-            for field in allowed_fields:
-                if field in updates:
-                    event[field] = updates[field]
-            # idle_interval is a number of seconds (0 = off); it is sent to clients and shown in pages
-            if 'idle_interval' in updates:
-                try:
-                    event['idle_interval'] = max(0, min(86400, int(updates['idle_interval'])))
-                except (TypeError, ValueError):
-                    event['idle_interval'] = 0
-            # Coerce priority to int — a non-int would break the public list sort
-            if 'priority' in updates:
-                try:
-                    event['priority'] = int(updates['priority'])
-                except (TypeError, ValueError):
-                    event['priority'] = 0
-            # Per-event night-sleep override (None falls back to global default).
-            if has_sched:
-                event['sleep_schedule'] = cleaned_sched
-            # Normalize tracker_password to list
-            if 'tracker_password' in updates:
-                tp = event['tracker_password']
-                if isinstance(tp, str):
-                    event['tracker_password'] = [tp] if tp else []
-            event['updated'] = time.time()
-            event['updated_iso'] = datetime.now().isoformat()
-            self._save_events()
+            if 'slug' in updates:
+                slug = updates['slug'] if updates['slug'] is not None else ''
+                if isinstance(slug, str):
+                    slug = slug.strip().lower()
+                err = self.check_slug(slug, eid)
+                if err:
+                    raise ValueError(err)
+            # all of the update or none of it (in memory, events.json and the slug files)
+            before = copy.deepcopy(self.events[eid])
+            try:
+                self._apply_update(eid, updates, has_sched, cleaned_sched,
+                                   slug if 'slug' in updates else None)
+            except Exception:
+                self.events[eid].clear()            # in place: others may hold the dict
+                self.events[eid].update(before)
+                if 'slug' in updates:
+                    try:
+                        self._write_slug_files()
+                    except Exception:
+                        pass
+                raise
             log(f"[EVENTS] Updated event {eid}: {updates}")
             # Update postfix virtual aliases if admin_emails changed
             if 'admin_emails' in updates or 'name' in updates:
@@ -1068,6 +1178,43 @@ class EventManager:
                 except Exception as e:
                     log(f"[EVENTS] Failed to update postfix aliases: {e}")
             return True
+
+    def _apply_update(self, eid: int, updates: dict, has_sched: bool, cleaned_sched, slug):
+        """update_event's changes and save (raises if not saved). Call with the lock held."""
+        if slug is not None:
+            self._set_slug(eid, slug)
+        event = self.events[eid]
+        # Only allow updating certain fields (sleep_schedule handled below)
+        allowed_fields = ['name', 'description', 'archived', 'assist_enabled',
+                          'idle_interval', 'admin_emails', 'enable_simulator', 'enable_sleep',
+                          'admin_password', 'tracker_password', 'timezone',
+                          'home_location', 'home_lat', 'home_lon', 'priority']
+        for field in allowed_fields:
+            if field in updates:
+                event[field] = updates[field]
+        # idle_interval is a number of seconds (0 = off); it is sent to clients and shown in pages
+        if 'idle_interval' in updates:
+            try:
+                event['idle_interval'] = max(0, min(86400, int(updates['idle_interval'])))
+            except (TypeError, ValueError):
+                event['idle_interval'] = 0
+        # Coerce priority to int — a non-int would break the public list sort
+        if 'priority' in updates:
+            try:
+                event['priority'] = int(updates['priority'])
+            except (TypeError, ValueError):
+                event['priority'] = 0
+        # Per-event night-sleep override (None falls back to global default).
+        if has_sched:
+            event['sleep_schedule'] = cleaned_sched
+        # Normalize tracker_password to list
+        if 'tracker_password' in updates:
+            tp = event['tracker_password']
+            if isinstance(tp, str):
+                event['tracker_password'] = [tp] if tp else []
+        event['updated'] = time.time()
+        event['updated_iso'] = datetime.now().isoformat()
+        self._save_events(strict=True)
 
     def _ensure_event_dir(self, eid: int):
         """Ensure event data directory exists."""
@@ -3073,6 +3220,16 @@ class AdminHTTPHandler(BaseHTTPRequestHandler):
             # Serve static files
             if path == '/' or path == '':
                 path = '/index.html'
+            # /<slug>/... is /... for an event's URL slug (as Apache does from slugs.map)
+            m = re.match(r'^/([a-z][a-z0-9-]*)(/.*)?$', path)
+            if m and _event_manager and _event_manager.slug_eid(m.group(1)) is not None:
+                if not m.group(2) or m.group(2) == '/':
+                    self.send_response(302)
+                    qs = urlparse(self.path).query
+                    self.send_header('Location', f"/{m.group(1)}/event.html" + (f"?{qs}" if qs else ''))
+                    self.end_headers()
+                    return
+                path = m.group(2)
             
             # Security: prevent directory traversal. Use path-ancestor
             # containment (Path.relative_to) rather than string-prefix match,
@@ -5814,6 +5971,10 @@ class AdminHTTPHandler(BaseHTTPRequestHandler):
                 self._send_json({"error": "Admin password is required"}, 400)
                 return
 
+            slug = data.get('slug') or ''
+            if isinstance(slug, str):
+                slug = slug.strip().lower()
+
             tracker_password = data.get('tracker_password', '')
             timezone = data.get('timezone', 'Australia/Sydney')
             home_location = data.get('home_location', '')
@@ -5828,34 +5989,38 @@ class AdminHTTPHandler(BaseHTTPRequestHandler):
                 timezone=timezone,
                 home_location=home_location,
                 home_lat=home_lat,
-                home_lon=home_lon
+                home_lon=home_lon,
+                slug=slug,
+                extra=self._create_extra(data)
             )
-
-            # Set additional fields via update
-            extra = {}
-            if data.get('admin_emails'):
-                extra['admin_emails'] = data['admin_emails']
-            if data.get('assist_enabled') is not None:
-                extra['assist_enabled'] = data['assist_enabled']
-            if data.get('idle_interval') is not None:
-                extra['idle_interval'] = data['idle_interval']
-            if data.get('priority') is not None:
-                extra['priority'] = data['priority']
-            if data.get('enable_simulator') is not None:
-                extra['enable_simulator'] = data['enable_simulator']
-            if data.get('enable_sleep') is not None:
-                extra['enable_sleep'] = data['enable_sleep']
-            if 'sleep_schedule' in data:
-                extra['sleep_schedule'] = data['sleep_schedule']
-            if extra:
-                _event_manager.update_event(eid, extra)
-
             self._send_json({"success": True, "eid": eid})
 
         except json.JSONDecodeError:
             self._send_json({"error": "Invalid JSON"}, 400)
+        except ValueError as e:
+            self._send_json({"error": str(e)}, 400)
         except Exception as e:
             self._send_json({"error": str(e)}, 500)
+
+    @staticmethod
+    def _create_extra(data: dict) -> dict:
+        """The update_event fields of a create request"""
+        extra = {}
+        if data.get('admin_emails'):
+            extra['admin_emails'] = data['admin_emails']
+        if data.get('assist_enabled') is not None:
+            extra['assist_enabled'] = data['assist_enabled']
+        if data.get('idle_interval') is not None:
+            extra['idle_interval'] = data['idle_interval']
+        if data.get('priority') is not None:
+            extra['priority'] = data['priority']
+        if data.get('enable_simulator') is not None:
+            extra['enable_simulator'] = data['enable_simulator']
+        if data.get('enable_sleep') is not None:
+            extra['enable_sleep'] = data['enable_sleep']
+        if 'sleep_schedule' in data:
+            extra['sleep_schedule'] = data['sleep_schedule']
+        return extra
 
     def do_PATCH(self):
         """Handle PATCH requests (for updating events)."""
@@ -5881,6 +6046,8 @@ class AdminHTTPHandler(BaseHTTPRequestHandler):
 
             except json.JSONDecodeError:
                 self._send_json({"error": "Invalid JSON"}, 400)
+            except ValueError as e:
+                self._send_json({"error": str(e)}, 400)
             except Exception as e:
                 self._send_json({"error": str(e)}, 500)
             return
