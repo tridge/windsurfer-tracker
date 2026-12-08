@@ -58,6 +58,8 @@
     .weekly-table .wk-dir span { display: inline-block; color: #34495e; font-size: 16px; font-weight: bold; }
     @media (max-width: 600px) { .chart-box { height: 240px; } .chart-box.short { height: 180px; } .card { padding: 10px; } }
 </style>
+    <script src="slugs.js"></script>
+    <script src="js/event-id.js?v=479625f6"></script>
 </head>
 <body>
 <div class="wrap">
@@ -109,7 +111,7 @@
 <script>
 (() => {
     const params = new URLSearchParams(location.search);
-    const EVENT_ID = parseInt(params.get('eid')) || 1;
+    const EVENT_ID = EventId.resolve(1);
     const BASE = `${EVENT_ID}/`;
     const API_BASE = params.get('api') || location.origin;
     const FORECAST_OLD_H = 8;   // ECMWF runs every 6 h and the fetch is hourly
@@ -504,9 +506,9 @@
     }
 
     {
-        const q = new URLSearchParams({ eid: EVENT_ID });
+        const q = new URLSearchParams();
         if (params.get('api')) q.set('api', params.get('api'));
-        document.getElementById('backLink').href = `event.html?${q}`;
+        document.getElementById('backLink').href = EventId.href('event.html', q);
     }
     document.getElementById('prevDay').addEventListener('click', () => date && showDay(addDays(date, -1)));
     document.getElementById('nextDay').addEventListener('click', () => date && showDay(addDays(date, 1)));

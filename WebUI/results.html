@@ -172,6 +172,8 @@
             padding: 8px;
         }
     </style>
+    <script src="slugs.js"></script>
+    <script src="js/event-id.js?v=479625f6"></script>
 </head>
 <body>
     <div class="header">
@@ -194,14 +196,14 @@
 <script>
 const urlParams = new URLSearchParams(window.location.search);
 const API_BASE = urlParams.get('api') || window.location.origin;
-const EVENT_ID = parseInt(urlParams.get('eid')) || 1;
+const EVENT_ID = EventId.resolve(1);
 const EVENT_API = `${API_BASE}/api/event/${EVENT_ID}`;
 
 let userOverrides = {};
 let currentRaces = [];
 let eventName = '';
 
-document.getElementById('backLink').href = `event.html?eid=${EVENT_ID}`;
+document.getElementById('backLink').href = EventId.href('event.html');
 
 // Load event name
 fetch(`${API_BASE}/api/events`).then(r => r.json()).then(d => {

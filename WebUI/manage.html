@@ -647,6 +647,11 @@
                     <small>When a tracker stops, it stays connected sending heartbeats at this interval. 0 = disabled, typical = 30. Admins can then remotely start or shut down idle trackers.</small>
                 </div>
                 <div class="form-group">
+                    <label for="eventSlug">URL name</label>
+                    <input type="text" id="eventSlug" placeholder="e.g. toronto" pattern="[a-z][a-z0-9\-]{1,39}" maxlength="40" style="width:200px;" autocapitalize="none" spellcheck="false">
+                    <small>Optional: the event's pages then have addresses like wstracker.org/<b>toronto</b>/event.html, and links within the event use it. Lower case letters, digits and -. Links with ?eid= keep working.</small>
+                </div>
+                <div class="form-group">
                     <label for="eventPriority">Priority</label>
                     <input type="number" id="eventPriority" value="0" step="1" style="width:120px;">
                     <small>Higher priority events show first on the main page. Default 0; equal priorities sort by name.</small>
@@ -873,10 +878,11 @@
                             <span style="${event.assist_enabled === false ? 'color:#c00;font-weight:bold' : ''}">Assist: ${event.assist_enabled === false ? 'Disabled' : 'Enabled'}</span>
                             <span style="${event.idle_interval ? 'color:#2563eb;font-weight:bold' : ''}">Idle: ${Number(event.idle_interval) ? Number(event.idle_interval) + 's' : 'Off'}</span>
                             ${Number(event.priority) ? `<span style="color:#d97706;font-weight:bold">Pri: ${Number(event.priority)}</span>` : ''}
+                            ${event.slug ? `<span>URL: /${escapeHtml(event.slug)}/</span>` : ''}
                             ${event.admin_emails ? `<span>Emails: ${escapeHtml(event.admin_emails)}</span>` : ''}
                         </div>
                         <div class="event-actions">
-                            <a href="event.html?eid=${event.eid}" class="btn btn-primary" target="_blank">View</a>
+                            <a href="${event.slug ? `${encodeURIComponent(event.slug)}/event.html` : `event.html?eid=${event.eid}`}" class="btn btn-primary" target="_blank">View</a>
                             <button class="btn btn-secondary" onclick="editEvent(${event.eid})">Edit</button>
                             ${event.archived
                                 ? `<button class="btn btn-secondary" onclick="toggleArchive(${event.eid}, false)">Unarchive</button>`
@@ -902,6 +908,7 @@
             document.getElementById('enableSleep').checked = false;  // Default off
             document.getElementById('idleInterval').value = 0;
             document.getElementById('eventPriority').value = 0;
+            document.getElementById('eventSlug').value = '';
             setEventSchedFields(null);
             document.getElementById('modalError').style.display = 'none';
             document.getElementById('eventModal').classList.add('visible');
@@ -948,6 +955,7 @@
                 document.getElementById('enableSleep').checked = event.enable_sleep === true;  // Default off
                 document.getElementById('idleInterval').value = event.idle_interval || 0;
                 document.getElementById('eventPriority').value = event.priority || 0;
+                document.getElementById('eventSlug').value = event.slug || '';
                 setEventSchedFields(event.sleep_schedule || null);
                 // If no location set, default from timezone
                 if (!event.home_location && !event.home_lat) {
@@ -1002,6 +1010,7 @@
                 enable_sleep: document.getElementById('enableSleep').checked,
                 idle_interval: parseInt(document.getElementById('idleInterval').value) || 0,
                 priority: parseInt(document.getElementById('eventPriority').value) || 0,
+                slug: document.getElementById('eventSlug').value.trim().toLowerCase(),
                 sleep_schedule: document.getElementById('evSchedOverride').checked ? {
                     enabled: document.getElementById('evSchedEnabled').checked,
                     start: document.getElementById('evSchedStart').value,

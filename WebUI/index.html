@@ -231,6 +231,8 @@
             color: white;
         }
     </style>
+    <script src="slugs.js"></script>
+    <script src="js/event-id.js?v=479625f6"></script>
 </head>
 <body>
     <div class="header">
@@ -266,7 +268,7 @@
         <a href="https://github.com/tridge/windsurfer-tracker" class="manage-link">GitHub</a>
     </div>
 
-    <script src="js/utils.js"></script>
+    <script src="js/utils.js?v=1b6d5619"></script>
     <script>
         const API_BASE = window.location.origin;
 
@@ -293,7 +295,7 @@
                 }
 
                 container.innerHTML = events.map(event => `
-                    <a href="event.html?eid=${event.eid}" class="event-card">
+                    <a href="${EventId.eventHref(event.eid)}" class="event-card">
                         <div class="event-name">${escapeHtml(event.name)}</div>
                         <div class="event-description">${escapeHtml(event.description || 'Live GPS tracking')}</div>
                         <div class="event-id">Event #${event.eid}</div>

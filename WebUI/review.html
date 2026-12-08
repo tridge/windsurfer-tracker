@@ -10,6 +10,8 @@
     <link rel="stylesheet" href="css/graphs.css?v=321b758e" />
     <link rel="stylesheet" href="css/review.css?v=4e861928" />
     <link rel="stylesheet" href="js/flatpickr/flatpickr.min.css?v=1b34a425" />
+    <script src="slugs.js"></script>
+    <script src="js/event-id.js?v=479625f6"></script>
 </head>
 <body>
     <!-- Event description modal -->
@@ -458,7 +460,7 @@
     <script>
         // Event ID from URL parameter (default to 2)
         const urlParams = new URLSearchParams(window.location.search);
-        const EVENT_ID = parseInt(urlParams.get('eid')) || 2;
+        const EVENT_ID = EventId.resolve(2);
         const DATA_BASE = `${EVENT_ID}/`;
 
         // Store event info for modal (used by modal.js)
@@ -1115,10 +1117,8 @@
             if (document.getElementById('show-wind-graph').checked) graphs.push('wind');
             if (graphs.length > 0) params.set('graphs', graphs.join(','));
 
-            // Build URL
-            const url = new URL(window.location.href);
-            url.search = params.toString();
-            return url.toString();
+            // Build URL (with the event's slug when it has one)
+            return new URL(EventId.href('review.html', params), window.location.href).toString();
         }
 
         // Parse URL params and restore state (called after data loads)
@@ -6698,7 +6698,7 @@
         // Update live tracking link to include event ID
         const liveLink = document.getElementById('live-link');
         if (liveLink) {
-            liveLink.href = `event.html?eid=${EVENT_ID}`;
+            liveLink.href = EventId.href('event.html');
         }
 
         // ---- Phone layout ----

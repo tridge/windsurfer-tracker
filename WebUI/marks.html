@@ -177,6 +177,8 @@
             #arrow { width: min(26vh, 200px); height: min(26vh, 200px); }
         }
     </style>
+    <script src="slugs.js"></script>
+    <script src="js/event-id.js?v=479625f6"></script>
 </head>
 <body>
 <div id="app">
@@ -262,7 +264,7 @@
 <script>
     const params = new URLSearchParams(location.search);
     const API_BASE = params.get('api') || location.origin;
-    const EVENT_ID = parseInt(params.get('eid')) || 1;
+    const EVENT_ID = EventId.resolve(1);
     const EVENT_API = `${API_BASE}/api/event/${EVENT_ID}`;
     const COURSE_NAME = params.get('course');           // null: the live course
     const ORDER = params.get('order');
@@ -309,12 +311,12 @@
 
     // ---------- back link ----------
     (() => {
-        const q = new URLSearchParams({ eid: EVENT_ID });
+        const q = new URLSearchParams();
         if (params.get('api')) q.set('api', params.get('api'));
         if (COURSE_NAME) q.set('course', COURSE_NAME);
         if (COURSE_NAME && ORDER) q.set('order', ORDER);
         const b = document.getElementById('backBtn');
-        b.href = `courses.html?${q}`;
+        b.href = EventId.href('courses.html', q);
         b.textContent = COURSE_NAME ? '◀ Course' : '◀ Courses';
     })();
 
@@ -485,9 +487,9 @@
     }
 
     function liveHref() {
-        const q = new URLSearchParams({ eid: EVENT_ID });
+        const q = new URLSearchParams();
         if (params.get('api')) q.set('api', params.get('api'));
-        return `marks.html?${q}`;
+        return EventId.href('marks.html', q);
     }
 
     function renderLetters() {

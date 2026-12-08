@@ -466,6 +466,8 @@
         .dialog p { color: #222; margin-bottom: 16px; font-size: 16px; font-weight: 600; }
         .btn-danger { background: #c00; color: #fff; }
     </style>
+    <script src="slugs.js"></script>
+    <script src="js/event-id.js?v=479625f6"></script>
 </head>
 <body>
 
@@ -581,7 +583,7 @@ const urlParams = new URLSearchParams(window.location.search);
 const API_BASE = urlParams.get('api') || window.location.origin;
 // A saved password is only ever sent to this site's own API: an ?api= pointing elsewhere gets none
 const API_IS_OURS = (() => { try { return new URL(API_BASE, location.href).origin === location.origin; } catch (e) { return false; } })();
-const EVENT_ID = parseInt(urlParams.get('eid')) || 1;
+const EVENT_ID = EventId.resolve(1);
 const DATA_BASE = `${EVENT_ID}/`;
 const EVENT_API = `${API_BASE}/api/event/${EVENT_ID}`;
 let adminPassword = API_IS_OURS ? (localStorage.getItem(`adminPassword_${EVENT_ID}`) || '') : '';
@@ -605,7 +607,7 @@ function goBack() {
     if (window.parent !== window) {
         window.parent.postMessage('closeFinish', '*');
     } else {
-        window.location.href = `event.html?eid=${EVENT_ID}`;
+        window.location.href = EventId.href('event.html');
     }
     return false;
 }
@@ -674,7 +676,7 @@ if (adminPassword && inIframe) {
 // ── Init ─────────────────────────────────────────────────────
 async function init() {
     // Back link - set href for non-iframe fallback
-    document.getElementById('backLink').href = `event.html?eid=${EVENT_ID}`;
+    document.getElementById('backLink').href = EventId.href('event.html');
 
     // Load event name
     try {

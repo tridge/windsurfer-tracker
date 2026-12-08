@@ -172,6 +172,8 @@
             .col-info { display: none; }
         }
     </style>
+    <script src="slugs.js"></script>
+    <script src="js/event-id.js?v=479625f6"></script>
 </head>
 <body>
 
@@ -214,7 +216,7 @@
 
 <script>
     const urlParams = new URLSearchParams(window.location.search);
-    const EVENT_ID = parseInt(urlParams.get('eid')) || 1;
+    const EVENT_ID = EventId.resolve(1);
     const EVENT_API = `/api/event/${EVENT_ID}`;
 
     let isAdmin = false;
@@ -224,7 +226,7 @@
     let sortCol = 'id';
     let sortAsc = true;
 
-    document.getElementById('backLink').href = `event.html?eid=${EVENT_ID}`;
+    document.getElementById('backLink').href = EventId.href('event.html');
     init();
 
     async function init() {

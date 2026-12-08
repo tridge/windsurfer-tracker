@@ -575,6 +575,8 @@
             .transform-panel.minimised { top: 10px; bottom: auto; left: 54px; }
         }
     </style>
+    <script src="slugs.js"></script>
+    <script src="js/event-id.js?v=479625f6"></script>
 </head>
 <body>
     <div id="sidebar">
@@ -941,7 +943,7 @@
         const API_BASE = urlParams.get('api') || window.location.origin;
         // A saved password is only ever sent to this site's own API: an ?api= pointing elsewhere gets none
         const API_IS_OURS = (() => { try { return new URL(API_BASE, location.href).origin === location.origin; } catch (e) { return false; } })();
-        const EVENT_ID = parseInt(urlParams.get('eid')) || 1;
+        const EVENT_ID = EventId.resolve(1);
         const EVENT_API = `${API_BASE}/api/event/${EVENT_ID}`;
         // named mark order shown (e.g. a division's course), ?order= in the URL; null = the first
         let orderChoice = urlParams.get('order') || null;
@@ -949,8 +951,8 @@
         const shownSub = (file, letter) => CourseOrder.subCourse(CourseOrder.forRoute(file, orderChoice), letter);
 
         // Update back link with eid
-        document.getElementById('backLink').href = `event.html?eid=${EVENT_ID}`;
-        document.getElementById('menuLiveLink').href = `event.html?eid=${EVENT_ID}`;
+        document.getElementById('backLink').href = EventId.href('event.html');
+        document.getElementById('menuLiveLink').href = EventId.href('event.html');
 
         // Map setup
         const map = L.map('map', { zoomControl: true });
@@ -995,7 +997,7 @@
         if (window.ResizeObserver) new ResizeObserver(placeTopLeftControls).observe(document.getElementById('adminToolbar'));
 
         // live wind bottom left, just above the map scale, when the event has a wind.json
-        WindDisplay.init(map, { url: `${EVENT_ID}/wind.json`, page: `wind.html?eid=${EVENT_ID}${urlParams.get('api') ? `&api=${encodeURIComponent(urlParams.get('api'))}` : ''}`, storageKey: `showWind_${EVENT_ID}`,
+        WindDisplay.init(map, { url: `${EVENT_ID}/wind.json`, page: EventId.href('wind.html', urlParams.get('api') ? { api: urlParams.get('api') } : {}), storageKey: `showWind_${EVENT_ID}`,
                                 menuItem: 'menuLiveWind', menuCheck: 'chkLiveWind', aboveScale: 'customScale', avoid: ['courseInfoBox'],
                                 onUpdate: () => { tfUpdateWindBtn(); liveWindUpdated(); } });
 
@@ -1031,7 +1033,7 @@
 
         // Mark Laying page for the course shown, as last saved on the server
         function markLayingHref() {
-            const q = new URLSearchParams({ eid: EVENT_ID });
+            const q = new URLSearchParams();
             if (urlParams.get('api')) q.set('api', urlParams.get('api'));
             // still loading: the course this page was opened for
             const name = selectedCourseName || (Object.keys(allCourses).length ? null : new URLSearchParams(location.search).get('course'));
@@ -1040,7 +1042,7 @@
                 if (orderChoice) q.set('order', orderChoice);
                 if (activeSub && activeSub !== 'A') q.set('sub', activeSub);
             }
-            return `marks.html?${q}`;
+            return EventId.href('marks.html', q);
         }
         // the link's real href too, for open-in-new-tab / copy link (refreshed as it's touched)
         ['pointerdown', 'focus', 'contextmenu', 'mouseenter'].forEach(t =>

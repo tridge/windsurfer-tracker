@@ -1153,6 +1153,8 @@
             color: #060;
         }
     </style>
+    <script src="slugs.js"></script>
+    <script src="js/event-id.js?v=479625f6"></script>
 </head>
 <body>
     <div id="map"></div>
@@ -2018,7 +2020,7 @@
 
         // Event ID - required for multi-event mode
         // Read from ?eid=N URL parameter, default to 1 for backwards compatibility
-        const EVENT_ID = parseInt(urlParams.get('eid')) || 1;
+        const EVENT_ID = EventId.resolve(1);
 
         // Accuracy threshold - ?accuracy=N sets the hac threshold for BADGPS badge/circles
         // Default: 100m for BADGPS badge, 50m for accuracy circles (circle threshold = badge / 2)
@@ -2034,7 +2036,7 @@
         let orderChoice = urlParams.get('order') || null;
         // live wind under the zoom buttons, when the event has a wind.json
         // live wind: bottom left, just above the map scale
-        WindDisplay.init(map, { url: `${DATA_BASE}wind.json`, page: `wind.html?eid=${EVENT_ID}${urlParams.get('api') ? `&api=${encodeURIComponent(urlParams.get('api'))}` : ''}`, storageKey: `showWind_${EVENT_ID}`, menuItem: 'menuLiveWind',
+        WindDisplay.init(map, { url: `${DATA_BASE}wind.json`, page: EventId.href('wind.html', urlParams.get('api') ? { api: urlParams.get('api') } : {}), storageKey: `showWind_${EVENT_ID}`, menuItem: 'menuLiveWind',
                                 menuCheck: 'chkLiveWind', aboveScale: 'customScale' });
         // the finish recorder button stacks under the zoom buttons
         new (L.Control.extend({
@@ -2291,7 +2293,7 @@
                     // Show registration section if event has admin_emails
                     if (currentEventInfo && currentEventInfo.has_registration) {
                         document.getElementById('registrationSection').style.display = '';
-                        document.getElementById('viewRegistrationsLink').href = `registrations.html?eid=${EVENT_ID}`;
+                        document.getElementById('viewRegistrationsLink').href = EventId.href('registrations.html');
                     }
                     // Start simulator status polling
                     updateSimStatus();
@@ -5203,19 +5205,19 @@
         // Update review link to include event ID
         const reviewLink = document.querySelector('#menuReview a');
         if (reviewLink) {
-            reviewLink.href = `review.html?eid=${EVENT_ID}`;
+            reviewLink.href = EventId.href('review.html');
         }
         const resultsLink = document.querySelector('#menuResults a');
         if (resultsLink) {
-            resultsLink.href = `results.html?eid=${EVENT_ID}`;
+            resultsLink.href = EventId.href('results.html');
         }
         const viewUsersLink = document.getElementById('viewUsersLink');
         if (viewUsersLink) {
-            viewUsersLink.href = `users.html?eid=${EVENT_ID}`;
+            viewUsersLink.href = EventId.href('users.html');
         }
         const coursesLink = document.querySelector('#menuCourses a');
         if (coursesLink) {
-            coursesLink.href = `courses.html?eid=${EVENT_ID}`;
+            coursesLink.href = EventId.href('courses.html');
         }
 
         let finishWindow = null;
@@ -5224,7 +5226,7 @@
             const iframe = document.getElementById('finishIframe');
             // Load iframe once, then just show/hide
             if (!iframe.src || !iframe.src.includes('finish.html')) {
-                iframe.src = `finish.html?eid=${EVENT_ID}`;
+                iframe.src = EventId.href('finish.html');
             }
             overlay.classList.add('visible');
         }
