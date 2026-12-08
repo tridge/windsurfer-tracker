@@ -4229,6 +4229,33 @@ class AdminHTTPHandler(BaseHTTPRequestHandler):
                 return None
             self._edit_log_summary(eid, log_file, edit)
 
+        elif re.match(r'^/log/[^/]+/sublog/\d+/name$', subpath):
+            # Rename a sublog: {"new_name": str, "start_ts", "end_ts", "name": current name}
+            # (the current identity is checked, so a stale page can't rename another race)
+            m = re.match(r'^/log/([^/]+)/sublog/(\d+)/name$', subpath)
+            log_file, sub = m.group(1), int(m.group(2))
+            data = self._read_json_object()
+            if data is None:
+                return
+            new_name = data.get('new_name')
+            new_name = new_name.strip() if isinstance(new_name, str) else ''
+            if not new_name:
+                self._send_json({"error": "new_name cannot be empty"}, 400)
+                return
+            if 'start_ts' not in data or 'name' not in data:
+                self._send_json({"error": "start_ts and name required"}, 400)
+                return
+
+            def edit(entry):
+                sublog, err = self._sublog_at(entry, sub, data.get('start_ts'), data)
+                if err:
+                    return err
+                old = sublog.get('name', '')
+                sublog['name'] = new_name
+                log(f"[EVENT {eid}] Renamed sublog '{old}' of {log_file} to '{new_name}'")
+                return None
+            self._edit_log_summary(eid, log_file, edit)
+
         elif re.match(r'^/log/[^/]+/sublog/\d+/course$', subpath):
             # Course as laid for one sublog: {"course": {...} or null to reset to
             # the planned course, "start_ts": sublog start (optional check)}

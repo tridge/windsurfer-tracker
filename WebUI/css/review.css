@@ -1019,6 +1019,17 @@ body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-
     vertical-align: middle;
 }
 
+/* Hide and Rename, one above the other, in a race's row */
+.sublog-btns {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+}
+
+.sublog-btns .log-hide-btn {
+    margin-left: 0;
+}
+
 .log-hide-btn:hover {
     background: #7f8c8d;
 }

@@ -8,7 +8,7 @@
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
     <link rel="stylesheet" href="css/common.css?v=192905ff" />
     <link rel="stylesheet" href="css/graphs.css?v=321b758e" />
-    <link rel="stylesheet" href="css/review.css?v=c28b7a7d" />
+    <link rel="stylesheet" href="css/review.css?v=4e861928" />
     <link rel="stylesheet" href="js/flatpickr/flatpickr.min.css?v=1b34a425" />
 </head>
 <body>
@@ -638,15 +638,19 @@
         }
 
         // Take a summary returned by an admin edit, keeping the current selection
-        function applySummaryUpdate(summary, day = dateGen) {
+        // (rename: {was: raceId, name} when a race was renamed, so its selection and edit follow it)
+        function applySummaryUpdate(summary, day = dateGen, rename = null) {
             // a reply that arrives after changing to another day is for that day, not this one
             if (day !== dateGen) return;
             if (currentSummary && summary.date && currentSummary.date && summary.date !== currentSummary.date) return;
             const { si } = selectedSublogIndex();
             currentSummary = summary;
+            if (rename && markEdit && isSameRace(markEdit.race, rename.was)) markEdit.race.name = rename.name;
             if (si >= 0) {
+                const want = rename && isSameRace(raceId(currentLogFile, selectedSublog), rename.was)
+                    ? { ...selectedSublog, name: rename.name } : selectedSublog;
                 const log = summary.logs.find(l => l.file === currentLogFile);
-                const fresh = log && (log.sublogs || []).find(s => isSameSub(s, selectedSublog));
+                const fresh = log && (log.sublogs || []).find(s => isSameSub(s, want));
                 if (fresh) selectedSublog = fresh;
             }
             updateRaceList();
@@ -665,6 +669,19 @@
             }
             const summary = await postLogAdmin(log.file, 'hidden', body, hidden ? 'hide' : 'unhide');
             if (summary) applySummaryUpdate(summary);
+        }
+
+        async function renameSublog(logIndex, subIndex) {
+            const log = currentSummary && currentSummary.logs[logIndex];
+            const sub = log && (log.sublogs || [])[subIndex];
+            if (!sub) return;
+            const was = raceId(log.file, sub);
+            const input = prompt('Rename race', sub.name);
+            const name = input === null ? '' : input.trim();
+            if (!name || name === sub.name) return;
+            const summary = await postLogAdmin(log.file, `sublog/${subIndex}/name`,
+                { new_name: name, start_ts: sub.start_ts, end_ts: sub.end_ts, name: sub.name }, 'rename');
+            if (summary) applySummaryUpdate(summary, dateGen, { was, name });
         }
 
         // Indexes of the loaded log and selected race in currentSummary (-1 if none)
@@ -2107,7 +2124,8 @@
                         subDiv.innerHTML = `
                             <div class="sublog-name">${escapeHtml(sublog.name)}${laid}</div>
                             <div class="sublog-time">${subStartTime} - ${subEndTime} (${subDuration}m)</div>
-                            ${isAdmin ? hideButtonHtml(index, subIndex, sublog.hidden) : ''}
+                            ${isAdmin ? `<div class="sublog-btns">${hideButtonHtml(index, subIndex, sublog.hidden)}` +
+                                `<button class="log-hide-btn" onclick="event.stopPropagation(); renameSublog(${index}, ${subIndex})" title="Rename this race">Rename</button></div>` : ''}
                             ${deleteBtn}
                         `;
 
