@@ -852,9 +852,15 @@
             sel.value = '';
             const race = v !== '' ? selectedRace() : null;
             if (!race) return;
-            let srcCourse, srcName;
+            let srcCourse, srcName, pre = null, snap = null;
             if (v === 'current') {
                 srcName = 'the current course';
+                // it replaces the whole edit: ask before dropping unsaved changes, and drop the
+                // copy if the marks are moved while it loads
+                pre = markEdit && isSameRace(markEdit.race, race) ? markEdit : null;
+                if (pre && JSON.stringify(pre.course) !== pre.base &&
+                    !confirm('Replace your unsaved changes to the marks with the whole current course?')) return;
+                snap = pre && JSON.stringify(pre.course);
                 try {
                     srcCourse = await fetchCurrentCourse();
                 } catch (e) {
@@ -873,6 +879,10 @@
             // the selection or edit changed while the course was loading: drop the copy
             if (!ed || markEdit !== ed || !isSameRace(ed.race, selectedRace())) return;
             if (v === 'current') {
+                if (pre && (ed !== pre || JSON.stringify(ed.course) !== snap)) {
+                    alert('The marks were changed while the current course was loading, so it was not copied: choose it again');
+                    return;
+                }
                 // the whole layout (mark order, pins, finish from the start boat, comments...),
                 // as it may have been set up in the course editor for this race
                 const c = JSON.parse(JSON.stringify(srcCourse));
@@ -997,7 +1007,7 @@
             }
             const course = JSON.parse(JSON.stringify(base));
             ['updated', 'updated_iso', 'saved'].forEach(k => delete course[k]);
-            markEdit = { course, race };
+            markEdit = { course, race, base: JSON.stringify(course) };   // base: as last loaded or saved
             refreshCourseDisplay();
             // bring all the points into view to drag them
             const pts = courseMarkers.map(m => m.getLatLng());
@@ -1032,6 +1042,7 @@
             if (!summary) return;
             // changes made while saving (a drag, another copy) stay in the edit, to save again
             if (markEdit === ed && JSON.stringify(ed.course) === sent) markEdit = null;
+            else ed.base = sent;
             applySummaryUpdate(summary);
         }
 
