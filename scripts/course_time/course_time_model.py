@@ -250,9 +250,16 @@ class Day:
         summ = json.load(open(os.path.join(d, 'summary.json')))
         log = next(l for l in summ['logs'] if l['file'] == self.cfg['log_file'])
         self.races = []
+        names = {s['name'] for s in log.get('sublogs', [])}
+        for n in self.cfg['races']:
+            if n not in names:
+                print(f"warning: {d}: race {n!r} in config.json is not in the summary (renamed or deleted?)", file=sys.stderr)
         for s in log.get('sublogs', []):
             rc = self.cfg['races'].get(s['name'])
-            if rc is None or rc.get('skip'): continue
+            if rc is None:
+                print(f"warning: {d}: race {s['name']!r} is not in config.json, left out (renamed? add it there)", file=sys.stderr)
+                continue
+            if rc.get('skip'): continue
             c = s.get('course') or json.load(open(os.path.join(d, 'course.json')))
             self.races.append(dict(name=s['name'], a=s['start_ts'], b=s['end_ts'], course=c,
                                    gun=rc.get('gun'), pursuit=rc.get('pursuit', False)))

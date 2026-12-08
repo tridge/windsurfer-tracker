@@ -563,7 +563,7 @@
 
             const day = dateGen;
             try {
-                const response = await fetch(`/api/event/${EVENT_ID}/log/${currentLogFile}/sublog`, {
+                const { response, data } = await adminFetch(`/api/event/${EVENT_ID}/log/${currentLogFile}/sublog`, {
                     method: 'POST',
                     headers: {
                         'Content-Type': 'application/json',
@@ -572,7 +572,6 @@
                     body: JSON.stringify({ name, start_ts: startTs, end_ts: endTs })
                 });
 
-                const data = await response.json();
                 if (day !== dateGen) return;
                 if (response.ok) {
                     applySummaryUpdate(data, day);
@@ -595,11 +594,10 @@
             if (!confirm('Delete this race marker?')) return;
 
             try {
-                const response = await fetch(`/api/event/${EVENT_ID}/log/${encodeURIComponent(logFile)}/sublog/${sublogIndex}?${q}`, {
+                const { response, data } = await adminFetch(`/api/event/${EVENT_ID}/log/${encodeURIComponent(logFile)}/sublog/${sublogIndex}?${q}`, {
                     method: 'DELETE',
                     headers: { 'X-Admin-Password': getAdminPassword() }
                 });
-                const data = await response.json();
                 if (day !== dateGen) return;
                 if (response.ok) {
                     applySummaryUpdate(data, day);
@@ -618,16 +616,30 @@
                 `title="${hidden ? 'Show in the list for everyone again' : 'Leave out of the list for non-admins (the log data itself stays public)'}">${hidden ? 'Unhide' : 'Hide'}</button>`;
         }
 
+        // Admin edits of the day's summary, one at a time: each reply is a whole summary,
+        // so one overtaking an earlier one would put back what that earlier one changed
+        // (e.g. a rename). Resolves to {response, data}, data {} if the body isn't JSON.
+        let adminQueue = Promise.resolve();
+        function adminFetch(url, opts) {
+            const run = async () => {
+                const response = await fetch(url, opts);
+                const data = await response.json().catch(() => ({}));
+                return { response, data };
+            };
+            const p = adminQueue.then(run, run);
+            adminQueue = p.catch(() => {});
+            return p;
+        }
+
         // POST an admin edit of a log's summary entry; the updated summary, or null on failure or a date change
         async function postLogAdmin(logFile, path, body, what) {
             const day = dateGen;
             try {
-                const response = await fetch(`/api/event/${EVENT_ID}/log/${encodeURIComponent(logFile)}/${path}`, {
+                const { response, data } = await adminFetch(`/api/event/${EVENT_ID}/log/${encodeURIComponent(logFile)}/${path}`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json', 'X-Admin-Password': getAdminPassword() },
                     body: JSON.stringify(body)
                 });
-                const data = await response.json().catch(() => ({}));
                 if (day !== dateGen) return null;
                 if (response.ok && data && Array.isArray(data.logs)) return data;
                 alert(`Failed to ${what}: ${data.error || response.status}`);

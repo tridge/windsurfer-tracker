@@ -2939,6 +2939,23 @@ class AdminHTTPHandler(BaseHTTPRequestHandler):
             return
         self._send_json(summary)
 
+    SUBLOG_NAME_MAX = 100
+
+    @classmethod
+    def _sublog_name(cls, name):
+        """A race name trimmed, or None if empty, too long or holding control characters"""
+        name = name.strip() if isinstance(name, str) else ''
+        if not name or len(name) > cls.SUBLOG_NAME_MAX or any(ord(ch) < 32 or 127 <= ord(ch) < 160 for ch in name):
+            return None
+        return name
+
+    @staticmethod
+    def _sublog_taken(entry: dict, name: str, start_ts, end_ts, skip=None) -> bool:
+        """Another sublog of this log has the same start, end and name (the identity
+        pages use for a race)"""
+        return any(i != skip and sl.get('name') == name and sl.get('start_ts') == start_ts
+                   and sl.get('end_ts') == end_ts for i, sl in enumerate(entry.get('sublogs') or []))
+
     @staticmethod
     def _sublog_at(entry: dict, index: int, start_ts, data: dict | None = None):
         """(sublog, None) or (None, (error, status)). start_ts, and end_ts/name if sent
@@ -4237,10 +4254,9 @@ class AdminHTTPHandler(BaseHTTPRequestHandler):
             data = self._read_json_object()
             if data is None:
                 return
-            new_name = data.get('new_name')
-            new_name = new_name.strip() if isinstance(new_name, str) else ''
-            if not new_name:
-                self._send_json({"error": "new_name cannot be empty"}, 400)
+            new_name = self._sublog_name(data.get('new_name'))
+            if new_name is None:
+                self._send_json({"error": f"name must be 1 to {self.SUBLOG_NAME_MAX} characters, without control characters"}, 400)
                 return
             if 'start_ts' not in data or 'name' not in data:
                 self._send_json({"error": "start_ts and name required"}, 400)
@@ -4250,9 +4266,11 @@ class AdminHTTPHandler(BaseHTTPRequestHandler):
                 sublog, err = self._sublog_at(entry, sub, data.get('start_ts'), data)
                 if err:
                     return err
+                if self._sublog_taken(entry, new_name, sublog.get('start_ts'), sublog.get('end_ts'), skip=sub):
+                    return ("Another race with the same times already has that name", 409)
                 old = sublog.get('name', '')
                 sublog['name'] = new_name
-                log(f"[EVENT {eid}] Renamed sublog '{old}' of {log_file} to '{new_name}'")
+                log(f"[EVENT {eid}] Renamed sublog {old!r} of {log_file} to {new_name!r}")
                 return None
             self._edit_log_summary(eid, log_file, edit)
 
@@ -4308,27 +4326,29 @@ class AdminHTTPHandler(BaseHTTPRequestHandler):
                 self._send_json({"error": "name, start_ts, and end_ts required"}, 400)
                 return
             try:
-                name = str(data['name']).strip()
                 start_ts = int(data['start_ts'])
                 end_ts = int(data['end_ts'])
             except (TypeError, ValueError, OverflowError):
                 self._send_json({"error": "start_ts and end_ts must be numbers"}, 400)
                 return
-            if not name:
-                self._send_json({"error": "name cannot be empty"}, 400)
+            name = self._sublog_name(data['name'])
+            if name is None:
+                self._send_json({"error": f"name must be 1 to {self.SUBLOG_NAME_MAX} characters, without control characters"}, 400)
                 return
             if start_ts >= end_ts:
                 self._send_json({"error": "start_ts must be before end_ts"}, 400)
                 return
 
             def edit(entry):
+                if self._sublog_taken(entry, name, start_ts, end_ts):
+                    return ("A race with the same times already has that name", 409)
                 entry.setdefault('sublogs', []).append({
                     'name': name,
                     'start_ts': start_ts,
                     'end_ts': end_ts
                 })
                 entry['sublogs'].sort(key=lambda x: x.get('start_ts', 0))
-                log(f"[EVENT {eid}] Added sublog '{name}' to {log_file}")
+                log(f"[EVENT {eid}] Added sublog {name!r} to {log_file}")
                 return None
             self._edit_log_summary(eid, log_file, edit)
 
