@@ -829,7 +829,7 @@
             const sel = document.getElementById('mark-edit-copy');
             const srcs = copyMarksSources();
             sel.innerHTML = '<option value="">Copy marks from…</option>' +
-                '<option value="current">Current course</option>' + srcs.map((x, i) =>
+                '<option value="current" title="The whole layout: marks, order, pins and finish">Current course (whole layout)</option>' + srcs.map((x, i) =>
                 `<option value="${i}">${escapeHtml(x.sub.name)} (${formatTimeShortInTz(x.sub.start_ts)})</option>`).join('');
         }
 
@@ -843,10 +843,10 @@
             return c && typeof c === 'object' && c.start ? c : null;
         }
 
-        // Positions of matching points (each course's start, marks by number, finish, and
-        // the start/finish pins) from another race's marks as laid, or from the current
-        // course; the rest of this race's course (mark order, comments, pin colours) stays.
-        // Starts an edit, saved with Save.
+        // The current course: its whole layout replaces this race's. Another race's marks as
+        // laid: positions of matching points (each course's start, marks by number, finish,
+        // and the start/finish pins); the rest of this race's course (mark order, comments,
+        // pin colours) stays. Starts an edit, saved with Save.
         async function copyMarksFrom(sel) {
             const v = sel.value;
             sel.value = '';
@@ -872,6 +872,15 @@
             const ed = markEdit && isSameRace(markEdit.race, race) ? markEdit : await startMarkEdit();
             // the selection or edit changed while the course was loading: drop the copy
             if (!ed || markEdit !== ed || !isSameRace(ed.race, selectedRace())) return;
+            if (v === 'current') {
+                // the whole layout (mark order, pins, finish from the start boat, comments...),
+                // as it may have been set up in the course editor for this race
+                const c = JSON.parse(JSON.stringify(srcCourse));
+                ['updated', 'updated_iso', 'saved'].forEach(k => delete c[k]);
+                ed.course = c;
+                refreshCourseDisplay();
+                return;
+            }
             const src = CourseOrder.subCourses(srcCourse);
             const subs = CourseOrder.subCourses(ed.course), multi = subs.length > 1 || src.length > 1;
             let copied = 0, missing = 0;
