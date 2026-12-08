@@ -128,7 +128,7 @@
     <div id="mark-edit-bar" style="display:none">
         <span id="mark-edit-text"></span>
         <button id="mark-edit-start" onclick="startMarkEdit()">Edit marks</button>
-        <select id="mark-edit-copy" onchange="copyMarksFrom(this)" title="Use the marks of the current course, or as laid for another race from this day"></select>
+        <select id="mark-edit-copy" onchange="copyMarksFrom(this)" title="Copy the whole course layout (marks, order, pins, finish) from the current course, or as laid for another race from this day"></select>
         <button id="mark-edit-save" onclick="saveMarkEdit()">Save</button>
         <button id="mark-edit-cancel" onclick="cancelMarkEdit()">Cancel</button>
         <button id="mark-edit-reset" onclick="resetSublogCourse()" title="Show the planned course for this race again">Reset to planned</button>
@@ -829,7 +829,7 @@
             const sel = document.getElementById('mark-edit-copy');
             const srcs = copyMarksSources();
             sel.innerHTML = '<option value="">Copy marks from…</option>' +
-                '<option value="current" title="The whole layout: marks, order, pins and finish">Current course (whole layout)</option>' + srcs.map((x, i) =>
+                '<option value="current">Current course</option>' + srcs.map((x, i) =>
                 `<option value="${i}">${escapeHtml(x.sub.name)} (${formatTimeShortInTz(x.sub.start_ts)})</option>`).join('');
         }
 
@@ -843,24 +843,25 @@
             return c && typeof c === 'object' && c.start ? c : null;
         }
 
-        // The current course: its whole layout replaces this race's. Another race's marks as
-        // laid: positions of matching points (each course's start, marks by number, finish,
-        // and the start/finish pins); the rest of this race's course (mark order, comments,
-        // pin colours) stays. Starts an edit, saved with Save.
+        // Copy a whole course layout (marks, mark order, pins, finish from the start boat,
+        // comments...) into this race's marks as laid, from the current course or another
+        // race's marks as laid. Starts an edit, saved with Save.
         async function copyMarksFrom(sel) {
             const v = sel.value;
             sel.value = '';
             const race = v !== '' ? selectedRace() : null;
             if (!race) return;
-            let srcCourse, srcName, pre = null, snap = null;
-            if (v === 'current') {
-                srcName = 'the current course';
-                // it replaces the whole edit: ask before dropping unsaved changes, and drop the
-                // copy if the marks are moved while it loads
-                pre = markEdit && isSameRace(markEdit.race, race) ? markEdit : null;
-                if (pre && JSON.stringify(pre.course) !== pre.base &&
-                    !confirm('Replace your unsaved changes to the marks with the whole current course?')) return;
-                snap = pre && JSON.stringify(pre.course);
+            const x = v === 'current' ? null : copyMarksSources()[+v];
+            if (v !== 'current' && !x) return;
+            const srcName = x ? x.sub.name : 'the current course';
+            // it replaces the whole edit: ask before dropping unsaved changes, and drop the
+            // copy if the marks are moved while the course loads
+            const pre = markEdit && isSameRace(markEdit.race, race) ? markEdit : null;
+            if (pre && JSON.stringify(pre.course) !== pre.base &&
+                !confirm(`Replace your unsaved changes to the marks with the course from ${srcName}?`)) return;
+            const snap = pre && JSON.stringify(pre.course);
+            let srcCourse = x && x.sub.course;
+            if (!x) {
                 try {
                     srcCourse = await fetchCurrentCourse();
                 } catch (e) {
@@ -869,106 +870,18 @@
                 }
                 if (!isSameRace(race, selectedRace())) return;
                 if (!srcCourse) { alert('There is no current course to copy from'); return; }
-            } else {
-                const x = copyMarksSources()[+v];
-                if (!x) return;
-                srcCourse = x.sub.course;
-                srcName = x.sub.name;
             }
             const ed = markEdit && isSameRace(markEdit.race, race) ? markEdit : await startMarkEdit();
             // the selection or edit changed while the course was loading: drop the copy
             if (!ed || markEdit !== ed || !isSameRace(ed.race, selectedRace())) return;
-            if (v === 'current') {
-                if (pre && (ed !== pre || JSON.stringify(ed.course) !== snap)) {
-                    alert('The marks were changed while the current course was loading, so it was not copied: choose it again');
-                    return;
-                }
-                // the whole layout (mark order, pins, finish from the start boat, comments...),
-                // as it may have been set up in the course editor for this race
-                const c = JSON.parse(JSON.stringify(srcCourse));
-                ['updated', 'updated_iso', 'saved'].forEach(k => delete c[k]);
-                ed.course = c;
-                refreshCourseDisplay();
+            if (pre && (ed !== pre || JSON.stringify(ed.course) !== snap)) {
+                alert(`The marks were changed while the course was loading, so ${srcName} was not copied: choose it again`);
                 return;
             }
-            const src = CourseOrder.subCourses(srcCourse);
-            const subs = CourseOrder.subCourses(ed.course), multi = subs.length > 1 || src.length > 1;
-            let copied = 0, missing = 0;
-            const notes = [];
-            const put = (to, from) => {
-                if (!to) return;
-                if (!from || typeof from.lat !== 'number' || typeof from.lon !== 'number') { missing++; return; }
-                to.lat = from.lat;
-                to.lon = from.lon;
-                copied++;
-            };
-            for (const sc of subs) {
-                const c = sc.course, f = src[sc.index] && src[sc.index].course;
-                put(c.start, f && f.start);
-                (c.marks || []).forEach((m, i) => put(m, f && (f.marks || [])[i]));
-                // a finish line from the start boat moves with the start
-                if (CourseOrder.finishAtStart(c)) { if (f && f.finish) copied++; }
-                else put(c.finish, f && CourseOrder.finishPoint(f));
-                if (!f) continue;
-                // pins: put each where it was laid there (its line turns about the copied
-                // start/finish), as the pin's distance and angle depend on the course's legs;
-                // start first, as a finish can be laid from the middle of the start line
-                for (const [k, w, label] of [['start', 'S', 'start'], ['finish', 'F', 'finish']]) {
-                    const tp = c[k], sp = f[k];
-                    if (!tp || !sp) continue;
-                    const name = multi ? `Course ${sc.letter} ${label} pin` : `${label[0].toUpperCase()}${label.slice(1)} pin`;
-                    const tHas = !!(tp.pin && tp.pin.dist > 0), sHas = !!(sp.pin && sp.pin.dist > 0);
-                    // a finish laid from the start boat on one and not the other: different lines
-                    const tAt = w === 'F' && CourseOrder.finishAtStart(c), sAt = w === 'F' && CourseOrder.finishAtStart(f);
-                    if (tAt !== sAt) {
-                        if (tHas || sHas) notes.push(`${name}: the finish is laid from the start boat ${tAt ? 'here' : 'there'} only, kept as it was`);
-                        continue;
-                    }
-                    if (!sHas) {
-                        if (tHas) notes.push(`${name}: none there, kept as it was`);
-                        continue;
-                    }
-                    if (!tHas) {
-                        notes.push(`${name}: not on this course, not copied`);
-                        continue;
-                    }
-                    const spl = CourseOrder.pinLine(f, w);
-                    const keep = JSON.parse(JSON.stringify(tp.pin));
-                    const fromSrc = () => {
-                        const p = JSON.parse(JSON.stringify(keep));
-                        p.dist = sp.pin.dist;
-                        p.side = sp.pin.side;
-                        if (typeof sp.pin.skew === 'number') p.skew = sp.pin.skew; else delete p.skew;
-                        return p;
-                    };
-                    tp.pin = fromSrc();
-                    if (!spl || !CourseOrder.movePinTo(c, w, { lat: spl.pin.lat, lon: spl.pin.lon }, { keepMark: true, noSnap: true })) {
-                        // can't be solved for (e.g. a short leg): this pin's own settings, else the
-                        // source's, if they put the pin within a metre of where it was there
-                        const near = () => {
-                            const now = spl && CourseOrder.pinLine(c, w);
-                            return !!now && CourseOrder.distanceKm(now.pin, spl.pin) * 1000 <= 1;
-                        };
-                        tp.pin = JSON.parse(JSON.stringify(keep));
-                        if (!near()) {
-                            tp.pin = fromSrc();
-                            if (!near()) {
-                                tp.pin = keep;
-                                notes.push(`${name}: can't be laid on this course's line, kept as it was`);
-                            }
-                        }
-                    }
-                }
-            }
-            const extra = src.reduce((n, s) => n + !!s.course.start + !!s.course.finish +
-                                     (s.course.marks || []).length, 0) - copied;
-            const plural = n => `${n} point${n > 1 ? 's' : ''}`;
-            if (missing) notes.unshift(`${plural(missing)} here had no match there, left as they were`);
-            if (extra) notes.unshift(`${plural(extra)} there had no match here`);
+            const c = JSON.parse(JSON.stringify(srcCourse));
+            ['updated', 'updated_iso', 'saved'].forEach(k => delete c[k]);
+            ed.course = c;
             refreshCourseDisplay();
-            if (notes.length) {
-                alert(`Copied ${copied} positions from ${srcName}. The courses differ:\n- ${notes.join('\n- ')}\n\nCheck them before saving.`);
-            }
         }
 
         // Start editing the selected race's marks as laid: from its marks as laid, else the
