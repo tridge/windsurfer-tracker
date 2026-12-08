@@ -128,7 +128,7 @@
     <div id="mark-edit-bar" style="display:none">
         <span id="mark-edit-text"></span>
         <button id="mark-edit-start" onclick="startMarkEdit()">Edit marks</button>
-        <select id="mark-edit-copy" onchange="copyMarksFrom(this)" title="Use the marks as laid for another race from this day"></select>
+        <select id="mark-edit-copy" onchange="copyMarksFrom(this)" title="Use the marks of the current course, or as laid for another race from this day"></select>
         <button id="mark-edit-save" onclick="saveMarkEdit()">Save</button>
         <button id="mark-edit-cancel" onclick="cancelMarkEdit()">Cancel</button>
         <button id="mark-edit-reset" onclick="resetSublogCourse()" title="Show the planned course for this race again">Reset to planned</button>
@@ -799,23 +799,51 @@
         function updateCopyMarksSelect() {
             const sel = document.getElementById('mark-edit-copy');
             const srcs = copyMarksSources();
-            sel.style.display = srcs.length ? '' : 'none';
-            sel.innerHTML = '<option value="">Copy marks from…</option>' + srcs.map((x, i) =>
+            sel.innerHTML = '<option value="">Copy marks from…</option>' +
+                '<option value="current">Current course</option>' + srcs.map((x, i) =>
                 `<option value="${i}">${escapeHtml(x.sub.name)} (${formatTimeShortInTz(x.sub.start_ts)})</option>`).join('');
         }
 
+        // The current course as saved now (fetched each time: it may have just been edited
+        // in the course editor); null if there's none, rejects if it couldn't be loaded
+        async function fetchCurrentCourse() {
+            const r = await fetch(`${DATA_BASE}course.json`, { cache: 'no-cache' });
+            if (r.status === 404) return null;
+            if (!r.ok) throw new Error(r.status);
+            const c = await r.json();
+            return c && typeof c === 'object' && c.start ? c : null;
+        }
+
         // Positions of matching points (each course's start, marks by number, finish, and
-        // the start/finish pins) from another race's marks as laid; the rest of this race's
-        // course (mark order, comments, pin colours) stays. Starts an edit, saved with Save.
+        // the start/finish pins) from another race's marks as laid, or from the current
+        // course; the rest of this race's course (mark order, comments, pin colours) stays.
+        // Starts an edit, saved with Save.
         async function copyMarksFrom(sel) {
-            const x = copyMarksSources()[+sel.value];
+            const v = sel.value;
             sel.value = '';
-            const race = x && selectedRace();
+            const race = v !== '' ? selectedRace() : null;
             if (!race) return;
+            let srcCourse, srcName;
+            if (v === 'current') {
+                srcName = 'the current course';
+                try {
+                    srcCourse = await fetchCurrentCourse();
+                } catch (e) {
+                    if (isSameRace(race, selectedRace())) alert("Couldn't load the current course: try again");
+                    return;
+                }
+                if (!isSameRace(race, selectedRace())) return;
+                if (!srcCourse) { alert('There is no current course to copy from'); return; }
+            } else {
+                const x = copyMarksSources()[+v];
+                if (!x) return;
+                srcCourse = x.sub.course;
+                srcName = x.sub.name;
+            }
             const ed = markEdit && isSameRace(markEdit.race, race) ? markEdit : await startMarkEdit();
             // the selection or edit changed while the course was loading: drop the copy
             if (!ed || markEdit !== ed || !isSameRace(ed.race, selectedRace())) return;
-            const src = CourseOrder.subCourses(x.sub.course);
+            const src = CourseOrder.subCourses(srcCourse);
             const subs = CourseOrder.subCourses(ed.course), multi = subs.length > 1 || src.length > 1;
             let copied = 0, missing = 0;
             const notes = [];
@@ -891,7 +919,7 @@
             if (extra) notes.unshift(`${plural(extra)} there had no match here`);
             refreshCourseDisplay();
             if (notes.length) {
-                alert(`Copied ${copied} positions from ${x.sub.name}. The courses differ:\n- ${notes.join('\n- ')}\n\nCheck them before saving.`);
+                alert(`Copied ${copied} positions from ${srcName}. The courses differ:\n- ${notes.join('\n- ')}\n\nCheck them before saving.`);
             }
         }
 
