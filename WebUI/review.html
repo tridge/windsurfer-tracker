@@ -869,15 +869,17 @@
                     return;
                 }
                 if (!isSameRace(race, selectedRace())) return;
+                // the edit was cancelled or saved meanwhile: drop the copy; started or changed: drop
+                // it, as it would replace those changes
+                if (markEdit !== pre || (pre && JSON.stringify(pre.course) !== snap)) {
+                    if (markEdit) alert(`The marks were changed while the course was loading, so ${srcName} was not copied: choose it again`);
+                    return;
+                }
                 if (!srcCourse) { alert('There is no current course to copy from'); return; }
             }
-            const ed = markEdit && isSameRace(markEdit.race, race) ? markEdit : await startMarkEdit();
-            // the selection or edit changed while the course was loading: drop the copy
+            const ed = pre || await startMarkEdit();
+            // the selection or edit changed while the race's course was loading: drop the copy
             if (!ed || markEdit !== ed || !isSameRace(ed.race, selectedRace())) return;
-            if (pre && (ed !== pre || JSON.stringify(ed.course) !== snap)) {
-                alert(`The marks were changed while the course was loading, so ${srcName} was not copied: choose it again`);
-                return;
-            }
             const c = JSON.parse(JSON.stringify(srcCourse));
             ['updated', 'updated_iso', 'saved'].forEach(k => delete c[k]);
             ed.course = c;
