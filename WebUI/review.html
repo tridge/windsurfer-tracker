@@ -519,7 +519,7 @@
             } else {
                 // Just disable admin mode, keep password cached for re-enable
                 isAdmin = false;
-                markEdit = null;
+                setMarkEdit(null);
                 updateRaceList();
                 refreshCourseDisplay();
             }
@@ -725,7 +725,7 @@
         function refreshCourseDisplay() {
             const sub = selectedSublogIndex().si >= 0 ? selectedSublog : null;
             if (markEdit && !isSameRace(markEdit.race, selectedRace())) {
-                markEdit = null;  // selection changed: drop the unsaved edit
+                setMarkEdit(null);  // selection changed: drop the unsaved edit
             }
             const course = markEdit ? markEdit.course : (sub && sub.course) || plannedCourse();
             if (course) displayCourse(course, markEdit ? moveCoursePoint : undefined);
@@ -859,7 +859,7 @@
             const pre = markEdit && isSameRace(markEdit.race, race) ? markEdit : null;
             if (pre && JSON.stringify(pre.course) !== pre.base &&
                 !confirm(`Replace your unsaved changes to the marks with the course from ${srcName}?`)) return;
-            const snap = pre && JSON.stringify(pre.course);
+            const snap = pre && JSON.stringify(pre.course), gen = markEditGen;
             let srcCourse = x && x.sub.course;
             if (!x) {
                 try {
@@ -871,7 +871,7 @@
                 if (!isSameRace(race, selectedRace())) return;
                 // the edit was cancelled or saved meanwhile: drop the copy; started or changed: drop
                 // it, as it would replace those changes
-                if (markEdit !== pre || (pre && JSON.stringify(pre.course) !== snap)) {
+                if (markEditGen !== gen || (pre && JSON.stringify(pre.course) !== snap)) {
                     if (markEdit) alert(`The marks were changed while the course was loading, so ${srcName} was not copied: choose it again`);
                     return;
                 }
@@ -922,7 +922,7 @@
             }
             const course = JSON.parse(JSON.stringify(base));
             ['updated', 'updated_iso', 'saved'].forEach(k => delete course[k]);
-            markEdit = { course, race, base: JSON.stringify(course) };   // base: as last loaded or saved
+            setMarkEdit({ course, race, base: JSON.stringify(course) });   // base: as last loaded or saved
             refreshCourseDisplay();
             // bring all the points into view to drag them
             const pts = courseMarkers.map(m => m.getLatLng());
@@ -934,7 +934,7 @@
 
         function cancelMarkEdit() {
             markEditReq++;   // and any edit still loading
-            markEdit = null;
+            setMarkEdit(null);
             refreshCourseDisplay();
         }
 
@@ -956,7 +956,7 @@
             }
             if (!summary) return;
             // changes made while saving (a drag, another copy) stay in the edit, to save again
-            if (markEdit === ed && JSON.stringify(ed.course) === sent) markEdit = null;
+            if (markEdit === ed && JSON.stringify(ed.course) === sent) setMarkEdit(null);
             else ed.base = sent;
             applySummaryUpdate(summary);
         }
@@ -1398,7 +1398,9 @@
         const plannedCourses = new Map();  // planned course by time ('current' when legacy), null if none
         let dateGen = 0;               // bumped on each date change
         let courseGen = 0;             // bumped on each date/log selection: loads for an older one are ignored
-        let markEdit = null;           // Admin mark edit: {course, logFile, startTs}
+        let markEdit = null;           // Admin mark edit: {course, race, base}
+        let markEditGen = 0;           // changes each time an edit starts or ends
+        function setMarkEdit(ed) { markEdit = ed; markEditGen++; }
         let batteryGraphMetric = 'pct';  // battery graph y-axis: 'pct' or 'volt' (corrected bat_v)
 
         // Expand log entry - handles both old format (lat/lon direct) and new format (pos array)
