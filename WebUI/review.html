@@ -572,44 +572,43 @@
                     body: JSON.stringify({ name, start_ts: startTs, end_ts: endTs })
                 });
 
+                const data = await response.json();
+                if (day !== dateGen) return;
                 if (response.ok) {
-                    applySummaryUpdate(await response.json(), day);
+                    applySummaryUpdate(data, day);
                     alert(`Race "${name}" added successfully`);
                 } else {
-                    const error = await response.json();
-                    alert(`Failed to add race: ${error.error || 'Unknown error'}`);
+                    alert(`Failed to add race: ${data.error || 'Unknown error'}`);
                 }
             } catch (e) {
-                alert(`Failed to add race: ${e.message}`);
+                if (day === dateGen) alert(`Failed to add race: ${e.message}`);
             }
         }
 
         async function deleteSublog(logFile, sublogIndex) {
+            const day = dateGen, summary = currentSummary;
+            const log = summary && summary.logs.find(l => l.file === logFile);
+            const sub = log && (log.sublogs || [])[sublogIndex];
+            if (!sub || !Number.isFinite(sub.start_ts) || !Number.isFinite(sub.end_ts) ||
+                typeof sub.name !== 'string' || !sub.name.trim()) return;
+            const q = new URLSearchParams({ start_ts: sub.start_ts, end_ts: sub.end_ts, name: sub.name });
             if (!confirm('Delete this race marker?')) return;
 
             try {
-                // say which race, so a page that's out of date can't delete a different one
-                const log = currentSummary && currentSummary.logs.find(l => l.file === logFile);
-                const sub = log && (log.sublogs || [])[sublogIndex];
-                const id = sub ? Object.fromEntries(Object.entries({ start_ts: sub.start_ts, end_ts: sub.end_ts, name: sub.name })
-                    .filter(([, v]) => v !== undefined && v !== null)) : null;
-                const q = id ? '?' + new URLSearchParams(id) : '';
-                const day = dateGen, wasSelected = logFile === currentLogFile && isSameSub(sub, selectedSublog);
-                const response = await fetch(`/api/event/${EVENT_ID}/log/${encodeURIComponent(logFile)}/sublog/${sublogIndex}${q}`, {
+                const response = await fetch(`/api/event/${EVENT_ID}/log/${encodeURIComponent(logFile)}/sublog/${sublogIndex}?${q}`, {
                     method: 'DELETE',
                     headers: { 'X-Admin-Password': getAdminPassword() }
                 });
-
+                const data = await response.json();
+                if (day !== dateGen) return;
                 if (response.ok) {
-                    applySummaryUpdate(await response.json(), day);   // a deleted race's marks as laid go too
-                    // the race being viewed: back to the whole log
-                    if (wasSelected && day === dateGen && logFile === currentLogFile && isSameSub(sub, selectedSublog)) clearSublogTimeRange();
+                    applySummaryUpdate(data, day);
+                    if (currentSummary === data && selectedSublog && selectedSublogIndex().si < 0) clearSublogTimeRange();
                 } else {
-                    const error = await response.json();
-                    alert(`Failed to delete race: ${error.error || 'Unknown error'}`);
+                    alert(`Failed to delete race: ${data.error || 'Unknown error'}`);
                 }
             } catch (e) {
-                alert(`Failed to delete race: ${e.message}`);
+                if (day === dateGen) alert(`Failed to delete race: ${e.message}`);
             }
         }
 
@@ -619,7 +618,7 @@
                 `title="${hidden ? 'Show in the list for everyone again' : 'Leave out of the list for non-admins (the log data itself stays public)'}">${hidden ? 'Unhide' : 'Hide'}</button>`;
         }
 
-        // POST an admin edit of a log's summary entry; the updated summary, or null after an alert
+        // POST an admin edit of a log's summary entry; the updated summary, or null on failure or a date change
         async function postLogAdmin(logFile, path, body, what) {
             const day = dateGen;
             try {
@@ -629,10 +628,11 @@
                     body: JSON.stringify(body)
                 });
                 const data = await response.json().catch(() => ({}));
-                if (response.ok && data && Array.isArray(data.logs)) return day === dateGen ? data : null;   // null: for another day
+                if (day !== dateGen) return null;
+                if (response.ok && data && Array.isArray(data.logs)) return data;
                 alert(`Failed to ${what}: ${data.error || response.status}`);
             } catch (e) {
-                alert(`Failed to ${what}: ${e.message}`);
+                if (day === dateGen) alert(`Failed to ${what}: ${e.message}`);
             }
             return null;
         }
@@ -1018,9 +1018,11 @@
             rangeStartTime = sliderMinTime;
             rangeEndTime = sliderMaxTime;
             updateSliderEndpoints();
-            updateSliderRange();
             updateTimeDisplay();
             resetPlaybackPosition();
+            setPlaybackCheckboxesVisible(false);
+            clearPlaybackPopups();
+            highlightSelection();
             redrawAll();
             refreshCourseDisplay();
         }
@@ -1958,6 +1960,7 @@
             const logDate = `${dateParts[0]}_${dateParts[1]}_${dateParts[2]}`;
 
             // Clear previous state
+            document.getElementById('race-list').replaceChildren();
             currentSummary = null;
             currentLogFile = null;
             currentLogStartTs = null;

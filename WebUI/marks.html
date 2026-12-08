@@ -37,7 +37,7 @@
         #main > .readout { grid-area: readout; }
         .footl { grid-area: foot; min-width: 0; display: flex; flex-direction: column; gap: 6px; align-self: end; }
         #main > .modes { grid-area: modes; align-self: end; }
-        body.mapmode #main { flex: none; }
+        body.mapmode #main, body.mapmode .footl { display: contents; }
         @media (orientation: landscape) { #main { grid-template-areas: "readout modes" "foot modes"; } }
         .btn.mode { padding: 0; display: flex; align-items: center; justify-content: center; }
         .btn.mode svg { width: 30px; height: 30px; }
@@ -584,7 +584,7 @@
 
     function onPosErr(e) {
         gpsError = { code: e.code, message: e.message };
-        if (e.code === 1) { fix = null; onStation = false; showHelp(); }   // permission gone: nothing to steer by
+        if (e.code === 1) { fix = null; boatHdg = 0; onStation = false; showHelp(); }   // permission gone: nothing to steer by
         update();
     }
 
@@ -1000,7 +1000,7 @@
                 el.innerHTML = '<div class="mapmsg">The map couldn\'t load (no connection?). Tap the map button to try again.</div>';
                 return;
             }
-            if (map || mode !== 'map') return;
+            if (map || mode !== 'map' || pending || !mapShown()) return;
             el.innerHTML = '';
             map = L.map(el, { zoomControl: true, attributionControl: true, zoomSnap: 0.25 });
             L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
@@ -1144,7 +1144,7 @@
                 else mapLine.setLatLngs([bp, tp]);
             }
         }
-        if (!fix && mapBoat) { map.removeLayer(mapBoat); mapBoat = null; boatHdg = 0; }
+        if (!fix && mapBoat) { map.removeLayer(mapBoat); mapBoat = null; }
         if ((!fix || !tp) && mapLine) { map.removeLayer(mapLine); mapLine = null; }
         const tk = `${trailVer}|${mapCourse === null ? '' : mapCourseBounds && mapCourseBounds.getCenter().lng}`;
         if (tk !== mapTrailKey) {
