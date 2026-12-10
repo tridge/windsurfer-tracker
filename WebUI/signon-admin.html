@@ -381,22 +381,92 @@ async function kiosksView(created) {
 
 // ---------------- sailors ----------------
 
+// read a CSV file as text: UTF-8, else Windows-1252 (Excel's usual "CSV" encoding)
+async function readCsvFile(file) {
+    const buf = await file.arrayBuffer();
+    try { return new TextDecoder('utf-8', { fatal: true }).decode(buf); } catch (e) { /* not UTF-8 */ }
+    return new TextDecoder('windows-1252').decode(buf);
+}
+
 async function sailors(note) {
     let r;
     try { r = await call('/sailors'); } catch (e) { if (e.message === 'unauthorized') return; return main.replaceChildren(tabs(), msg('err', 'No connection.')); }
     if (!r.ok) return main.replaceChildren(tabs(), msg('err', r.data.error || 'Error'));
-    const list = r.data.sailors;
+    const { sailors: list, lists } = r.data;
+    const listName = Object.fromEntries(lists.map(l => [l.id, l.name]));
     const importBox = h('div');
-    const file = h('input', { type: 'file', accept: '.csv,text/csv' });
-    file.onchange = async () => {
-        if (!file.files[0]) return;
-        importPreview(await file.files[0].text(), importBox);
+
+    // ---- lists ----
+    const uploadInto = (lst) => {
+        const file = h('input', { type: 'file', accept: '.csv,text/csv,text/plain', style: 'display:none' });
+        file.onchange = async () => {
+            if (!file.files[0]) return;
+            importPreview({ text: await readCsvFile(file.files[0]), filename: file.files[0].name, list: lst }, importBox);
+            importBox.scrollIntoView({ behavior: 'smooth' });
+        };
+        return [file, h('button', { class: 'small secondary', onclick: () => file.click() }, 'Upload update')];
+    };
+    const listRows = lists.map(l => {
+        const on = h('input', { type: 'checkbox', checked: !!l.enabled, title: 'Sailors in this list can sign on' });
+        on.onchange = once(async () => {
+            on.disabled = true;
+            const u = await call(`/lists/${l.id}/update`, { enabled: on.checked });
+            sailors(u.ok ? `${l.name}: ${on.checked ? 'switched on' : 'switched off'}.` : (u.data.error || 'Error'));
+        });
+        const rename = once(async () => {
+            const name = window.prompt('New name for this list:', l.name);
+            if (!name || name === l.name) return;
+            const u = await call(`/lists/${l.id}/update`, { name });
+            sailors(u.ok ? `Renamed to ${u.data.name}.` : (u.data.error || 'Error'));
+        });
+        const del = once(async () => {
+            if (!window.confirm(`Delete the list "${l.name}" and its ${l.active + l.withdrawn} sailors? ` +
+                                'Sailors who have signed on or off keep their records.')) return;
+            const u = await call(`/lists/${l.id}/delete`, {});
+            sailors(u.ok ? `Deleted ${u.data.deleted} (${u.data.sailors} sailors${u.data.kept_with_records ? `, ${u.data.kept_with_records} kept for their sign-on records` : ''}).` : (u.data.error || 'Error'));
+        });
+        return h('tr', {},
+            h('td', {}, h('label', { class: 'row', style: 'margin:0' }, on, h('b', {}, l.name))),
+            h('td', {}, `${l.active}`, l.withdrawn ? h('span', { class: 'muted' }, ` (+${l.withdrawn} withdrawn)`) : ''),
+            h('td', { class: 'muted' }, new Date(l.updated * 1000).toLocaleDateString(), l.filename ? ` · ${l.filename}` : ''),
+            h('td', {}, h('div', { class: 'row', style: 'margin:0' }, ...uploadInto(l),
+              h('button', { class: 'small secondary', onclick: rename }, 'Rename'),
+              h('button', { class: 'small danger', onclick: del }, 'Delete'))));
+    });
+    const newName = h('input', { placeholder: 'New list name, e.g. PYC Members', size: 28, maxlength: 60 });
+    const newFile = h('input', { type: 'file', accept: '.csv,text/csv,text/plain' });
+    const newOut = h('div');
+    newFile.onchange = async () => {
+        if (!newFile.files[0]) return;
+        if (!newName.value.trim()) newName.value = newFile.files[0].name.replace(/\.[^.]*$/, '').replace(/[_]+/g, ' ').slice(0, 60);
+        newOut.replaceChildren();
+        importPreview({ text: await readCsvFile(newFile.files[0]), filename: newFile.files[0].name, newName: newName.value.trim() }, importBox);
     };
     const template = async () => {
         const t = await fetch(`${API}/template.csv`, { headers: { 'X-Admin-Password': password } });
         const a = h('a', { href: URL.createObjectURL(await t.blob()), download: 'sailors-template.csv' });
         document.body.appendChild(a); a.click(); a.remove();
     };
+
+    // ---- sailors ----
+    const filt = h('select', {}, h('option', { value: '' }, 'All lists'), lists.map(l => h('option', { value: l.id }, l.name)));
+    const search = h('input', { type: 'search', placeholder: 'Find sailor', size: 22 });
+    const tbody = h('tbody');
+    const countEl = h('span', { class: 'muted' });
+    const editBox = h('div');
+    const drawSailors = () => {
+        const rows = list.filter(s => (!filt.value || s.list_id === filt.value) && (!search.value.trim() || SignonUtil.matches(s, search.value)
+            || (s.member_id || '').includes(search.value.trim())));
+        countEl.textContent = `${rows.length} shown`;
+        tbody.replaceChildren(...rows.slice(0, 300).map(s => h('tr', {},
+            h('td', {}, s.name), h('td', {}, s.sail_number), h('td', { class: 'muted' }, s.member_id || ''),
+            h('td', {}, s.phone), h('td', {}, [s.emergency_name, s.emergency_phone].filter(Boolean).join(' ')),
+            h('td', { class: 'muted' }, s.list_name || ''), h('td', {}, s.status === 'active' ? '' : s.status),
+            h('td', {}, h('button', { class: 'small secondary', onclick: () => editSailor(s, editBox, lists) }, 'Edit')))),
+            rows.length > 300 ? h('tr', {}, h('td', { colspan: 8, class: 'muted' }, `… ${rows.length - 300} more, use Find`)) : '');
+    };
+    filt.onchange = drawSailors;
+    search.addEventListener('input', drawSailors);
     const purge = async () => {
         const typed = window.prompt('This deletes every sailor\'s phone and emergency contact for this event ' +
                                     '(names, sail numbers and sign-on records stay). Type DELETE to confirm.');
@@ -404,80 +474,112 @@ async function sailors(note) {
         const r = await call('/sailors/purge-contacts', {});
         sailors(r.ok ? `Contact details deleted for ${r.data.purged} sailors.` : (r.data.error || 'Error'));
     };
-    const editBox = h('div');
-    const active = list.filter(s => s.status === 'active').length;
+
     main.replaceChildren(tabs(), note ? msg('ok', note) : '',
-        h('div', { class: 'card' }, h('h2', {}, 'Upload sailors (CSV)'),
-          h('div', { class: 'muted' }, 'Columns: Name (or First Name + Last Name), Sail Number, Phone, Emergency Contact, ' +
-                                       'Emergency Phone. Re-uploading updates matching sailors and adds new ones.'),
-          h('div', { class: 'row' }, file, h('button', { class: 'secondary small', onclick: template }, 'Download template')),
-          importBox),
+        h('div', { class: 'card' }, h('h2', {}, 'Sailor lists'),
+          h('div', { class: 'muted' }, 'Only sailors in lists that are ticked can sign on, e.g. tick PYC Members for a club ' +
+                                       'race, WCAA for a state or national event. Someone in two ticked lists is shown once.'),
+          lists.length ? h('table', {}, h('thead', {}, h('tr', {}, ['List (ticked: can sign on)', 'Sailors', 'Uploaded', ''].map(x => h('th', {}, x)))),
+            h('tbody', {}, listRows)) : msg('info', 'No lists yet: add one below.'),
+          h('h2', { style: 'margin-top:14px' }, 'Add a list from a CSV'),
+          h('div', { class: 'muted' }, 'Most member and entry exports work (e.g. Revolutionise SPORT member reports): the ' +
+                                       'name, sail number, member number, phone and emergency contact columns are found ' +
+                                       'automatically, and you can change them in the preview. Other columns are not kept.'),
+          h('div', { class: 'row' }, newName, newFile, h('button', { class: 'small secondary', onclick: template }, 'Download template')),
+          newOut, importBox),
         h('div', { class: 'card' },
           h('div', { class: 'row', style: 'justify-content:space-between' },
-            h('h2', { style: 'margin:0' }, `Sailors (${active} active${list.length > active ? `, ${list.length - active} withdrawn` : ''})`),
-            h('div', { class: 'row' }, h('button', { class: 'small', onclick: () => editSailor({}, editBox) }, 'Add sailor'),
+            h('h2', { style: 'margin:0' }, 'Sailors'),
+            h('div', { class: 'row' }, filt, search, countEl,
+              h('button', { class: 'small', onclick: () => editSailor({}, editBox, lists) }, 'Add sailor'),
               h('button', { class: 'small danger', onclick: purge }, 'Delete contact data'))),
           editBox,
-          h('table', {}, h('thead', {}, h('tr', {}, ['Name', 'Sail', 'Phone', 'Emergency contact', 'Status', ''].map(x => h('th', {}, x)))),
-            h('tbody', {}, list.map(s => h('tr', {},
-                h('td', {}, s.name), h('td', {}, s.sail_number), h('td', {}, s.phone),
-                h('td', {}, [s.emergency_name, s.emergency_phone].filter(Boolean).join(' ')),
-                h('td', {}, s.status), h('td', {}, h('button', { class: 'small secondary', onclick: () => editSailor(s, editBox) }, 'Edit'))))))));
+          h('table', {}, h('thead', {}, h('tr', {}, ['Name', 'Sail', 'Member no.', 'Phone', 'Emergency contact', 'List', 'Status', ''].map(x => h('th', {}, x)))),
+            tbody)));
+    drawSailors();
 }
 
-function editSailor(s, box) {
+function editSailor(s, box, lists) {
     const f = {};
     const field = (k, label, size) => (f[k] = h('input', { value: s[k] || '', placeholder: label, size }));
     const status = h('select', {}, ['active', 'withdrawn'].map(x => h('option', { value: x, selected: (s.status || 'active') === x }, x)));
+    const listSel = s.id ? null : h('select', {}, lists.length ? lists.map(l => h('option', { value: l.id }, l.name))
+                                                               : h('option', { value: '' }, 'Added by hand (new list)'));
     const out = h('div');
     const save = async () => {
         const body = { id: s.id, status: status.value };
         for (const k in f) body[k] = f[k].value;
+        if (listSel && listSel.value) body.list_id = listSel.value;
         const r = await call('/sailors/save', body);
         if (!r.ok) return out.replaceChildren(msg('err', r.data.error || 'Error'));
         sailors(`Saved ${r.data.name}.`);
     };
     box.replaceChildren(h('div', { class: 'card', style: 'background:#f8f9f9' },
-        h('div', { class: 'row' }, field('name', 'Name', 24), field('sail_number', 'Sail number', 10), field('phone', 'Phone', 14)),
-        h('div', { class: 'row' }, field('emergency_name', 'Emergency contact', 20), field('emergency_phone', 'Emergency phone', 14), status),
+        h('div', { class: 'row' }, field('name', 'Name', 24), field('sail_number', 'Sail number', 10),
+          field('member_id', 'Member number', 12), field('phone', 'Phone', 14)),
+        h('div', { class: 'row' }, field('emergency_name', 'Emergency contact', 20), field('emergency_phone', 'Emergency phone', 14),
+          status, listSel ? ['List', listSel] : ''),
         h('div', { class: 'row' }, h('button', { onclick: once(save) }, s.id ? 'Save' : 'Add'),
           h('button', { class: 'secondary', onclick: () => box.replaceChildren() }, 'Cancel')), out));
 }
 
-async function importPreview(text, box) {
-    const r = await call('/sailors/import', { csv: text });
-    if (!r.ok) return box.replaceChildren(msg('err', r.data.error || 'Error'));
+// preview a CSV for a list (src.list: existing list, src.newName: a new one), with the
+// columns it found (each can be changed, which previews again)
+async function importPreview(src, box, mapping) {
+    const body = { csv: src.text, filename: src.filename, mapping };
+    if (src.list) body.list_id = src.list.id; else body.list_name = src.newName;
+    box.replaceChildren(msg('info', 'Reading the file…'));
+    const r = await call('/sailors/import', body);
+    if (!r.ok) {
+        if (r.data && r.data.headers) return; // not returned on error
+        return box.replaceChildren(msg('err', r.data.error || 'Error'),
+                                   h('button', { class: 'secondary', onclick: () => box.replaceChildren() }, 'Cancel'));
+    }
     const p = r.data;
     const decisions = {};
     const withdraw = h('input', { type: 'checkbox' });
     const counts = p.rows.reduce((a, x) => { a[x.match] = (a[x.match] || 0) + 1; return a; }, {});
     const out = h('div');
-    const commit = async () => {
-        for (const x of p.rows.filter(x => x.match === 'possible')) {
-            if (!decisions[x.line]) return out.replaceChildren(msg('err', `Line ${x.line} (${x.name}): choose a match, new or skip.`));
-        }
-        const c = await call('/sailors/import', { csv: text, commit: true, revision: p.revision, decisions,
-                                                  withdraw_missing: withdraw.checked });
-        if (!c.ok) return out.replaceChildren(msg('err', c.data.error || 'Error'));
-        sailors(`Imported: ${c.data.added} added, ${c.data.updated} updated, ${c.data.withdrawn} withdrawn, ${c.data.skipped} skipped.`);
-    };
     const label = { new: 'new', update: 'update', same: 'no change', possible: 'possible match' };
-    // sailors not in the file and not chosen as a match below would be withdrawn
     const missingText = h('span');
     const updateMissing = () => {
         const chosen = new Set(Object.values(decisions));
         const m = p.missing.filter(x => !chosen.has(x.id));
-        missingText.textContent = `Withdraw the ${m.length} sailor(s) not in this file: ` +
+        missingText.textContent = `Withdraw the ${m.length} sailor(s) of this list not in the file: ` +
             m.map(x => x.name).slice(0, 10).join(', ') + (m.length > 10 ? '…' : '');
     };
     updateMissing();
-    box.replaceChildren(
-        h('div', { class: 'muted' }, 'Columns used: ' + Object.entries(p.mapping).map(([k, v]) => `${v} → ${k}`).join(', ')),
-        p.errors.length ? msg('err', p.errors.join('; ')) : '',
-        msg('info', Object.entries(counts).map(([k, n]) => `${n} ${label[k]}`).join(', ') || 'No rows'),
-        h('table', {}, h('thead', {}, h('tr', {}, ['Line', 'Name', 'Sail', 'Phone', 'Emergency', 'Result'].map(x => h('th', {}, x)))),
-          h('tbody', {}, p.rows.filter(x => x.match !== 'same').map(x => h('tr', {},
-            h('td', {}, x.line), h('td', {}, x.name), h('td', {}, x.sail_number), h('td', {}, x.phone),
+    // column choices: changing one previews again with the new mapping
+    const mapSel = Object.entries(p.fields).map(([k, lab]) => {
+        const sel = h('select', {}, h('option', { value: '' }, '— not used —'),
+            p.headers.map((hd, i) => h('option', { value: i, selected: p.mapping[k] === i }, hd || `(column ${i + 1})`)));
+        sel.onchange = () => {
+            const m = {};
+            for (const [kk, s2] of mapSel) if (s2.value !== '') m[kk] = parseInt(s2.value, 10);
+            importPreview(src, box, m);
+        };
+        return [k, sel, lab];
+    });
+    const commit = async () => {
+        for (const x of p.rows.filter(x => x.match === 'possible')) {
+            if (!decisions[x.line]) return out.replaceChildren(msg('err', `Line ${x.line} (${x.name}): choose a match, new or skip.`));
+        }
+        const c = await call('/sailors/import', { ...body, mapping: p.mapping, commit: true, revision: p.revision, decisions,
+                                                  withdraw_missing: withdraw.checked });
+        if (!c.ok) return out.replaceChildren(msg('err', c.data.error || 'Error'));
+        sailors(`${p.list.name}: ${c.data.added} added, ${c.data.updated} updated, ${c.data.withdrawn} withdrawn, ${c.data.skipped} skipped.`);
+    };
+    const shown = p.rows.filter(x => x.match !== 'same');
+    box.replaceChildren(h('div', { class: 'card', style: 'background:#f8f9f9' },
+        h('h2', {}, src.list ? `Update "${p.list.name}" from ${src.filename}` : `New list "${p.list.name}" from ${src.filename}`),
+        h('div', { class: 'muted' }, 'Columns used (change any that are wrong):'),
+        h('div', { class: 'row' }, mapSel.map(([k, sel, lab]) => h('label', { class: 'row', style: 'margin:0 10px 0 0' }, `${lab}:`, sel))),
+        p.swapped ? h('div', { class: 'muted' }, 'Names were "Last, First", turned round to "First Last".') : '',
+        p.warnings.length ? msg('warn', `${p.warnings.length} row(s) skipped: ` + p.warnings.slice(0, 10).join('; ') + (p.warnings.length > 10 ? '…' : '')) : '',
+        msg('info', `${p.rows.length} sailors: ` + (Object.entries(counts).map(([k, n]) => `${n} ${label[k]}`).join(', ') || 'none')),
+        shown.length ? h('table', {}, h('thead', {}, h('tr', {}, ['Line', 'Name', 'Sail', 'Member no.', 'Phone', 'Emergency', 'Result'].map(x => h('th', {}, x)))),
+          h('tbody', {}, shown.slice(0, 200).map(x => h('tr', {},
+            h('td', {}, x.line), h('td', {}, x.name), h('td', {}, x.sail_number), h('td', { class: 'muted' }, x.member_id), h('td', {}, x.phone),
             h('td', {}, [x.emergency_name, x.emergency_phone].filter(Boolean).join(' ')),
             h('td', {}, x.match === 'possible' ? (() => {
                 const sel = h('select', { onchange: () => { decisions[x.line] = sel.value; updateMissing(); } },
@@ -485,10 +587,11 @@ async function importPreview(text, box) {
                     x.candidates.map(c => h('option', { value: c.id }, `Same as ${c.name} ${c.sail_number}`)),
                     h('option', { value: 'new' }, 'New sailor'), h('option', { value: 'skip' }, 'Skip'));
                 return sel;
-            })() : label[x.match] + (x.changes && x.changes.length ? ` (${x.changes.join(', ')})` : '')))))),
+            })() : label[x.match] + (x.changes && x.changes.length ? ` (${x.changes.join(', ')})` : '')))),
+            shown.length > 200 ? h('tr', {}, h('td', { colspan: 7, class: 'muted' }, `… and ${shown.length - 200} more`)) : '')) : '',
         p.missing.length ? h('label', { class: 'row' }, withdraw, missingText) : '',
-        h('div', { class: 'row' }, h('button', { onclick: once(commit), disabled: p.errors.length > 0 }, 'Import'),
-          h('button', { class: 'secondary', onclick: () => box.replaceChildren() }, 'Cancel')), out);
+        h('div', { class: 'row' }, h('button', { onclick: once(commit), disabled: !p.rows.length }, src.list ? 'Update list' : 'Add list'),
+          h('button', { class: 'secondary', onclick: () => box.replaceChildren() }, 'Cancel')), out));
 }
 
 start();
