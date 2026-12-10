@@ -8,7 +8,7 @@
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
     <link rel="stylesheet" href="css/common.css?v=192905ff" />
     <link rel="stylesheet" href="css/graphs.css?v=321b758e" />
-    <link rel="stylesheet" href="css/review.css?v=4e861928" />
+    <link rel="stylesheet" href="css/review.css?v=a43f961d" />
     <link rel="stylesheet" href="js/flatpickr/flatpickr.min.css?v=1b34a425" />
     <script src="slugs.js"></script>
     <script src="js/event-id.js?v=479625f6"></script>
@@ -25,13 +25,13 @@
                 <p id="eventModalDescription"></p>
             </div>
             <div class="event-modal-footer">
-                <a href="index.html">← Back to Events List</a>
+                <a href="home.html" id="eventModalHome">← Back to Home</a>
             </div>
         </div>
     </div>
 
     <div id="controls">
-        <a id="live-link" href="event.html" style="color:white;text-decoration:none;padding:8px 12px;background:#27ae60;border-radius:4px;margin-right:10px;">←<span class="live-label"> Live Tracking</span></a>
+        <a id="live-link" href="home.html" title="Event home" aria-label="Event home" style="color:white;text-decoration:none;padding:6px 10px;background:#27ae60;border-radius:4px;margin-right:10px;font-size:17px;line-height:1;">🏠</a>
         <span class="event-header-name" id="eventHeaderName" onclick="showEventModal()" title="Click for event details"></span>
         <input type="text" id="date-picker" class="date-picker" readonly placeholder="Select date">
         <!-- Phone layout: races/sailors sheet and the overflow menu (hidden on desktop) -->
@@ -6695,11 +6695,9 @@
         document.getElementById('export-csv').addEventListener('click', exportToCSV);
         document.getElementById('export-geojson').addEventListener('click', exportToGeoJSON);
 
-        // Update live tracking link to include event ID
-        const liveLink = document.getElementById('live-link');
-        if (liveLink) {
-            liveLink.href = EventId.href('event.html');
-        }
+        // event home (header button and event info)
+        document.getElementById('live-link').href = EventId.href('home.html');
+        document.getElementById('eventModalHome').href = EventId.href('home.html');
 
         // ---- Phone layout ----
         // The header and playback bar heights vary (safe areas, rotation, text), so the map,
