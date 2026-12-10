@@ -55,18 +55,7 @@
             border-bottom: 1px solid #333;
             color: #fff;
         }
-        #sidebar .back-link {
-            padding: 8px 16px;
-            border-bottom: 1px solid #333;
-            font-size: 13px;
-        }
-        #sidebar .back-link a {
-            color: #88aaff;
-            text-decoration: none;
-        }
-        #sidebar .back-link a:hover {
-            text-decoration: underline;
-        }
+        .home-ctl a { font-size: 17px; line-height: 30px; text-decoration: none; }
         .course-list {
             flex: 1;
             overflow-y: auto;
@@ -581,9 +570,6 @@
 <body>
     <div id="sidebar">
         <h2>Courses Preview</h2>
-        <div class="back-link">
-            <a id="backLink" href="event.html">← Back to Live Tracker</a>
-        </div>
         <div class="course-list" id="courseList">
             <div class="no-courses">Loading courses...</div>
         </div>
@@ -950,12 +936,19 @@
         // course `letter` of a course file as shown: drawn with the chosen order
         const shownSub = (file, letter) => CourseOrder.subCourse(CourseOrder.forRoute(file, orderChoice), letter);
 
-        // Update back link with eid
-        document.getElementById('backLink').href = EventId.href('event.html');
         document.getElementById('menuLiveLink').href = EventId.href('event.html');
 
-        // Map setup
-        const map = L.map('map', { zoomControl: true });
+        // Map setup: event home at the top of the top-left controls, then zoom, then race information
+        const map = L.map('map', { zoomControl: false });
+        new (L.Control.extend({
+            onAdd() {
+                const el = L.DomUtil.create('div', 'leaflet-control leaflet-bar home-ctl');
+                el.innerHTML = `<a href="${EventId.href('home.html')}" title="Event home" aria-label="Event home">🏠</a>`;
+                L.DomEvent.disableClickPropagation(el);
+                return el;
+            }
+        }))({ position: 'topleft' }).addTo(map);
+        L.control.zoom({ position: 'topleft' }).addTo(map);
         // Race information (i) under the zoom buttons; the panel opens in its place
         const raceInfoCtl = new (L.Control.extend({
             onAdd() {

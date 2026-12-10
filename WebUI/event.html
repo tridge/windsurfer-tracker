@@ -281,8 +281,10 @@
             font-size: 12px;
         }
         
+        a.connection-status { color: inherit; text-decoration: none; font-size: 14px; font-weight: 600; }
         .connection-ok { border-left: 4px solid #22c55e; }
         .connection-error { border-left: 4px solid #ef4444; }
+        .connection-warning { border-left: 4px solid #f59e0b; }
         
         /* Scale control styling */
         .custom-scale {
@@ -1159,9 +1161,8 @@
 <body>
     <div id="map"></div>
     
-    <div class="connection-status connection-ok" id="connectionStatus">
-        Connected
-    </div>
+    <!-- event home; its border shows the connection (green ok, red error) -->
+    <a class="connection-status connection-ok" id="connectionStatus" href="home.html" title="Event home">🏠 Home</a>
     
     <div class="info-panel">
         <div class="panel-header" onclick="togglePanel()">
@@ -1269,7 +1270,7 @@
                 <p id="eventModalDescription"></p>
             </div>
             <div class="event-modal-footer">
-                <a href="index.html">← Back to Events List</a>
+                <a href="home.html" id="eventModalHome">← Back to Home</a>
             </div>
         </div>
     </div>
@@ -1393,13 +1394,6 @@
         <div class="menu-item" onclick="showAbout()">
             <span>ℹ️</span>
             <span>About</span>
-        </div>
-        <div class="menu-divider" style="height:1px;background:#ddd;margin:8px 0;"></div>
-        <div class="menu-item" id="menuEvents">
-            <a href="index.html">
-                <span>📋</span>
-                <span>Back to Events</span>
-            </a>
         </div>
     </div>
 
@@ -1859,6 +1853,14 @@
         let showLabels = localStorage.getItem('showLabels') !== 'false';
         let showTails = localStorage.getItem('showTails') !== 'false';
         const sailorTails = {};  // Polylines for position tails (last 20 seconds)
+
+        // the home button doubles as the connection indicator (and the hint while placing a mark)
+        function setConnStatus(kind, text) {
+            const el = document.getElementById('connectionStatus');
+            el.textContent = text || (kind === 'error' ? '🏠 Home · no connection' : '🏠 Home');
+            el.className = `connection-status connection-${kind}`;
+            el.style.pointerEvents = kind === 'warning' ? 'none' : '';    // a hint, not a link, while placing
+        }
 
         function showAbout() {
             document.getElementById('about-modal').classList.add('show');
@@ -3812,8 +3814,7 @@
             document.getElementById('map').style.cursor = 'crosshair';
 
             // Show status message
-            document.getElementById('connectionStatus').textContent = 'Click to place marker, Esc to cancel';
-            document.getElementById('connectionStatus').className = 'connection-status connection-warning';
+            setConnStatus('warning', 'Click to place marker, Esc to cancel');
 
             // Add event listeners
             map.on('mousemove', updateMovePreview);
@@ -3938,8 +3939,7 @@
             document.getElementById('map').style.cursor = '';
 
             // Restore status
-            document.getElementById('connectionStatus').textContent = 'Connected';
-            document.getElementById('connectionStatus').className = 'connection-status connection-ok';
+            setConnStatus('ok');
         }
 
         function handleMoveKeydown(e) {
@@ -5129,13 +5129,11 @@
                 document.getElementById('lastUpdate').textContent = 
                     `Last update: ${new Date(currentPositions.updated * 1000).toLocaleTimeString()}`;
                 
-                document.getElementById('connectionStatus').textContent = 'Connected';
-                document.getElementById('connectionStatus').className = 'connection-status connection-ok';
+                setConnStatus('ok');
                 
             } catch (error) {
                 console.error('Error fetching positions:', error);
-                document.getElementById('connectionStatus').textContent = 'Connection error';
-                document.getElementById('connectionStatus').className = 'connection-status connection-error';
+                setConnStatus('error');
             }
         }
         
@@ -5211,6 +5209,9 @@
             }
         }
         
+        // event home
+        document.getElementById('connectionStatus').href = EventId.href('home.html');
+        document.getElementById('eventModalHome').href = EventId.href('home.html');
         // Update review link to include event ID
         const reviewLink = document.querySelector('#menuReview a');
         if (reviewLink) {

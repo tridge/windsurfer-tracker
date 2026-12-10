@@ -23,7 +23,26 @@
     .links a.signon .sub { color: #d5f5e3; }
     .links a.disabled { background: #e5e8eb; color: #7f8c8d; pointer-events: none; }
     .links a.disabled .sub { color: #5d6d7e; }
+    .links a.admin { background: #fdfefe; border: 2px dashed #85929e; }
     .foot { margin-top: 26px; font-size: 13px; text-align: center; }
+    .menu-btn { position: fixed; right: 16px; bottom: 16px; width: 52px; height: 52px; border-radius: 50%; border: none;
+                background: #fff; box-shadow: 0 2px 8px rgba(0,0,0,0.25); font-size: 24px; cursor: pointer; z-index: 10; }
+    .menu { position: fixed; right: 16px; bottom: 78px; background: #fff; border-radius: 10px; min-width: 170px;
+            box-shadow: 0 4px 16px rgba(0,0,0,0.25); padding: 6px 0; display: none; z-index: 11; }
+    .menu.open { display: block; }
+    .menu button { display: block; width: 100%; text-align: left; background: none; border: none; padding: 12px 16px;
+                   font-size: 16px; cursor: pointer; color: inherit; }
+    .menu button:active { background: #eef2f6; }
+    .about { position: fixed; inset: 0; background: rgba(0,0,0,0.45); display: none; align-items: center;
+             justify-content: center; z-index: 20; padding: 16px; }
+    .about.open { display: flex; }
+    .about > div { background: #fff; border-radius: 12px; padding: 20px; max-width: 360px; width: 100%; }
+    .about h2 { margin: 0 0 8px; font-size: 20px; }
+    .about p { margin: 8px 0; color: #34495e; }
+    .about a { color: #2471a3; }
+    .about button { margin-top: 10px; padding: 10px 16px; border: none; border-radius: 8px; background: #2e86c1;
+                    color: #fff; font-size: 15px; cursor: pointer; }
+    .wrap { padding-bottom: 90px; }
     .foot a { color: #2471a3; }
 </style>
 <script src="slugs.js"></script>
@@ -37,9 +56,86 @@
     <nav class="links" id="links"></nav>
     <div class="foot"><a id="allEvents" href="index.html">All events</a></div>
 </div>
+<button class="menu-btn" id="menuBtn" aria-label="Menu" title="Menu">☰</button>
+<div class="menu" id="menu">
+    <button id="menuAbout">ℹ️ About</button>
+    <button id="menuAdmin">⚙️ Admin</button>
+</div>
+<div class="about" id="about">
+    <div>
+        <h2>Windsurfer Tracker</h2>
+        <p>GPS tracking system for windsurfing races</p>
+        <p><a href="https://wstracker.org/install" target="_blank" rel="noopener">Install App (Android/iPhone)</a></p>
+        <p><a href="support.html" target="_blank">Support &amp; Help</a></p>
+        <p><a href="https://github.com/tridge/windsurfer-tracker" target="_blank" rel="noopener">Source Code on GitHub</a></p>
+        <button id="aboutClose">Close</button>
+    </div>
+</div>
 <script>
 const EVENT_ID = EventId.resolve(null);
 const { h } = SignonUtil;
+
+// ---- menu: About, Admin (the event admin password shared with the other admin pages) ----
+const pwKey = `adminPassword_${EVENT_ID}`, offKey = `adminOff_${EVENT_ID}`;
+let adminOn = false;
+const menu = document.getElementById('menu');
+document.getElementById('menuBtn').onclick = e => { e.stopPropagation(); menu.classList.toggle('open'); };
+document.addEventListener('click', e => { if (!menu.contains(e.target)) menu.classList.remove('open'); });
+document.getElementById('menuAbout').onclick = () => { menu.classList.remove('open'); document.getElementById('about').classList.add('open'); };
+document.getElementById('aboutClose').onclick = () => document.getElementById('about').classList.remove('open');
+document.getElementById('about').onclick = e => { if (e.target.id === 'about') e.target.classList.remove('open'); };
+
+async function checkAdmin(pw) {
+    try {
+        const r = await fetch(`/api/event/${EVENT_ID}/auth/check`, { headers: { 'X-Admin-Password': pw }, cache: 'no-store' });
+        return r.ok ? 'ok' : r.status === 401 || r.status === 403 ? 'bad' : 'error';
+    } catch (e) { return 'error'; }
+}
+
+function showAdmin(on) {
+    adminOn = on;
+    document.getElementById('menuAdmin').textContent = on ? '⚙️ Exit admin' : '⚙️ Admin';
+    const old = document.getElementById('adminLinks');
+    if (old) old.remove();
+    if (on) {
+        const box = h('div', { id: 'adminLinks', class: 'links', style: 'margin-top:12px' },
+                      link('signon-admin.html', '🛠️', 'Sign-On Admin', 'Sessions, sailor lists, kiosks', 'admin'));
+        document.getElementById('links').after(box);
+    }
+}
+
+document.getElementById('menuAdmin').onclick = async () => {
+    menu.classList.remove('open');
+    if (adminOn) {
+        sessionStorage.setItem(offKey, '1');    // stays off in this tab, as on the live tracking page
+        return showAdmin(false);
+    }
+    let pw = localStorage.getItem(pwKey) || '';
+    if (!pw) {
+        pw = window.prompt('Enter admin password:') || '';
+        if (!pw) return;
+    }
+    const res = await checkAdmin(pw);
+    if (res === 'ok') {
+        localStorage.setItem(pwKey, pw);
+        sessionStorage.removeItem(offKey);
+        showAdmin(true);
+    } else if (res === 'bad') {
+        localStorage.removeItem(pwKey);
+        window.alert('Invalid password');
+    } else {
+        window.alert('No connection, try again');
+    }
+};
+
+// logged in as admin on this device already: straight back into admin
+async function autoAdmin() {
+    const pw = localStorage.getItem(pwKey);
+    if (!pw || !EVENT_ID || sessionStorage.getItem(offKey)) return;
+    const res = await checkAdmin(pw);
+    if (res === 'ok') showAdmin(true);
+    else if (res === 'bad') localStorage.removeItem(pwKey);
+}
 
 function link(page, icon, label, sub, cls) {
     return h('a', { href: EventId.href(page), class: cls || null }, h('span', { class: 'icon' }, icon),
@@ -86,7 +182,7 @@ async function init() {
         }
     }
 }
-init();
+init().then(autoAdmin);
 </script>
 </body>
 </html>
