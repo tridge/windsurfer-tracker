@@ -58,7 +58,7 @@
 </style>
 <script src="slugs.js"></script>
 <script src="js/event-id.js?v=479625f6"></script>
-<script src="js/signon-util.js?v=55605084"></script>
+<script src="js/signon-util.js?v=3231de6d"></script>
 </head>
 <body>
 <div class="wrap">
@@ -138,12 +138,23 @@ async function sessionsView(note) {
     info = r.data;
     const tz = info.timezone;
     const d = info.defaults;
-    const date = h('input', { type: 'date', value: SignonUtil.todayIn(tz) });
-    const period = h('select', {}, ['AM', 'PM', 'other'].map(p => h('option', { value: p }, p)));
+    // suggest the next session still worth creating: today AM until its sign-on closes,
+    // then today PM, then tomorrow AM (event-local time)
+    const today = SignonUtil.todayIn(tz), now = SignonUtil.nowHHMMIn(tz);
+    const [sugDate, sugPeriod] = now < d.AM[1] ? [today, 'AM'] : now < d.PM[1] ? [today, 'PM'] : [SignonUtil.nextDay(today), 'AM'];
+    const date = h('input', { type: 'date', value: sugDate });
+    const period = h('select', {}, ['AM', 'PM', 'other'].map(p => h('option', { value: p, selected: p === sugPeriod }, p)));
     const opens = h('input', { type: 'time' }), closes = h('input', { type: 'time' }), due = h('input', { type: 'time' });
     const label = h('input', { placeholder: 'Label (optional)', maxlength: 60 });
-    const setDefaults = () => { const x = d[period.value] || d.AM; [opens.value, closes.value, due.value] = x; };
+    const warn = h('div');
+    const check = () => {
+        const past = date.value < SignonUtil.todayIn(tz) ||
+            (date.value === SignonUtil.todayIn(tz) && closes.value && closes.value <= SignonUtil.nowHHMMIn(tz));
+        warn.replaceChildren(past ? msg('warn', 'Sign-on for this session would already be closed (only sign-off would work).') : '');
+    };
+    const setDefaults = () => { const x = d[period.value] || d.AM; [opens.value, closes.value, due.value] = x; check(); };
     period.onchange = setDefaults;
+    for (const el of [date, closes]) el.addEventListener('change', check);
     setDefaults();
     const out = h('div');
     const create = async () => {
@@ -161,7 +172,7 @@ async function sessionsView(note) {
           h('div', { class: 'row' }, date, period, label),
           h('div', { class: 'row' }, 'Sign-on opens', opens, 'closes', closes, 'due ashore', due,
             h('span', { class: 'muted' }, `(${tz})`)),
-          h('div', { class: 'row' }, h('button', { onclick: once(create) }, 'Create session')), out),
+          warn, h('div', { class: 'row' }, h('button', { onclick: once(create) }, 'Create session')), out),
         ...(list.length ? list : [msg('info', 'No sessions yet.')]));
 }
 

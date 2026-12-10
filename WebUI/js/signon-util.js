@@ -51,6 +51,23 @@ const SignonUtil = (() => {
         }
     }
 
+    // the time now in tz as HH:MM (24 hour)
+    function nowHHMMIn(tz) {
+        try {
+            return new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+                .format(new Date());
+        } catch (e) {
+            return new Date().toTimeString().slice(0, 5);
+        }
+    }
+
+    // the day after a YYYY-MM-DD date
+    function nextDay(ymd) {
+        const d = new Date(ymd + 'T12:00:00Z');
+        d.setUTCDate(d.getUTCDate() + 1);
+        return d.toISOString().slice(0, 10);
+    }
+
     function randomId(n = 16) {
         const a = new Uint8Array(n);
         crypto.getRandomValues(a);
@@ -79,5 +96,5 @@ const SignonUtil = (() => {
     const STATE_LABEL = { none: 'Not signed on', on: 'Signed on', off: 'Signed off',
                           ashore: 'Ashore (staff)', withdrawn: 'Withdrawn' };
 
-    return { h, fold, matches, fmtTime, todayIn, randomId, api, STATE_LABEL };
+    return { h, fold, matches, fmtTime, todayIn, nowHHMMIn, nextDay, randomId, api, STATE_LABEL };
 })();
