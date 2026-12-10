@@ -932,6 +932,7 @@ from protocol_GT06 import (GT06Listener, GT06Connection, load_gt06_config,
                            _atomic_write_json)
 from protocol_JT808 import JT808Listener, load_jt808_config
 import signon
+import signon_poster
 
 
 # An event's URL slug: /<slug>/event.html is event.html?eid=N (Apache rewrites the path
@@ -3087,6 +3088,16 @@ class AdminHTTPHandler(BaseHTTPRequestHandler):
             log(f"[EVENT {eid}] Sign-on shared list sync failed: {e!r}")
         return st
 
+    def _signon_link(self, eid: int, event: dict, code: str) -> str:
+        """The event's sign-on link (for sharing and the poster's QR code)."""
+        host = self.headers.get('X-Forwarded-Host') or self.headers.get('Host') or 'wstracker.org'
+        host = host.split(',')[0].strip()
+        scheme = 'http' if host.startswith(('127.0.0.1', 'localhost')) else 'https'
+        slug = event.get('slug')
+        if slug:
+            return f"{scheme}://{host}/{slug}/signon.html?code={code}"
+        return f"{scheme}://{host}/signon.html?eid={eid}&code={code}"
+
     def _signon_send(self, data, status: int = 200):
         self._send_json(data, status, {'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer'})
 
@@ -3138,8 +3149,20 @@ class AdminHTTPHandler(BaseHTTPRequestHandler):
             if method == 'GET':
                 if a == ['sailors']:
                     return self._signon_send(st.sailors())
+                if a == ['poster.pdf']:
+                    body = signon_poster.poster_pdf(event.get('name') or 'Event', self._signon_link(eid, event, st.code()),
+                                                    st.code())
+                    self.send_response(200)
+                    self.send_header('Content-Type', 'application/pdf')
+                    self.send_header('Content-Disposition', 'attachment; filename="signon-poster.pdf"')
+                    self.send_header('Cache-Control', 'no-store')
+                    self.send_header('Content-Length', str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+                    return
                 if a == ['sessions']:
-                    return self._signon_send({"sessions": st.admin_sessions(),
+                    return self._signon_send({"sessions": st.admin_sessions(), "code": st.code(),
+                                              "link": self._signon_link(eid, event, st.code()),
                                               "enabled": event.get('enable_signon') is True,
                                               "timezone": tzname, "defaults": signon.PERIOD_DEFAULTS})
                 if a == ['kiosks']:
@@ -3196,6 +3219,10 @@ class AdminHTTPHandler(BaseHTTPRequestHandler):
                 st.revoke_kiosk(a[1])
                 log(f"[EVENT {eid}] Sign-on kiosk {a[1]} revoked")
                 return self._signon_send({"revoked": a[1]})
+            if a == ['code']:
+                code = st.set_code(data.get('code'))
+                log(f"[EVENT {eid}] Sign-on code changed")
+                return self._signon_send({"code": code, "link": self._signon_link(eid, event, code)})
             if a == ['sessions', 'create']:
                 s = st.create_session(data, tzname)
                 log(f"[EVENT {eid}] Sign-on session {s['sid']} created")
@@ -3226,39 +3253,36 @@ class AdminHTTPHandler(BaseHTTPRequestHandler):
             return self._signon_send({"error": "Sign-on is not available for this event"}, 404)
         st = self._signon_store(eid)
         if not parts and method == 'GET':
-            return self._signon_send({"sessions": st.public_sessions(),
-                                      "timezone": event.get('timezone', 'Australia/Sydney')})
-        if len(parts) < 3 or parts[0] != 's' or not sid_ok(parts[1]):
-            return self._signon_send({"error": "Not found"}, 404)
-        sid = parts[1]
+            # status only (no code): what the sign-on page and event home show
+            return self._signon_send(st.status() | {"timezone": event.get('timezone', 'Australia/Sydney')})
         ip = self._get_client_ip()
+        bucket = signon.ip_bucket(ip)
         kiosk = None
         if self.headers.get('X-Signon-Kiosk'):
             # a kiosk key is far too long to guess, so it isn't rate limited (bad ones
             # can't lock out the club's kiosks); wrong keys are refused and logged
             kiosk = st.check_kiosk(self.headers.get('X-Signon-Kiosk'))
             if not kiosk:
-                if not _code_limiter.blocked(f"kiosk/{ip}"):    # logged, but not every one of a flood
-                    log(f"[EVENT {eid}] Wrong sign-on kiosk key for {sid} from {ip}")
-                _code_limiter.fail(f"kiosk/{ip}")
+                if not _code_limiter.blocked(f"kiosk/{bucket}"):    # logged, but not every one of a flood
+                    log(f"[EVENT {eid}] Wrong sign-on kiosk key from {ip}")
+                _code_limiter.fail(f"kiosk/{bucket}")
                 raise signon.SignonError("This kiosk link is not valid (revoked?)", 403)
-            session = st.check_session(sid)
         else:
-            lkey = f"{eid}/{sid}/{ip}"     # wrong codes for one session don't block the others
+            lkey = f"{eid}/{bucket}"
             if _code_limiter.blocked(lkey):
                 return self._signon_send({"error": "Too many wrong codes, try again in a few minutes"}, 429)
             try:
-                session = st.check_code(sid, self.headers.get('X-Signon-Code', ''))
+                st.check_code(self.headers.get('X-Signon-Code', ''))
             except signon.SignonError as e:
                 if e.status == 403:
                     _code_limiter.fail(lkey)
-                    log(f"[EVENT {eid}] Wrong sign-on code for {sid} from {ip}")
+                    log(f"[EVENT {eid}] Wrong sign-on code from {ip}")
                 raise
-        if method == 'GET' and parts[2:] == ['roster']:
-            return self._signon_send({"session": session, "sailors": st.roster(sid)})
-        if method == 'GET' and len(parts) == 4 and parts[2] == 'sailor' and id_ok(parts[3]):
-            return self._signon_send(st.sailor_state(sid, parts[3]))
-        if method == 'POST' and parts[2:] == ['action']:
+        if method == 'GET' and parts == ['roster']:
+            return self._signon_send(st.page_roster())
+        if method == 'GET' and len(parts) == 2 and parts[0] == 'sailor' and id_ok(parts[1]):
+            return self._signon_send(st.page_sailor(parts[1]))
+        if method == 'POST' and parts == ['action']:
             data = self._signon_json_body()
             if data is None:
                 return
@@ -3267,25 +3291,25 @@ class AdminHTTPHandler(BaseHTTPRequestHandler):
                 raise signon.SignonError("sailor_id required")
             # the device id comes from the phone; a kiosk is named by the server
             device = f"kiosk:{kiosk['id']}" if kiosk else str(data.get('device', '')).replace('kiosk:', '')
-            r = st.act(sid, sailor, str(data.get('action', '')), 'self',
-                       request_id=data.get('request_id'), device=device,
-                       ip=ip, ua=self.headers.get('User-Agent', ''), sail_number=data.get('sail_number', ''))
+            r = st.page_act(sailor, str(data.get('action', '')), request_id=data.get('request_id'), device=device,
+                            ip=ip, ua=self.headers.get('User-Agent', ''), sail_number=data.get('sail_number', ''))
             if not r['repeated']:
-                log(f"[EVENT {eid}] Sign-on {sid}: {sailor} {r['state']}{' late' if r['late'] else ''} from {ip}")
+                log(f"[EVENT {eid}] Sign-on: {sailor} {r['state']}{' late' if r['late'] else ''} "
+                    f"({', '.join(x['label'] for x in r['sessions'])}) from {ip}")
             return self._signon_send(r)
-        if method == 'POST' and parts[2:] == ['register']:
+        if method == 'POST' and parts == ['register']:
             data = self._signon_json_body()
             if data is None:
                 return
             # new sailors per address an hour (a kiosk: per kiosk, more); counted only
             # when one is added, so a resend always gets its answer
-            lim, rkey = (_kiosk_register_limiter, f"{eid}/{kiosk['id']}") if kiosk else (_register_limiter, f"{eid}/{ip}")
+            lim, rkey = (_kiosk_register_limiter, f"{eid}/{kiosk['id']}") if kiosk else (_register_limiter, f"{eid}/{bucket}")
             def allow_new():
                 return lim.take(rkey)
             allow_new.undo = lambda: lim.untake(rkey)
-            r = st.register(sid, data, confirm_new=data.get('confirm_new') is True, allow_new=allow_new)
+            r = st.register(data, confirm_new=data.get('confirm_new') is True, allow_new=allow_new)
             if not r['repeated']:
-                log(f"[EVENT {eid}] Sign-on {sid}: new sailor {r['sailor']['id']} added from {ip}")
+                log(f"[EVENT {eid}] Sign-on: new sailor {r['sailor']['id']} added from {ip}")
             return self._signon_send(r)
         return self._signon_send({"error": "Not found"}, 404)
 

@@ -15,6 +15,7 @@ import csv
 import hashlib
 import hmac
 import io
+import ipaddress
 import json
 import re
 import secrets
@@ -123,6 +124,13 @@ CREATE TABLE IF NOT EXISTS kiosks (
     created REAL NOT NULL,
     revoked REAL
 );
+CREATE TABLE IF NOT EXISTS requests (
+    request_id TEXT PRIMARY KEY,
+    sailor_id TEXT NOT NULL,
+    action TEXT NOT NULL,
+    response TEXT NOT NULL,
+    ts REAL NOT NULL
+);
 CREATE TABLE IF NOT EXISTS session_log (
     seq INTEGER PRIMARY KEY AUTOINCREMENT,
     sid TEXT NOT NULL,
@@ -187,6 +195,20 @@ def csv_cell(v) -> str:
 
 def new_code() -> str:
     return f"{secrets.randbelow(10 ** 4):04d}"
+
+
+def ip_bucket(ip: str) -> str:
+    """The address a limit counts by: IPv4 as is (IPv4-mapped IPv6 too), IPv6 by its
+    /64 (one subscriber's block), anything unparseable as given."""
+    try:
+        a = ipaddress.ip_address(str(ip).split('%')[0].strip())
+    except ValueError:
+        return f"raw:{ip}"
+    if a.version == 6 and a.ipv4_mapped:
+        a = a.ipv4_mapped
+    if a.version == 6:
+        return str(ipaddress.ip_network(f"{a}/64", strict=False))
+    return str(a)
 
 
 def clean_code(v) -> str:
@@ -642,6 +664,12 @@ class SignonStore:
         add('lists', 'src_mtime', 'REAL')                          # (unused, early versions)
         add('lists', 'src_key', 'TEXT')                            # the shared file version loaded
         add('actions', 'sail_number', "TEXT NOT NULL DEFAULT ''")  # the sail signed on with
+        # the event's sign-on code (was one per session): the newest session's, else random
+        if not c.execute("SELECT 1 FROM meta WHERE k='code'").fetchone():
+            r = c.execute("SELECT code FROM sessions ORDER BY archived IS NOT NULL, opens DESC, created DESC "
+                          "LIMIT 1").fetchone()
+            code = r['code'] if r and re.fullmatch(r'[0-9]{4,8}', r['code'] or '') else new_code()
+            c.execute("INSERT INTO meta(k, v) VALUES('code', ?)", (code,))
         if c.execute("SELECT 1 FROM sailors WHERE list_id IS NULL AND status!='deleted' LIMIT 1").fetchone():
             lid = self._new_list(c, 'Sailors')
             c.execute("UPDATE sailors SET list_id=? WHERE list_id IS NULL AND status!='deleted'", (lid,))
@@ -728,8 +756,8 @@ class SignonStore:
                 r['shared'] = r['list_id'] in shared
             return {"revision": self._revision(c), "sailors": rows, "lists": self._lists(c)}
 
-    def _rebuild_rosters(self, c, only_sid: str | None = None, add: bool = True):
-        """Who is on each session not yet archived: the active sailors of the lists
+    def _rebuild_rosters(self, c, only_sid: str | None = None, add: bool = True, new: bool = False):
+        """Who is on each live session (the sign-on one and upcoming): the active sailors of the lists
         switched on, one entry per person (someone in two lists, by member number or
         name and sail number, comes from the list with their phone and emergency
         contact, else the list loaded first). A sailor with a sign-on record in a
@@ -743,8 +771,8 @@ class SignonStore:
             "WHERE status='active'") if r['list_id'] in order]
         cand.sort(key=lambda s: (-bool(s['phone']) - bool(s['emergency_phone']), order[s['list_id']],
                                  fold(s['name']), s['id']))
-        sids = [only_sid] if only_sid else [r['sid'] for r in c.execute(
-            "SELECT sid FROM sessions WHERE archived IS NULL")]
+        live = self._live_sids(c, time.time())      # older sessions keep the list they had
+        sids = [only_sid] if new else [x for x in ([only_sid] if only_sid else live) if x in live]
         for sid in sids:
             acted = {r['sailor_id'] for r in c.execute("SELECT DISTINCT sailor_id FROM actions WHERE sid=?", (sid,))}
             kept = {}       # folded name -> entries on the roster, to find the same person
@@ -1075,9 +1103,15 @@ class SignonStore:
 
     # ---- sessions ----
 
+    # One session at a time takes sign-ons: of all sessions (archived too), the one that
+    # opened last. If that one is archived nobody can sign on until a newer one opens
+    # (never falling back to an older one). Every other unarchived session takes only
+    # sign-offs, until 12 hours after its due time (then staff sign people off).
+    SIGNOFF_HOURS = 12
+
     @staticmethod
     def phase(s, now: float | None = None) -> str:
-        """upcoming, open (sign on and off), closed (sign off only), archived"""
+        """upcoming, open (sign on and off), closed (sign off only), archived (by its own times)"""
         now = time.time() if now is None else now
         if s['archived']:
             return 'archived'
@@ -1087,31 +1121,92 @@ class SignonStore:
             return 'open'
         return 'closed'
 
+    @staticmethod
+    def _signon_session(c, now: float):
+        """The session that opened last (archived or not), or None."""
+        return c.execute("SELECT * FROM sessions WHERE opens <= ? ORDER BY opens DESC, created DESC LIMIT 1",
+                         (now,)).fetchone()
+
+    def _role(self, s, cur, now: float) -> str:
+        """signon (the session taking sign-ons, open or closed), signoff (an older one
+        still taking sign-offs), upcoming, archived, or finished (too old for sign-offs)"""
+        if s['archived']:
+            return 'archived'
+        if now < s['opens']:
+            return 'upcoming'
+        if cur is not None and s['sid'] == cur['sid']:
+            return 'signon'
+        return 'signoff' if now <= s['due'] + self.SIGNOFF_HOURS * 3600 else 'finished'
+
+    def _live_sids(self, c, now: float) -> set:
+        """Sessions whose lists follow list changes and new sailors: the sign-on session
+        and upcoming ones; older sessions keep the list they had."""
+        cur = self._signon_session(c, now)
+        sids = {r['sid'] for r in c.execute("SELECT sid FROM sessions WHERE archived IS NULL AND opens > ?", (now,))}
+        if cur is not None and not cur['archived']:
+            sids.add(cur['sid'])
+        return sids
+
+    def _signoff_sids(self, c, now: float) -> list:
+        """Unarchived sessions still taking sign-offs (the sign-on session included)."""
+        cur = self._signon_session(c, now)
+        return [r['sid'] for r in c.execute("SELECT * FROM sessions WHERE archived IS NULL AND opens <= ?", (now,))
+                if self._role(r, cur, now) in ('signon', 'signoff')]
+
     def _public_session(self, s, now=None) -> dict:
         return {k: s[k] for k in ('sid', 'label', 'local_date', 'period', 'tz', 'opens', 'closes', 'due',
                                   'opens_local', 'closes_local', 'due_local')} | \
                {'phase': self.phase(s, now), 'overdue': (now or time.time()) >= s['due']}
 
-    def public_sessions(self) -> list[dict]:
-        """Sessions a sailor can use now or soon: not archived, from 12 hours before
-        sign-on opens until 12 hours after the due time (later, staff sign people off
-        on the board), so a session left unarchived doesn't linger in the list."""
+    def status(self) -> dict:
+        """What the sign-on page and event home show (no code needed): the sign-on
+        session (and whether sign-on is open), the next session if none has opened or
+        the sign-on one has finished, and older sessions still taking sign-offs."""
         now = time.time()
         with self.tx() as c:
-            rows = c.execute("SELECT * FROM sessions WHERE archived IS NULL ORDER BY opens").fetchall()
-            return [self._public_session(s, now) for s in rows
-                    if s['opens'] - 12 * 3600 <= now <= s['due'] + 12 * 3600]
+            cur = self._signon_session(c, now)
+            signon = None
+            if cur is not None and not cur['archived'] and self._role(cur, cur, now) == 'signon' and \
+                    now <= cur['due'] + self.SIGNOFF_HOURS * 3600:
+                signon = self._public_session(cur, now) | {'open': cur['opens'] <= now < cur['closes']}
+            nxt = c.execute("SELECT * FROM sessions WHERE archived IS NULL AND opens > ? ORDER BY opens LIMIT 1",
+                            (now,)).fetchone()
+            older = [self._public_session(r, now) for r in c.execute(
+                "SELECT * FROM sessions WHERE archived IS NULL AND opens <= ? ORDER BY opens", (now,))
+                if self._role(r, cur, now) == 'signoff']
+            return {'signon': signon,
+                    'next': self._public_session(nxt, now) if nxt and nxt['opens'] - 24 * 3600 <= now else None,
+                    'signoff': older}
 
     def admin_sessions(self) -> list[dict]:
         now = time.time()
         with self.tx() as c:
+            cur = self._signon_session(c, now)
             out = []
             for s in c.execute("SELECT * FROM sessions ORDER BY opens DESC").fetchall():
-                d = self._public_session(s, now) | {'code': s['code'], 'archived': s['archived'],
-                                                    'archive_reason': s['archive_reason']}
+                d = self._public_session(s, now) | {'archived': s['archived'], 'archive_reason': s['archive_reason'],
+                                                    'role': self._role(s, cur, now)}
                 d['counts'] = self._counts(c, s['sid'])
                 out.append(d)
             return out
+
+    # ---- the event's sign-on code ----
+
+    def code(self) -> str:
+        with self.tx() as c:
+            return c.execute("SELECT v FROM meta WHERE k='code'").fetchone()['v']
+
+    def set_code(self, code=None) -> str:
+        """A new event code: the one given (4-8 digits) or 4 random digits."""
+        new = clean_code(code) if str(code or '').strip() else new_code()
+        with self.tx() as c:
+            c.execute("INSERT INTO meta(k, v) VALUES('code', ?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", (new,))
+        return new
+
+    def check_code(self, code: str):
+        """Raises unless code is the event's sign-on code."""
+        if not hmac.compare_digest(str(code or ''), self.code()):
+            raise SignonError("Wrong sign-on code", 403)
 
     def _times(self, d: dict, tzname: str, base: dict | None = None) -> dict:
         try:
@@ -1138,9 +1233,9 @@ class SignonStore:
         return {'local_date': day.isoformat(), 'period': period, 'tz': tzname, **t}
 
     def create_session(self, d: dict, tzname: str) -> dict:
-        """A new session; its code is the one given (4-8 digits) or 4 random digits."""
+        """A new session (the event's code is used for all of them)."""
         t = self._times(d, tzname)
-        code = clean_code(d['code']) if str(d.get('code') or '').strip() else new_code()
+        code = ''     # (sessions no longer have codes of their own)
         label = clean_text(d.get('label'), LABEL_MAX, 'label') or \
             f"{datetime.fromisoformat(t['local_date']).strftime('%a %d %b')} {t['period'] if t['period'] != 'other' else ''}".strip()
         with self.tx() as c:
@@ -1152,7 +1247,7 @@ class SignonStore:
                       "opens_local, closes_local, due_local, code, created) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
                       (sid, label, t['local_date'], t['period'], t['tz'], t['opens'], t['closes'], t['due'],
                        t['opens_local'], t['closes_local'], t['due_local'], code, time.time()))
-            self._rebuild_rosters(c, sid)
+            self._rebuild_rosters(c, sid, new=True)     # its first list, even if back-dated
             self._log(c, sid, 'create', f"{label}, {t['opens_local']}-{t['closes_local']}, due {t['due_local']}")
             return dict(c.execute("SELECT * FROM sessions WHERE sid=?", (sid,)).fetchone())
 
@@ -1169,13 +1264,8 @@ class SignonStore:
                 raise SignonError("Session is archived, unarchive it first", 409)
             t = self._times({k: d.get(k) for k in ('opens', 'closes', 'due')}, s['tz'], dict(s))
             label = clean_text(d['label'], LABEL_MAX, 'label') if d.get('label') else s['label']
-            # new_code: a new code, the one given in code or 4 random digits
-            code = (clean_code(d['code']) if str(d.get('code') or '').strip() else new_code()) \
-                if d.get('new_code') else s['code']
-            if d.get('new_code'):
-                self._log(c, sid, 'new code')
-            else:
-                self._log(c, sid, 'update', f"{label}, {t['opens_local']}-{t['closes_local']}, due {t['due_local']}")
+            code = s['code']
+            self._log(c, sid, 'update', f"{label}, {t['opens_local']}-{t['closes_local']}, due {t['due_local']}")
             c.execute("UPDATE sessions SET label=?, opens=?, closes=?, due=?, opens_local=?, closes_local=?, "
                       "due_local=?, code=? WHERE sid=?", (label, t['opens'], t['closes'], t['due'],
                       t['opens_local'], t['closes_local'], t['due_local'], code, sid))
@@ -1267,134 +1357,222 @@ class SignonStore:
         finally:
             c.close()
 
-    def check_session(self, sid: str) -> dict:
-        """The session (public view), for a kiosk."""
-        with self.tx() as c:
-            s = c.execute("SELECT * FROM sessions WHERE sid=?", (sid,)).fetchone()
-            if not s:
-                raise SignonError("No such sign-on session", 404)
-            if s['archived']:
-                raise SignonError("This sign-on session has finished", 409)
-            return self._public_session(s)
+    # ---- the sign-on page (with the event code or a kiosk key) ----
+    #
+    # The page never names a session: signing on goes to the sign-on session, signing off
+    # to every session the person is still on in. A person is their list entry, or an
+    # entry that is the same person by member number, else name and sail number (never
+    # by name alone).
 
-    def check_code(self, sid: str, code: str) -> dict:
-        """The session (public view) if code is its code."""
-        with self.tx() as c:
-            s = c.execute("SELECT * FROM sessions WHERE sid=?", (sid,)).fetchone()
-            if not s or not hmac.compare_digest(str(code or ''), s['code']):
-                raise SignonError("Wrong sign-on code", 403)
-            if s['archived']:
-                raise SignonError("This sign-on session has finished", 409)
-            return self._public_session(s)
+    @staticmethod
+    def _roster_rows(c, sid: str) -> list[dict]:
+        return [dict(r) for r in c.execute(
+            "SELECT r.sailor_id AS id, r.name, r.sail_number, s.member_id, s.list_id, s.sails, s.status "
+            "FROM roster r LEFT JOIN sailors s ON s.id = r.sailor_id WHERE r.sid=? ORDER BY r.name COLLATE NOCASE",
+            (sid,))]
 
-    def roster(self, sid: str) -> list[dict]:
-        """Who can sign on: name, list sail number, and the sail numbers they have
-        used (latest first) or their list also gives."""
-        with self.tx() as c:
-            return [{'id': r['id'], 'name': r['name'], 'sail_number': r['sail_number'],
-                     'sails': load_sails(r['sails'])} for r in c.execute(
-                "SELECT r.sailor_id AS id, r.name, r.sail_number, s.sails FROM roster r "
-                "LEFT JOIN sailors s ON s.id = r.sailor_id WHERE r.sid=? ORDER BY r.name COLLATE NOCASE", (sid,))]
+    @staticmethod
+    def _same(a: dict, b: dict) -> bool:
+        return a['id'] == b['id'] or same_person(a, b)
 
-    def sailor_state(self, sid: str, sailor_id: str) -> dict:
+    def _page_state(self, c, now: float):
+        """(sign-on session if it takes sign-ons or sign-offs, its rows, older sessions
+        still taking sign-offs with their rows and states)"""
+        cur = self._signon_session(c, now)
+        sids = self._signoff_sids(c, now)
+        live = cur if cur is not None and cur['sid'] in sids else None
+        rows = self._roster_rows(c, live['sid']) if live else []
+        older = []
+        for sid in sids:
+            if live and sid == live['sid']:
+                continue
+            older.append((self._session(c, sid), self._roster_rows(c, sid), self._states(c, sid)))
+        return live, rows, older
+
+    def page_roster(self) -> dict:
+        """Who can use the sign-on page: the sign-on session's list, and anyone still on
+        in an older session (who may since have left the lists) so they can sign off."""
+        now = time.time()
         with self.tx() as c:
-            if not c.execute("SELECT 1 FROM roster WHERE sid=? AND sailor_id=?", (sid, sailor_id)).fetchone():
-                raise SignonError("Not on this session's list", 404)
-            a = self._states(c, sid).get(sailor_id)
-            m = c.execute("SELECT status FROM sailors WHERE id=?", (sailor_id,)).fetchone()
+            live, rows, older = self._page_state(c, now)
+            out = [{'id': r['id'], 'name': r['name'], 'sail_number': r['sail_number'],
+                    'sails': load_sails(r['sails'])} for r in rows]
+            seen = list(rows)
+            for s, srows, st in older:
+                for r in srows:
+                    if st.get(r['id']) is not None and st[r['id']]['new_state'] == 'on' and \
+                            not any(self._same(r, x) for x in seen):
+                        seen.append(r)
+                        out.append({'id': r['id'], 'name': r['name'], 'sail_number': r['sail_number'],
+                                    'sails': load_sails(r['sails']), 'out_from': s['label']})
+            out.sort(key=lambda x: fold(x['name']))
+            return {'sailors': out}
+
+    def _me(self, c, sailor_id: str, live, rows, older) -> dict:
+        """The person for a list entry shown on the page (404 if it isn't)."""
+        for r in rows:
+            if r['id'] == sailor_id:
+                return r
+        for s, srows, st in older:
+            for r in srows:
+                if r['id'] == sailor_id and st.get(r['id']) is not None and st[r['id']]['new_state'] == 'on':
+                    return r
+        if not live:
+            raise SignonError("No sign-on session open now", 409)
+        raise SignonError("Not on the list, see the race office", 404)
+
+    def page_sailor(self, sailor_id: str) -> dict:
+        """A person's state for the sign-on page: in the sign-on session, whether it
+        takes sign-ons now, and older sessions they are still on in."""
+        now = time.time()
+        with self.tx() as c:
+            live, rows, older = self._page_state(c, now)
+            me = self._me(c, sailor_id, live, rows, older)
+            mine = next((r for r in rows if self._same(me, r)), None)
+            a = self._states(c, live['sid']).get(mine['id']) if live and mine else None
+            still = [{'label': s['label'], 'ts': st[r['id']]['ts']} for s, srows, st in older for r in srows
+                     if self._same(me, r) and st.get(r['id']) is not None and st[r['id']]['new_state'] == 'on']
             return {'state': a['new_state'] if a else 'none', 'ts': a['ts'] if a else None,
                     'late': bool(a['late']) if a else False,
-                    'withdrawn': a is not None and a['new_state'] == 'withdrawn' or (m is not None and m['status'] != 'active')}
+                    'withdrawn': (a is not None and a['new_state'] == 'withdrawn') or (me.get('status') or 'active') != 'active',
+                    'on_list': mine is not None,
+                    'signon_open': bool(live and mine and live['opens'] <= now < live['closes']),
+                    'still_on': still}
 
-    def act(self, sid: str, sailor_id: str, action: str, by: str, request_id: str | None = None,
-            reason: str = '', device: str = '', ip: str = '', ua: str = '', sail_number: str = '') -> dict:
-        """A sign-on/off by the sailor (by='self': action on or off; signing on needs
-        the sail number, which is remembered for them) or a correction by an admin
-        (by='admin': any state). Repeating a request_id returns the first result."""
+    def _insert_action(self, c, sid, sailor_id, action, cur, new, now, request_id, by, reason, late, flag,
+                       device, ip, ua, sail_number):
+        if new == 'on' and sail_number:       # remembered for them, first choice next time
+            m = c.execute("SELECT sails FROM sailors WHERE id=?", (sailor_id,)).fetchone()
+            if m:
+                c.execute("UPDATE sailors SET sails=? WHERE id=?",
+                          (json.dumps(add_sails(load_sails(m['sails']), [sail_number], front=True)), sailor_id))
+        else:
+            sail_number = ''
+        aid = new_id('a')
+        c.execute("INSERT INTO actions(action_id, sid, sailor_id, action, prev_state, new_state, ts, "
+                  "request_id, by, reason, late, flag, device, ip, ua, sail_number) "
+                  "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                  (aid, sid, sailor_id, action, cur, new, now, request_id, by, reason, late, flag,
+                   device, ip[:64], ua[:200], sail_number))
+        return c.execute("SELECT * FROM actions WHERE action_id=?", (aid,)).fetchone()
+
+    def page_act(self, sailor_id: str, action: str, request_id: str | None = None, device: str = '',
+                 ip: str = '', ua: str = '', sail_number: str = '') -> dict:
+        """A sailor signs on (into the sign-on session, with their sail number, which is
+        remembered) or off (in every session they are still on in, each late or not by
+        its own due time; if on in none, recorded in the sign-on session). All in one
+        transaction; repeating a request_id returns the first answer."""
         now = time.time()
-        reason = clean_text(reason, REASON_MAX, 'reason')
         sail_number = clean_text(sail_number, SAIL_MAX, 'sail number')
         request_id = clean_text(request_id, 64, 'request id') or None
         device = clean_text(device, 64, 'device')
+        if action not in ('on', 'off'):
+            raise SignonError("action must be on or off")
         with self.tx() as c:
-            s = self._session(c, sid)
             # a kiosk revoked since its request was checked can't act (same transaction as the insert)
             if device.startswith('kiosk:') and not c.execute(
                     "SELECT 1 FROM kiosks WHERE id=? AND revoked IS NULL", (device[6:],)).fetchone():
                 raise SignonError("This kiosk link is not valid (revoked?)", 403)
             if request_id:
-                prev = c.execute("SELECT * FROM actions WHERE sid=? AND request_id=?",
-                                 (sid, request_id)).fetchone()
+                prev = c.execute("SELECT * FROM requests WHERE request_id=?", (request_id,)).fetchone()
                 if prev:
                     if prev['sailor_id'] != sailor_id or prev['action'] != action:
                         raise SignonError("request id reused", 409)
-                    return self._result(c, prev, repeated=True)
+                    return json.loads(prev['response']) | {'repeated': True}
+            live, rows, older = self._page_state(c, now)
+            me = self._me(c, sailor_id, live, rows, older)
+            mine = next((r for r in rows if self._same(me, r)), None)
+            done = []       # (session, action row)
+
+            def flags(sid, pid, flag):
+                if device and not device.startswith('kiosk:') and c.execute(
+                        "SELECT 1 FROM actions WHERE sid=? AND device=? AND sailor_id!=? AND by='self' LIMIT 1",
+                        (sid, device, pid)).fetchone():
+                    flag = (flag + ' ' if flag else '') + 'device_shared'
+                return flag
+
+            if action == 'on':
+                if not live or not mine:
+                    raise SignonError("No sign-on session open now" if not live
+                                      else "Not on this session's list, see the race office", 409 if not live else 404)
+                if not live['opens'] <= now < live['closes']:
+                    raise SignonError(f"Sign-on closed at {live['closes_local']}, see the race office", 409)
+                last = self._states(c, live['sid']).get(mine['id'])
+                cur = last['new_state'] if last else 'none'
+                if cur == 'withdrawn' or (mine.get('status') or 'active') != 'active':
+                    raise SignonError("You are marked withdrawn, see the race office", 409)
+                if not fold_sail(sail_number):
+                    raise SignonError("Enter your sail number")
+                if cur == 'on':
+                    done.append((live, last))
+                else:
+                    done.append((live, self._insert_action(c, live['sid'], mine['id'], 'on', cur, 'on', now, request_id,
+                                                           'self', '', 0, flags(live['sid'], mine['id'], ''),
+                                                           device, ip, ua, sail_number)))
+            else:
+                targets = []
+                if live and mine:
+                    targets.append((live, mine['id'], self._states(c, live['sid'])))
+                for s, srows, st in older:
+                    for r in srows:
+                        if self._same(me, r):
+                            targets.append((s, r['id'], st))
+                on = [(s, pid, st) for s, pid, st in targets if st.get(pid) is not None and st[pid]['new_state'] == 'on']
+                for s, pid, st in on:
+                    done.append((s, self._insert_action(c, s['sid'], pid, 'off', 'on', 'off', now, request_id, 'self', '',
+                                                        int(now > s['due']), flags(s['sid'], pid, ''), device, ip, ua, '')))
+                if not on:
+                    if not live or not mine:
+                        raise SignonError("You are not signed on", 409)
+                    last = self._states(c, live['sid']).get(mine['id'])
+                    cur = last['new_state'] if last else 'none'
+                    if cur == 'withdrawn':
+                        raise SignonError("You are marked withdrawn, see the race office", 409)
+                    if cur in ('off', 'ashore'):
+                        done.append((live, last))
+                    else:
+                        done.append((live, self._insert_action(
+                            c, live['sid'], mine['id'], 'off', cur, 'off', now, request_id, 'self', '',
+                            int(now > live['due']), flags(live['sid'], mine['id'], 'off_without_on'), device, ip, ua, '')))
+            res = {'state': done[0][1]['new_state'], 'ts': done[0][1]['ts'],
+                   'receipt': done[0][1]['action_id'][-6:].upper(),
+                   'late': any(bool(a['late']) for _, a in done), 'repeated': False,
+                   'sail_number': done[0][1]['sail_number'],
+                   'sessions': [{'label': s['label'], 'receipt': a['action_id'][-6:].upper(), 'late': bool(a['late'])}
+                                for s, a in done]}
+            if request_id:
+                c.execute("INSERT INTO requests(request_id, sailor_id, action, response, ts) VALUES(?,?,?,?,?)",
+                          (request_id, sailor_id, action, json.dumps(res), now))
+            return res
+
+    def act(self, sid: str, sailor_id: str, action: str, by: str = 'admin', reason: str = '', ip: str = '',
+            ua: str = '', sail_number: str = '') -> dict:
+        """A correction by staff on a session's board: any state (on needs the sail number)."""
+        now = time.time()
+        reason = clean_text(reason, REASON_MAX, 'reason')
+        sail_number = clean_text(sail_number, SAIL_MAX, 'sail number')
+        if by != 'admin':
+            raise SignonError("bad actor", 500)
+        with self.tx() as c:
+            s = self._session(c, sid)
             if not c.execute("SELECT 1 FROM roster WHERE sid=? AND sailor_id=?", (sid, sailor_id)).fetchone():
-                raise SignonError("Not on this session's list, see the race office", 404)
-            phase = self.phase(s, now)
-            if phase == 'archived':
+                raise SignonError("Not on this session's list", 404)
+            if s['archived']:
                 raise SignonError("This sign-on session has finished", 409)
+            if action not in STATES:
+                raise SignonError("action must be one of " + ', '.join(STATES))
+            if action == 'on' and not fold_sail(sail_number):
+                raise SignonError("Enter the sail number they are on")
             last = self._states(c, sid).get(sailor_id)
             cur = last['new_state'] if last else 'none'
-            flag, late = '', 0
-            if by == 'self':
-                if action not in ('on', 'off'):
-                    raise SignonError("action must be on or off")
-                if phase == 'upcoming':
-                    raise SignonError(f"Sign-on opens at {s['opens_local']}", 409)
-                if cur == 'withdrawn':
-                    raise SignonError("You are marked withdrawn, see the race office", 409)
-                if action == 'on':
-                    m = c.execute("SELECT status FROM sailors WHERE id=?", (sailor_id,)).fetchone()
-                    if not m or m['status'] != 'active':
-                        raise SignonError("You are marked withdrawn, see the race office", 409)
-                    if phase != 'open':
-                        raise SignonError(f"Sign-on closed at {s['closes_local']}, see the race office", 409)
-                    if not fold_sail(sail_number):
-                        raise SignonError("Enter your sail number")
-                    if cur == 'on':
-                        return self._result(c, last, repeated=True)
-                    new = 'on'
-                else:
-                    if cur in ('off', 'ashore'):
-                        return self._result(c, last, repeated=True)
-                    if cur == 'none':
-                        flag = 'off_without_on'
-                    new = 'off'
-                    late = int(now > s['due'])
-                if device and not device.startswith('kiosk:'):
-                    other = c.execute("SELECT 1 FROM actions WHERE sid=? AND device=? AND sailor_id!=? "
-                                      "AND by='self' LIMIT 1", (sid, device, sailor_id)).fetchone()
-                    if other:
-                        flag = (flag + ' ' if flag else '') + 'device_shared'
-            elif by == 'admin':
-                if action not in STATES:
-                    raise SignonError("action must be one of " + ', '.join(STATES))
-                if action == 'on' and not fold_sail(sail_number):
-                    raise SignonError("Enter the sail number they are on")
-                new = action
-                late = int(new in ('off', 'ashore') and cur not in ('off', 'ashore') and now > s['due'])
-            else:
-                raise SignonError("bad actor", 500)
-            if new != 'on':
-                sail_number = ''
-            else:       # remembered for them, first choice next time
-                m = c.execute("SELECT sails FROM sailors WHERE id=?", (sailor_id,)).fetchone()
-                if m:
-                    c.execute("UPDATE sailors SET sails=? WHERE id=?",
-                              (json.dumps(add_sails(load_sails(m['sails']), [sail_number], front=True)), sailor_id))
-            aid = new_id('a')
-            c.execute("INSERT INTO actions(action_id, sid, sailor_id, action, prev_state, new_state, ts, "
-                      "request_id, by, reason, late, flag, device, ip, ua, sail_number) "
-                      "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                      (aid, sid, sailor_id, action, cur, new, now, request_id, by, reason, late, flag,
-                       device, ip[:64], ua[:200], sail_number))
-            return self._result(c, c.execute("SELECT * FROM actions WHERE action_id=?", (aid,)).fetchone())
+            late = int(action in ('off', 'ashore') and cur not in ('off', 'ashore') and now > s['due'])
+            return self._result(c, self._insert_action(c, sid, sailor_id, action, cur, action, now, None, 'admin',
+                                                       reason, late, '', '', ip, ua, sail_number))
 
-    def register(self, sid: str, d: dict, confirm_new: bool = False, allow_new=None) -> dict:
+    def register(self, d: dict, confirm_new: bool = False, allow_new=None) -> dict:
         """A sailor not on the list adds themselves (name, sail number and mobile;
         emergency contact optional) into the list SELF_LIST, which the admin can
-        switch off to stop this. Someone of the same name on the session's list is
+        switch off to stop this, then on the sign-on session's list. Someone of the same name on it is
         offered back first (409 with 'existing') unless confirm_new. Sending the
         same details again returns the same sailor (taking its emergency contact).
         allow_new(), if given, is asked just before a new sailor is added (under
@@ -1410,11 +1588,13 @@ class SignonStore:
         if len(fold(name)) < 3 or not fold_sail(sail):
             raise SignonError("Enter your full name and sail number")
         with self.tx() as c:
-            s = self._session(c, sid)
-            phase = self.phase(s)
-            if phase != 'open':
-                raise SignonError("Sign-on is not open, see the race office" if phase != 'closed'
-                                  else f"Sign-on closed at {s['closes_local']}, see the race office", 409)
+            now = time.time()
+            live, _, _ = self._page_state(c, now)
+            if not live:
+                raise SignonError("No sign-on session open now", 409)
+            sid = live['sid']
+            if not live['opens'] <= now < live['closes']:
+                raise SignonError(f"Sign-on closed at {live['closes_local']}, see the race office", 409)
             lst = c.execute("SELECT * FROM lists WHERE source='self'").fetchone()
             if lst and not lst['enabled']:
                 raise SignonError("New sailors can't be added here, see the race office", 403)
