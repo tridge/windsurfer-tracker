@@ -295,7 +295,7 @@
                 }
 
                 container.innerHTML = events.map(event => `
-                    <a href="${EventId.eventHref(event.eid)}" class="event-card">
+                    <a href="${EventId.eventHref(event.eid, 'home.html')}" class="event-card">
                         <div class="event-name">${escapeHtml(event.name)}</div>
                         <div class="event-description">${escapeHtml(event.description || 'Live GPS tracking')}</div>
                         <div class="event-id">Event #${event.eid}</div>
