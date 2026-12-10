@@ -128,7 +128,7 @@ function show(...els) {
     viewGen++;
     pendingAction = false;
     clearTimeout(retryTimer);
-    main.replaceChildren(...els);
+    main.replaceChildren(...els.filter(e => e !== null && e !== undefined && e !== false && e !== ''));
 }
 function msg(kind, text) { return h('div', { class: `msg ${kind}` }, text); }
 function remembered() { try { return JSON.parse(localStorage.getItem(meKey) || 'null'); } catch (e) { return null; } }
