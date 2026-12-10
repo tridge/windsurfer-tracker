@@ -301,11 +301,11 @@ FIELD_EXCLUDE = {
 FIELD_ORDER = ['member_id', 'emergency_phone', 'emergency_name', 'sail_number', 'phone', 'phone2',
                'name', 'first', 'last']
 FIELD_LABELS = {'name': 'Name', 'first': 'First name', 'last': 'Last name', 'sail_number': 'Sail number',
-                'member_id': 'Member number', 'phone': 'Phone', 'phone2': 'Other phone',
+                'member_id': 'AS Number', 'phone': 'Phone', 'phone2': 'Other phone',
                 'emergency_name': 'Emergency contact', 'emergency_phone': 'Emergency phone'}
 WILDCARD_MAX_HEADER = 40
 
-TEMPLATE_CSV = "Name,Sail Number,Member Number,Phone,Emergency Contact,Emergency Phone\r\n"
+TEMPLATE_CSV = "Name,Sail Number,AS Number,Phone,Emergency Contact,Emergency Phone\r\n"
 
 
 def fold_header(h: str) -> str:
@@ -675,7 +675,7 @@ class SignonStore:
         return {
             'name': clean_text(d.get('name'), NAME_MAX, 'name', required=True),
             'sail_number': clean_text(d.get('sail_number'), SAIL_MAX, 'sail number'),
-            'member_id': clean_text(d.get('member_id'), SAIL_MAX, 'member number'),
+            'member_id': clean_text(d.get('member_id'), SAIL_MAX, 'AS number'),
             'phone': clean_phone(d.get('phone'), 'phone'),
             'emergency_name': clean_text(d.get('emergency_name'), NAME_MAX, 'emergency contact'),
             'emergency_phone': clean_phone(d.get('emergency_phone'), 'emergency phone'),

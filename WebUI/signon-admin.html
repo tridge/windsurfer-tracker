@@ -483,7 +483,7 @@ async function sailors(note) {
             h('tbody', {}, listRows)) : msg('info', 'No lists yet: add one below.'),
           h('h2', { style: 'margin-top:14px' }, 'Add a list from a CSV'),
           h('div', { class: 'muted' }, 'Most member and entry exports work (e.g. Revolutionise SPORT member reports): the ' +
-                                       'name, sail number, member number, phone and emergency contact columns are found ' +
+                                       'name, sail number, AS number, phone and emergency contact columns are found ' +
                                        'automatically, and you can change them in the preview. Other columns are not kept.'),
           h('div', { class: 'row' }, newName, newFile, h('button', { class: 'small secondary', onclick: template }, 'Download template')),
           newOut, importBox),
@@ -494,7 +494,7 @@ async function sailors(note) {
               h('button', { class: 'small', onclick: () => editSailor({}, editBox, lists) }, 'Add sailor'),
               h('button', { class: 'small danger', onclick: purge }, 'Delete contact data'))),
           editBox,
-          h('table', {}, h('thead', {}, h('tr', {}, ['Name', 'Sail', 'Member no.', 'Phone', 'Emergency contact', 'List', 'Status', ''].map(x => h('th', {}, x)))),
+          h('table', {}, h('thead', {}, h('tr', {}, ['Name', 'Sail', 'AS No.', 'Phone', 'Emergency contact', 'List', 'Status', ''].map(x => h('th', {}, x)))),
             tbody)));
     drawSailors();
 }
@@ -516,7 +516,7 @@ function editSailor(s, box, lists) {
     };
     box.replaceChildren(h('div', { class: 'card', style: 'background:#f8f9f9' },
         h('div', { class: 'row' }, field('name', 'Name', 24), field('sail_number', 'Sail number', 10),
-          field('member_id', 'Member number', 12), field('phone', 'Phone', 14)),
+          field('member_id', 'AS Number', 12), field('phone', 'Phone', 14)),
         h('div', { class: 'row' }, field('emergency_name', 'Emergency contact', 20), field('emergency_phone', 'Emergency phone', 14),
           status, listSel ? ['List', listSel] : ''),
         h('div', { class: 'row' }, h('button', { onclick: once(save) }, s.id ? 'Save' : 'Add'),
@@ -577,7 +577,7 @@ async function importPreview(src, box, mapping) {
         p.swapped ? h('div', { class: 'muted' }, 'Names were "Last, First", turned round to "First Last".') : '',
         p.warnings.length ? msg('warn', `${p.warnings.length} row(s) skipped: ` + p.warnings.slice(0, 10).join('; ') + (p.warnings.length > 10 ? '…' : '')) : '',
         msg('info', `${p.rows.length} sailors: ` + (Object.entries(counts).map(([k, n]) => `${n} ${label[k]}`).join(', ') || 'none')),
-        shown.length ? h('table', {}, h('thead', {}, h('tr', {}, ['Line', 'Name', 'Sail', 'Member no.', 'Phone', 'Emergency', 'Result'].map(x => h('th', {}, x)))),
+        shown.length ? h('table', {}, h('thead', {}, h('tr', {}, ['Line', 'Name', 'Sail', 'AS No.', 'Phone', 'Emergency', 'Result'].map(x => h('th', {}, x)))),
           h('tbody', {}, shown.slice(0, 200).map(x => h('tr', {},
             h('td', {}, x.line), h('td', {}, x.name), h('td', {}, x.sail_number), h('td', { class: 'muted' }, x.member_id), h('td', {}, x.phone),
             h('td', {}, [x.emergency_name, x.emergency_phone].filter(Boolean).join(' ')),
