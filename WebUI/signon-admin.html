@@ -14,6 +14,8 @@
     h1 { font-size: 21px; margin: 4px 0 8px; }
     h2 { font-size: 17px; margin: 4px 0 10px; }
     a { color: #2471a3; }
+    .home-btn { background: #27ae60; color: #fff; text-decoration: none; font-size: 18px; line-height: 1; padding: 7px 10px;
+                border-radius: 6px; }
     .tabs { display: flex; gap: 6px; margin-bottom: 10px; flex-wrap: wrap; }
     .tabs button.active { background: #1b4f72; }
     button { font-size: 14px; padding: 8px 12px; border: none; border-radius: 6px; background: #2e86c1; color: #fff;
@@ -64,8 +66,8 @@
 </head>
 <body>
 <div class="wrap">
-    <div class="row noprint" style="justify-content:space-between"><h1 id="title">Sign-on admin</h1>
-        <a id="homeLink" href="home.html">Event home</a></div>
+    <div class="row noprint"><a id="homeLink" class="home-btn" href="home.html" title="Event home" aria-label="Event home">🏠</a>
+        <h1 id="title">Sign-on admin</h1></div>
     <div id="main"></div>
 </div>
 <script>
