@@ -71,9 +71,9 @@ const EVENT_ID = EventId.resolve(null);
 const { h, api, fmtTime, STATE_LABEL } = SignonUtil;
 const API = `/api/event/${EVENT_ID}/signon/admin`;
 const main = document.getElementById('main');
-const pwKey = `signonAdmin_${EVENT_ID}`;
-// kept for this tab only (contact details are behind it)
-let password = sessionStorage.getItem(pwKey) || '';
+// the event admin password, shared with the other admin pages (logged in there: no prompt here)
+const pwKey = `adminPassword_${EVENT_ID}`;
+let password = localStorage.getItem(pwKey) || '';
 let info = null, tab = 'sessions', boardSid = null, boardTimer = null, lastBoardOk = 0, boardFilter = null;
 
 const msg = (kind, text) => h('div', { class: `msg ${kind}` }, text);
@@ -88,14 +88,14 @@ const badge = (state) => h('span', { class: `badge b-${state}` }, STATE_LABEL[st
 async function call(path, body) {
     const r = await api(API + path, { method: body === undefined ? 'GET' : 'POST',
                                       headers: { 'X-Admin-Password': password }, body });
-    if (r.status === 401) { password = ''; sessionStorage.removeItem(pwKey); login('Wrong password.'); throw new Error('unauthorized'); }
+    if (r.status === 401) { password = ''; localStorage.removeItem(pwKey); login('Wrong password.'); throw new Error('unauthorized'); }
     return r;
 }
 
 function login(error) {
     stopBoard();
     const inp = h('input', { type: 'password', placeholder: 'Event admin password', autocomplete: 'current-password' });
-    const go = async () => { password = inp.value; sessionStorage.setItem(pwKey, password); start(); };
+    const go = async () => { password = inp.value; localStorage.setItem(pwKey, password); start(); };
     inp.addEventListener('keydown', e => { if (e.key === 'Enter') go(); });
     main.replaceChildren(error ? msg('err', error) : '', h('div', { class: 'card row' }, inp, h('button', { onclick: go }, 'Log in')));
     inp.focus();
