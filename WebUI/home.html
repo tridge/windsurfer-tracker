@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Event</title>
+<link rel="icon" href="favicon.svg">
+<style>
+    * { box-sizing: border-box; }
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; margin: 0;
+           background: #eef2f6; color: #1f2d3a; }
+    .wrap { max-width: 480px; margin: 0 auto; padding: 20px 16px 32px; }
+    h1 { font-size: 26px; margin: 8px 0 4px; line-height: 1.2; }
+    .desc { color: #5d6d7e; margin: 0 0 22px; font-size: 15px; }
+    .links { display: flex; flex-direction: column; gap: 12px; }
+    .links a { display: flex; align-items: center; gap: 14px; padding: 18px 18px; border-radius: 12px;
+               background: #fff; color: inherit; text-decoration: none; font-size: 19px; font-weight: 600;
+               box-shadow: 0 1px 3px rgba(0,0,0,0.10); min-height: 64px; }
+    .links a:active { background: #dfe8f1; }
+    .links .icon { font-size: 26px; width: 34px; text-align: center; }
+    .links .sub { display: block; font-size: 13px; font-weight: 400; color: #6c7a89; margin-top: 2px; }
+    .links a.signon { background: #1e8449; color: #fff; }
+    .links a.signon .sub { color: #d5f5e3; }
+    .links a.disabled { background: #e5e8eb; color: #7f8c8d; pointer-events: none; }
+    .foot { margin-top: 26px; font-size: 13px; text-align: center; }
+    .foot a { color: #2471a3; }
+</style>
+<script src="slugs.js"></script>
+<script src="js/event-id.js?v=479625f6"></script>
+<script src="js/signon-util.js?v=55605084"></script>
+</head>
+<body>
+<div class="wrap">
+    <h1 id="title">Event</h1>
+    <p class="desc" id="desc"></p>
+    <nav class="links" id="links"></nav>
+    <div class="foot"><a id="allEvents" href="index.html">All events</a></div>
+</div>
+<script>
+const EVENT_ID = EventId.resolve(null);
+const { h } = SignonUtil;
+
+function link(page, icon, label, sub, cls) {
+    return h('a', { href: EventId.href(page), class: cls || null }, h('span', { class: 'icon' }, icon),
+             h('span', {}, label, sub ? h('span', { class: 'sub' }, sub) : null));
+}
+
+async function init() {
+    document.getElementById('allEvents').href = EventId.toRoot + 'index.html';
+    const nav = document.getElementById('links');
+    if (!EVENT_ID) {
+        document.getElementById('title').textContent = 'No event selected';
+        return;
+    }
+    nav.append(link('event.html', '🗺️', 'Live Tracking'),
+               link('courses.html', '🚩', 'Courses'),
+               link('review.html', '⏪', 'Track Review'));
+    let event = null;
+    try {
+        const r = await SignonUtil.api('/api/events');
+        event = (r.data.events || []).find(e => e.eid === EVENT_ID);
+    } catch (e) { /* offline: keep the basic links */ }
+    if (event) {
+        document.title = event.name;
+        document.getElementById('title').textContent = event.name;
+        document.getElementById('desc').textContent = event.description || '';
+    }
+    if (event && event.enable_signon) {
+        const a = link('signon.html', '✍️', 'Sign On / Sign Off', 'Checking…', 'signon');
+        nav.appendChild(a);
+        try {
+            const r = await SignonUtil.api(`/api/event/${EVENT_ID}/signon`);
+            const sessions = (r.data.sessions || []).filter(s => s.phase !== 'archived');
+            const sub = a.querySelector('.sub');
+            if (!r.ok || !sessions.length) {
+                a.classList.add('disabled');
+                sub.textContent = r.ok ? 'No sign-on session open now' : 'Sign-on not available';
+            } else {
+                const s = sessions.find(x => x.phase === 'open') || sessions[0];
+                sub.textContent = s.phase === 'open' ? `${s.label}: open until ${s.closes_local}`
+                    : s.phase === 'upcoming' ? `${s.label}: opens ${s.opens_local}` : `${s.label}: sign off`;
+            }
+        } catch (e) {
+            a.querySelector('.sub').textContent = 'No connection, tap to try';
+        }
+    }
+}
+init();
+</script>
+</body>
+</html>

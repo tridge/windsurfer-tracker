@@ -625,6 +625,13 @@
                 </div>
                 <div class="form-group">
                     <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
+                        <input type="checkbox" id="enableSignon" style="width:auto;margin:0;">
+                        <span>Enable Sign-on</span>
+                    </label>
+                    <small>When on, sailors can sign on and off at signon.html (set up sessions and sailors in signon-admin.html).</small>
+                </div>
+                <div class="form-group">
+                    <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
                         <input type="checkbox" id="enableSleep" style="width:auto;margin:0;">
                         <span>Enable Sleep Control</span>
                     </label>
@@ -906,6 +913,7 @@
             document.getElementById('assistEnabled').checked = true;  // Default to enabled
             document.getElementById('enableSimulator').checked = false;  // Default off
             document.getElementById('enableSleep').checked = false;  // Default off
+            document.getElementById('enableSignon').checked = false;  // Default off
             document.getElementById('idleInterval').value = 0;
             document.getElementById('eventPriority').value = 0;
             document.getElementById('eventSlug').value = '';
@@ -953,6 +961,7 @@
                 document.getElementById('assistEnabled').checked = event.assist_enabled !== false;  // Default true
                 document.getElementById('enableSimulator').checked = event.enable_simulator === true;  // Default off
                 document.getElementById('enableSleep').checked = event.enable_sleep === true;  // Default off
+                document.getElementById('enableSignon').checked = event.enable_signon === true;  // Default off
                 document.getElementById('idleInterval').value = event.idle_interval || 0;
                 document.getElementById('eventPriority').value = event.priority || 0;
                 document.getElementById('eventSlug').value = event.slug || '';
@@ -1008,6 +1017,7 @@
                 assist_enabled: document.getElementById('assistEnabled').checked,
                 enable_simulator: document.getElementById('enableSimulator').checked,
                 enable_sleep: document.getElementById('enableSleep').checked,
+                enable_signon: document.getElementById('enableSignon').checked,
                 idle_interval: parseInt(document.getElementById('idleInterval').value) || 0,
                 priority: parseInt(document.getElementById('eventPriority').value) || 0,
                 slug: document.getElementById('eventSlug').value.trim().toLowerCase(),

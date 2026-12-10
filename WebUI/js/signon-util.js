@@ -1,0 +1,83 @@
+// Helpers shared by the sign-on pages (signon.html, signon-admin.html, home.html).
+const SignonUtil = (() => {
+    // element builder: h('div', {class: 'x', onclick: f}, 'text', child, ...); text is never parsed as HTML
+    function h(tag, attrs, ...kids) {
+        const el = document.createElement(tag);
+        for (const [k, v] of Object.entries(attrs || {})) {
+            if (v === null || v === undefined || v === false) continue;
+            if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+            else if (k === 'class') el.className = v;
+            else if (k === 'value') el.value = v;
+            else el.setAttribute(k, v === true ? '' : v);
+        }
+        for (const c of kids.flat(Infinity)) {
+            if (c === null || c === undefined || c === false) continue;
+            el.appendChild(c instanceof Node ? c : document.createTextNode(String(c)));
+        }
+        return el;
+    }
+
+    // lower case, accents dropped, spaces collapsed
+    function fold(s) {
+        return (s || '').normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+    }
+    const foldSail = s => fold(s).toUpperCase().replace(/[^0-9A-Z]/g, '');
+
+    // does a sailor match the search text: every word starts a word of the name, or the sail number contains it
+    function matches(sailor, q) {
+        const fq = fold(q);
+        if (!fq) return false;
+        const words = fold(sailor.name).split(/[\s\-']+/);
+        if (fq.split(' ').every(w => words.some(n => n.startsWith(w)))) return true;
+        const sq = foldSail(q);
+        return sq.length > 0 && foldSail(sailor.sail_number).includes(sq);
+    }
+
+    function fmtTime(ts, tz) {
+        if (!ts) return '';
+        try {
+            return new Intl.DateTimeFormat(undefined, { timeZone: tz, hour: '2-digit', minute: '2-digit' })
+                .format(new Date(ts * 1000));
+        } catch (e) {
+            return new Date(ts * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        }
+    }
+
+    function todayIn(tz) {
+        try {
+            return new Intl.DateTimeFormat('en-CA', { timeZone: tz }).format(new Date());
+        } catch (e) {
+            return new Date().toISOString().slice(0, 10);
+        }
+    }
+
+    function randomId(n = 16) {
+        const a = new Uint8Array(n);
+        crypto.getRandomValues(a);
+        return Array.from(a, b => b.toString(16).padStart(2, '0')).join('');
+    }
+
+    // fetch JSON with a timeout; resolves {ok, status, data}, or rejects on a network failure
+    async function api(url, { method = 'GET', headers = {}, body, timeout = 15000 } = {}) {
+        const ctl = new AbortController();
+        const t = setTimeout(() => ctl.abort(), timeout);
+        try {
+            const opts = { method, headers: { ...headers }, signal: ctl.signal, cache: 'no-store' };
+            if (body !== undefined) {
+                opts.headers['Content-Type'] = 'application/json';
+                opts.body = JSON.stringify(body);
+            }
+            const r = await fetch(url, opts);
+            let data = {};
+            try { data = await r.json(); } catch (e) { /* not JSON */ }
+            return { ok: r.ok, status: r.status, data };
+        } finally {
+            clearTimeout(t);
+        }
+    }
+
+    const STATE_LABEL = { none: 'Not signed on', on: 'Signed on', off: 'Signed off',
+                          ashore: 'Ashore (staff)', withdrawn: 'Withdrawn' };
+
+    return { h, fold, matches, fmtTime, todayIn, randomId, api, STATE_LABEL };
+})();

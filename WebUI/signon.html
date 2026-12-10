@@ -1,0 +1,381 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Sign On</title>
+<link rel="icon" href="favicon.svg">
+<script>
+// the session code comes in the address fragment (#s=<session>&code=<code>), which is
+// never sent to the server; keep it for this tab and take it out of the address bar
+// a kiosk link (#kiosk=<key>, for a shared tablet) is kept on the device
+(function () {
+    const f = new URLSearchParams(location.hash.slice(1));
+    if (f.get('kiosk')) {
+        // kept in memory until the page knows its event, then stored for that event
+        window.signonKioskFromLink = f.get('kiosk');
+        history.replaceState(history.state, '', location.pathname + location.search);
+    }
+    if (f.get('code') || f.get('s')) {
+        try {
+            sessionStorage.setItem('signonLink', JSON.stringify({ s: f.get('s') || '', code: f.get('code') || '',
+                                                                  path: location.pathname }));
+        } catch (e) { /* storage off */ }
+        history.replaceState(history.state, '', location.pathname + location.search);
+    }
+})();
+</script>
+<style>
+    * { box-sizing: border-box; }
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; margin: 0;
+           background: #eef2f6; color: #1f2d3a; font-size: 17px; }
+    .wrap { max-width: 520px; margin: 0 auto; padding: 14px 14px 40px; }
+    .top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+    .top a { color: #2471a3; font-size: 14px; }
+    h1 { font-size: 22px; margin: 6px 0 2px; }
+    .session { color: #5d6d7e; font-size: 15px; margin-bottom: 14px; }
+    select, input { font-size: 18px; padding: 12px; border: 1px solid #b8c4ce; border-radius: 10px; width: 100%;
+                    background: #fff; }
+    input:focus, select:focus { outline: 2px solid #2e86c1; border-color: #2e86c1; }
+    button { font-size: 18px; padding: 14px; border: none; border-radius: 10px; cursor: pointer; font-weight: 600; }
+    .btn { background: #2e86c1; color: #fff; width: 100%; }
+    .btn.on { background: #1e8449; }
+    .btn.off { background: #b9770e; }
+    .btn.secondary { background: #d6dde3; color: #1f2d3a; font-weight: 500; }
+    button:disabled { opacity: 0.45; cursor: default; }
+    .card { background: #fff; border-radius: 12px; padding: 16px; margin: 12px 0; box-shadow: 0 1px 3px rgba(0,0,0,0.1); }
+    .msg { padding: 12px 14px; border-radius: 10px; margin: 10px 0; font-size: 15px; }
+    .msg.err { background: #fdedec; color: #922b21; }
+    .msg.warn { background: #fef5e7; color: #7e5109; }
+    .msg.info { background: #eaf2f8; color: #1b4f72; }
+    .results { margin-top: 8px; }
+    .row { display: flex; justify-content: space-between; align-items: center; gap: 10px; width: 100%;
+           text-align: left; background: #fff; border-radius: 10px; padding: 14px; margin: 6px 0;
+           box-shadow: 0 1px 2px rgba(0,0,0,0.08); font-weight: 500; color: inherit; }
+    .row .sail { color: #5d6d7e; font-weight: 400; white-space: nowrap; }
+    .me { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; }
+    .me .row { margin: 0; flex: 1; background: #eafaf1; }
+    .me .forget { font-size: 14px; padding: 10px; background: none; color: #2471a3; font-weight: 400; }
+    .who { font-size: 22px; font-weight: 700; }
+    .who .sail { font-weight: 400; color: #5d6d7e; font-size: 17px; }
+    .state { margin: 6px 0 14px; color: #34495e; }
+    .stack { display: flex; flex-direction: column; gap: 10px; }
+    .done { text-align: center; }
+    .done .tick { font-size: 64px; line-height: 1; }
+    .done.on .tick { color: #1e8449; }
+    .done.off .tick { color: #b9770e; }
+    .done .big { font-size: 26px; font-weight: 700; margin: 8px 0 4px; }
+    .done .meta { color: #5d6d7e; font-size: 15px; }
+    .receipt { font-family: ui-monospace, monospace; letter-spacing: 1px; }
+    label.check { display: flex; gap: 10px; align-items: center; justify-content: center; font-size: 15px; margin: 14px 0; }
+    label.check input { width: 22px; height: 22px; }
+    .hint { color: #6c7a89; font-size: 14px; margin-top: 8px; }
+    .privacy { color: #7f8c8d; font-size: 12px; margin-top: 28px; }
+    body.kiosk .wrap { max-width: 640px; }
+    body.kiosk { font-size: 19px; }
+</style>
+<script src="slugs.js"></script>
+<script src="js/event-id.js?v=479625f6"></script>
+<script src="js/signon-util.js?v=55605084"></script>
+</head>
+<body>
+<div class="wrap">
+    <div class="top"><h1 id="title">Sign On</h1><a id="homeLink" href="home.html">Event home</a></div>
+    <div class="session" id="sessionLine"></div>
+    <div id="main"></div>
+    <p class="privacy">Your name and sail number are shown to people with the sign-on code. Sign-on and sign-off times,
+        and the phone used, are recorded for race safety and seen only by the event organisers.</p>
+</div>
+<script>
+const EVENT_ID = EventId.resolve(null);
+const { h, api, fmtTime, STATE_LABEL } = SignonUtil;
+const API = `/api/event/${EVENT_ID}/signon`;
+const main = document.getElementById('main');
+
+let link = {};
+try { link = JSON.parse(sessionStorage.getItem('signonLink') || '{}'); } catch (e) { /* none */ }
+let sessions = [], session = null, code = '', roster = [], tz = 'Australia/Sydney';
+const codeKey = sid => `signonCode_${EVENT_ID}_${sid}`;
+const meKey = `signonMe_${EVENT_ID}`;
+const actedKey = sid => `signonActed_${EVENT_ID}_${sid}`;
+// kiosk: a shared tablet; no code, no "remember me", back to an empty search after each use
+const kioskKey = `signonKiosk_${EVENT_ID}`;
+if (EVENT_ID && window.signonKioskFromLink) {
+    try { localStorage.setItem(kioskKey, window.signonKioskFromLink); } catch (e) { /* */ }
+}
+let kiosk = (EVENT_ID && (window.signonKioskFromLink || localStorage.getItem(kioskKey))) || '';
+let pendingAction = false;     // a sign-on/off not yet confirmed: the idle reset waits for it
+const auth = () => kiosk ? { 'X-Signon-Kiosk': kiosk } : { 'X-Signon-Code': code };
+const KIOSK_IDLE_MS = 90000;
+let idleTimer = null;
+function kioskIdle() {
+    clearTimeout(idleTimer);
+    if (kiosk) idleTimer = setTimeout(() => { if (pendingAction) kioskIdle(); else loadSessions(); }, KIOSK_IDLE_MS);
+}
+// a page brought back from the browser's history must not show the previous person
+window.addEventListener('pageshow', e => { if (kiosk && e.persisted) loadSessions(); });
+['pointerdown', 'keydown', 'input'].forEach(e => document.addEventListener(e, kioskIdle, true));
+
+function device() {
+    let d = localStorage.getItem('signonDevice');
+    if (!d) { d = SignonUtil.randomId(12); try { localStorage.setItem('signonDevice', d); } catch (e) { /* */ } }
+    return d;
+}
+// each new screen ends a pending sign-on/off from the one before (its retries stop)
+let viewGen = 0, retryTimer = null;
+function show(...els) {
+    viewGen++;
+    pendingAction = false;
+    clearTimeout(retryTimer);
+    main.replaceChildren(...els);
+}
+function msg(kind, text) { return h('div', { class: `msg ${kind}` }, text); }
+function remembered() { try { return JSON.parse(localStorage.getItem(meKey) || 'null'); } catch (e) { return null; } }
+
+async function init() {
+    document.getElementById('homeLink').href = EventId.href('home.html');
+    if (kiosk) {
+        document.getElementById('homeLink').style.display = 'none';
+        document.body.classList.add('kiosk');
+    }
+    if (!EVENT_ID) return show(msg('err', 'No event selected.'));
+    try {
+        const r = await api('/api/events');
+        const ev = (r.data.events || []).find(e => e.eid === EVENT_ID);
+        if (ev) {
+            const t = kiosk ? `Sign On / Sign Off: ${ev.name}` : `Sign On: ${ev.name}`;
+            document.getElementById('title').textContent = t;
+            document.title = t;
+        }
+    } catch (e) { /* name is optional */ }
+    loadSessions();
+}
+
+async function loadSessions() {
+    show(msg('info', 'Loading…'));
+    kioskIdle();
+    let r;
+    try { r = await api(API); } catch (e) {
+        return show(msg('err', 'No connection.'), h('button', { class: 'btn', onclick: loadSessions }, 'Try again'));
+    }
+    if (!r.ok) return show(msg('err', r.data.error || 'Sign-on is not available.'));
+    tz = r.data.timezone || tz;
+    sessions = r.data.sessions || [];
+    if (!sessions.length) return show(msg('warn', 'No sign-on session is open now.'),
+                                      h('button', { class: 'btn secondary', onclick: loadSessions }, 'Check again'));
+    session = (!kiosk && sessions.find(s => s.sid === link.s)) || sessions.find(s => s.phase === 'open')
+        || [...sessions].reverse().find(s => s.phase === 'closed') || sessions[0];
+    code = (link.s === session.sid && link.code) || sessionStorage.getItem(codeKey(session.sid)) || '';
+    pickSession();
+}
+
+function sessionLine() {
+    const s = session;
+    const when = s.phase === 'open' ? `sign-on open until ${s.closes_local}`
+        : s.phase === 'closed' ? 'sign-on closed, sign off when ashore'
+        : `sign-on opens at ${s.opens_local}`;
+    const el = document.getElementById('sessionLine');
+    el.replaceChildren();
+    if (sessions.length > 1) {
+        const sel = h('select', { 'aria-label': 'Session', onchange: () => {
+            session = sessions.find(x => x.sid === sel.value);
+            code = sessionStorage.getItem(codeKey(session.sid)) || (link.s === session.sid ? link.code : '');
+            pickSession();
+        } }, sessions.map(x => h('option', { value: x.sid, selected: x.sid === session.sid }, x.label)));
+        el.append(sel, h('div', { style: 'margin-top:6px' }, when));
+    } else {
+        el.append(`${s.label}: ${when}`);
+    }
+}
+
+function pickSession() {
+    sessionLine();
+    if (code || kiosk) return loadRoster();
+    askCode();
+}
+
+function askCode(error) {
+    const inp = h('input', { inputmode: 'numeric', autocomplete: 'one-time-code', maxlength: 6, pattern: '[0-9]*',
+                             placeholder: '6-digit code', 'aria-label': 'Sign-on code' });
+    const go = () => { code = inp.value.replace(/\D/g, ''); if (code.length === 6) loadRoster(); };
+    inp.addEventListener('keydown', e => { if (e.key === 'Enter') go(); });
+    show(error ? msg('err', error) : null,
+         h('div', { class: 'card stack' }, h('div', {}, 'Enter the sign-on code from the event message.'), inp,
+           h('button', { class: 'btn', onclick: go }, 'Continue')));
+    inp.focus();
+}
+
+async function loadRoster() {
+    show(msg('info', 'Loading sailors…'));
+    // a reply for a session or screen the sailor has since left is dropped
+    const gen = viewGen, sid = session.sid, sentCode = code;
+    let r;
+    try {
+        r = await api(`${API}/s/${encodeURIComponent(sid)}/roster`, { headers: auth() });
+    } catch (e) {
+        if (gen !== viewGen) return;
+        return show(msg('err', 'No connection.'), h('button', { class: 'btn', onclick: loadRoster }, 'Try again'));
+    }
+    if (gen !== viewGen || sid !== session.sid || sentCode !== code) return;
+    if (r.status === 403 && kiosk) return kioskRevoked();
+    if (r.status === 403) { sessionStorage.removeItem(codeKey(session.sid)); code = ''; return askCode('Wrong code, check the event message.'); }
+    if (!r.ok) return show(msg('err', r.data.error || 'Sign-on not available.'));
+    try { sessionStorage.setItem(codeKey(session.sid), code); } catch (e) { /* */ }
+    session = { ...session, ...r.data.session };
+    roster = r.data.sailors || [];
+    searchView();
+}
+
+function kioskRevoked() {
+    kiosk = '';
+    try { localStorage.removeItem(kioskKey); } catch (e) { /* */ }
+    show(msg('err', 'This tablet\'s sign-on link no longer works. Ask the event organiser for a new kiosk link.'));
+}
+
+function searchView(q = '') {
+    const results = h('div', { class: 'results' });
+    const inp = h('input', { type: 'search', inputmode: 'search', autocomplete: 'off', autocorrect: 'off',
+                             spellcheck: 'false', placeholder: 'Your name or sail number', value: q,
+                             'aria-label': 'Search for your name or sail number' });
+    const render = () => {
+        const list = roster.filter(s => SignonUtil.matches(s, inp.value)).slice(0, 30);
+        results.replaceChildren(...list.map(s => h('button', { class: 'row', onclick: () => select(s, inp.value) },
+            h('span', {}, s.name), h('span', { class: 'sail' }, s.sail_number))));
+        if (inp.value.trim() && !list.length)
+            results.append(msg('warn', 'No match. Try part of your first or last name, or your sail number. ' +
+                                       'Not on the list? See the race office.'));
+    };
+    inp.addEventListener('input', render);
+    const me = kiosk ? null : remembered();
+    const meSailor = me && roster.find(s => s.id === me.id);
+    show(meSailor ? h('div', { class: 'me' },
+                      h('button', { class: 'row', onclick: () => select(meSailor, '') },
+                        h('span', {}, `Me: ${meSailor.name}`), h('span', { class: 'sail' }, meSailor.sail_number)),
+                      h('button', { class: 'forget', onclick: () => { localStorage.removeItem(meKey); searchView(inp.value); } },
+                        'Forget')) : null,
+         inp, results);
+    render();
+    inp.focus();
+}
+
+function actedFor() {
+    try { return JSON.parse(localStorage.getItem(actedKey(session.sid)) || '[]'); } catch (e) { return []; }
+}
+
+async function select(sailor, q) {
+    const others = kiosk ? [] : actedFor().filter(x => x.id !== sailor.id);
+    if (others.length) {
+        return show(h('div', { class: 'card stack' },
+            msg('warn', `This phone has already signed for ${others.map(x => x.name).join(', ')}.`),
+            h('div', { class: 'who' }, `Are you ${sailor.name}?`),
+            h('button', { class: 'btn', onclick: () => { cardView(sailor, q); } }, `Yes, I am ${sailor.name}`),
+            h('button', { class: 'btn secondary', onclick: () => searchView(q) }, 'No, go back')));
+    }
+    cardView(sailor, q);
+}
+
+async function cardView(sailor, q) {
+    const stateEl = h('div', { class: 'state' }, 'Checking…');
+    const onBtn = h('button', { class: 'btn on', disabled: true }, 'Sign On');
+    const offBtn = h('button', { class: 'btn off', disabled: true }, 'Sign Off');
+    const status = h('div');
+    onBtn.onclick = () => submit(sailor, 'on', status, [onBtn, offBtn], q);
+    offBtn.onclick = () => submit(sailor, 'off', status, [onBtn, offBtn], q);
+    show(h('div', { class: 'card' },
+           h('div', { class: 'who' }, sailor.name, ' ', h('span', { class: 'sail' }, sailor.sail_number)),
+           stateEl, h('div', { class: 'stack' }, onBtn, offBtn), status),
+         h('button', { class: 'btn secondary', onclick: () => searchView(q) }, 'Back'));
+    let r;
+    try {
+        r = await api(`${API}/s/${encodeURIComponent(session.sid)}/sailor/${encodeURIComponent(sailor.id)}`,
+                      { headers: auth() });
+    } catch (e) { r = null; }
+    const st = r && r.ok ? r.data : null;
+    stateEl.textContent = st ? `${STATE_LABEL[st.state] || st.state}${st.ts ? ' at ' + fmtTime(st.ts, session.tz || tz) : ''}`
+                             : 'Couldn\'t check your status (no connection).';
+    if (st && st.withdrawn && st.state !== 'on') {
+        status.append(msg('warn', 'You are marked as withdrawn. See the race office.'));
+        return;
+    }
+    onBtn.disabled = session.phase !== 'open' || (st && st.state === 'on');
+    offBtn.disabled = session.phase === 'upcoming' || (st && ['off', 'ashore'].includes(st.state));
+    // the expected action is the big one
+    (st && st.state === 'on' ? offBtn : onBtn).parentNode.prepend(st && st.state === 'on' ? offBtn : onBtn);
+    if (session.phase === 'upcoming') status.append(msg('info', `Sign-on opens at ${session.opens_local}.`));
+    else if (session.phase === 'closed' && !(st && st.state === 'on'))
+        status.append(msg('info', `Sign-on closed at ${session.closes_local}. Late? See the race office.`));
+}
+
+async function submit(sailor, action, status, buttons, q) {
+    const requestId = SignonUtil.randomId(12);
+    const gen = viewGen;
+    buttons.forEach(b => { b.disabled = true; });
+    const started = Date.now();
+    const attempt = async () => {
+        if (gen !== viewGen) return;
+        clearTimeout(retryTimer);
+        pendingAction = true;
+        status.replaceChildren(msg('info', 'Sending…'));
+        let r;
+        try {
+            r = await api(`${API}/s/${encodeURIComponent(session.sid)}/action`, {
+                method: 'POST', headers: auth(),
+                body: { sailor_id: sailor.id, action, request_id: requestId, device: device() } });
+        } catch (e) {
+            if (gen !== viewGen) return;
+            // not confirmed: retry with the same request id, so it can only count once;
+            // automatically for two minutes while this screen is open, then on request
+            const auto = Date.now() - started < 120000;
+            status.replaceChildren(msg('err', `NOT confirmed: no connection. ${auto ? 'Retrying…' : 'Tap Retry when you have signal.'} ` +
+                                       'If this keeps failing, tell the race office.'),
+                                   h('button', { class: 'btn secondary', onclick: attempt }, 'Retry now'));
+            if (auto) retryTimer = setTimeout(attempt, 4000);
+            else pendingAction = false;
+            return;
+        }
+        if (gen !== viewGen) return;
+        pendingAction = false;
+        if (!r.ok) {
+            if (r.status === 403 && kiosk) return kioskRevoked();
+            if (r.status === 403) { sessionStorage.removeItem(codeKey(session.sid)); code = ''; return askCode('The sign-on code has changed, check the event message.'); }
+            status.replaceChildren(msg('err', r.data.error || 'Not accepted.'));
+            buttons.forEach(b => { b.disabled = false; });
+            return;
+        }
+        if (!kiosk) {
+            const acted = actedFor().filter(x => x.id !== sailor.id);
+            acted.push({ id: sailor.id, name: sailor.name });
+            try { localStorage.setItem(actedKey(session.sid), JSON.stringify(acted)); } catch (e) { /* */ }
+        }
+        doneView(sailor, r.data);
+    };
+    attempt();
+}
+
+function doneView(sailor, res) {
+    const isMe = (remembered() || {}).id === sailor.id;
+    const cb = h('input', { type: 'checkbox', checked: isMe, onchange: () => {
+        if (cb.checked) localStorage.setItem(meKey, JSON.stringify({ id: sailor.id, name: sailor.name }));
+        else localStorage.removeItem(meKey);
+    } });
+    const on = res.state === 'on';
+    show(h('div', { class: `card done ${on ? 'on' : 'off'}` },
+           h('div', { class: 'tick' }, '✓'),
+           h('div', { class: 'big' }, on ? 'Signed ON' : 'Signed OFF'),
+           h('div', { class: 'who' }, sailor.name, ' ', h('span', { class: 'sail' }, sailor.sail_number)),
+           h('div', { class: 'meta' }, `${session.label} at ${fmtTime(res.ts, session.tz || tz)}`,
+             res.late ? ' (late)' : '', h('br'), 'Receipt ', h('span', { class: 'receipt' }, res.receipt)),
+           kiosk ? null : h('label', { class: 'check' }, cb, 'Remember me on this phone')),
+         h('button', { class: 'btn secondary', onclick: () => searchView('') }, kiosk ? 'Next person' : 'Done'));
+    if (kiosk) {
+        // ready for the next person
+        const gen = viewGen;
+        setTimeout(() => { if (gen === viewGen) searchView(''); }, 8000);
+    }
+}
+
+init();
+</script>
+</body>
+</html>

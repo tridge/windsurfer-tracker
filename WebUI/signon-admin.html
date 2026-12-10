@@ -1,0 +1,486 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Sign-on admin</title>
+<link rel="icon" href="favicon.svg">
+<style>
+    * { box-sizing: border-box; }
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; margin: 0;
+           background: #f2f4f7; color: #1f2d3a; font-size: 15px; }
+    .wrap { max-width: 1100px; margin: 0 auto; padding: 12px; }
+    h1 { font-size: 21px; margin: 4px 0 8px; }
+    h2 { font-size: 17px; margin: 4px 0 10px; }
+    a { color: #2471a3; }
+    .tabs { display: flex; gap: 6px; margin-bottom: 10px; flex-wrap: wrap; }
+    .tabs button.active { background: #1b4f72; }
+    button { font-size: 14px; padding: 8px 12px; border: none; border-radius: 6px; background: #2e86c1; color: #fff;
+             cursor: pointer; }
+    button.secondary { background: #d6dde3; color: #1f2d3a; }
+    button.danger { background: #c0392b; }
+    button.small { padding: 4px 8px; font-size: 13px; }
+    button:disabled { opacity: 0.5; cursor: default; }
+    input, select { font-size: 14px; padding: 7px; border: 1px solid #b8c4ce; border-radius: 6px; }
+    .card { background: #fff; border-radius: 8px; padding: 12px; margin-bottom: 12px; box-shadow: 0 1px 3px rgba(0,0,0,0.08); }
+    .msg { padding: 9px 12px; border-radius: 6px; margin: 8px 0; }
+    .msg.err { background: #fdedec; color: #922b21; }
+    .msg.warn { background: #fef5e7; color: #7e5109; }
+    .msg.info { background: #eaf2f8; color: #1b4f72; }
+    .msg.ok { background: #eafaf1; color: #186a3b; }
+    .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 6px 0; }
+    table { border-collapse: collapse; width: 100%; }
+    th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid #e5e8eb; vertical-align: top; }
+    th { font-size: 13px; color: #5d6d7e; }
+    .badge { display: inline-block; padding: 2px 8px; border-radius: 10px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+    .b-on { background: #f9e79f; color: #7d6608; }
+    .b-off, .b-ashore { background: #d5f5e3; color: #186a3b; }
+    .b-none { background: #e5e8eb; color: #566573; }
+    .b-withdrawn { background: #e8daef; color: #5b2c6f; }
+    .b-late, .b-flag { background: #fadbd8; color: #922b21; }
+    .counts { display: flex; gap: 10px; flex-wrap: wrap; margin: 6px 0 10px; }
+    .count { background: #fff; border-radius: 8px; padding: 8px 14px; box-shadow: 0 1px 2px rgba(0,0,0,0.08); text-align: center; }
+    .count b { display: block; font-size: 24px; }
+    .count.out b { color: #b9770e; }
+    .overdue { background: #c0392b; color: #fff; font-weight: 700; padding: 12px; border-radius: 8px; margin: 8px 0; font-size: 17px; }
+    .stale { background: #7e5109; color: #fff; padding: 10px; border-radius: 8px; margin: 8px 0; font-weight: 600; }
+    .muted { color: #7f8c8d; font-size: 13px; }
+    .share { font-family: ui-monospace, monospace; font-size: 13px; word-break: break-all; background: #f4f6f7;
+             padding: 6px; border-radius: 4px; }
+    .code { font-family: ui-monospace, monospace; font-size: 18px; font-weight: 700; letter-spacing: 2px; }
+    tr.out td { background: #fef9e7; }
+    @media print {
+        .tabs, .noprint, button, select, input { display: none !important; }
+        body { background: #fff; }
+        .card { box-shadow: none; }
+    }
+</style>
+<script src="slugs.js"></script>
+<script src="js/event-id.js?v=479625f6"></script>
+<script src="js/signon-util.js?v=55605084"></script>
+</head>
+<body>
+<div class="wrap">
+    <div class="row noprint" style="justify-content:space-between"><h1 id="title">Sign-on admin</h1>
+        <a id="homeLink" href="home.html">Event home</a></div>
+    <div id="main"></div>
+</div>
+<script>
+const EVENT_ID = EventId.resolve(null);
+const { h, api, fmtTime, STATE_LABEL } = SignonUtil;
+const API = `/api/event/${EVENT_ID}/signon/admin`;
+const main = document.getElementById('main');
+const pwKey = `signonAdmin_${EVENT_ID}`;
+// kept for this tab only (contact details are behind it)
+let password = sessionStorage.getItem(pwKey) || '';
+let info = null, tab = 'sessions', boardSid = null, boardTimer = null, lastBoardOk = 0, boardFilter = null;
+
+const msg = (kind, text) => h('div', { class: `msg ${kind}` }, text);
+// run fn with the clicked button disabled until it finishes (no double submits)
+const once = fn => async ev => {
+    const b = ev && ev.currentTarget;
+    if (b) { if (b.disabled) return; b.disabled = true; }
+    try { await fn(ev); } finally { if (b && b.isConnected) b.disabled = false; }
+};
+const badge = (state) => h('span', { class: `badge b-${state}` }, STATE_LABEL[state] || state);
+
+async function call(path, body) {
+    const r = await api(API + path, { method: body === undefined ? 'GET' : 'POST',
+                                      headers: { 'X-Admin-Password': password }, body });
+    if (r.status === 401) { password = ''; sessionStorage.removeItem(pwKey); login('Wrong password.'); throw new Error('unauthorized'); }
+    return r;
+}
+
+function login(error) {
+    stopBoard();
+    const inp = h('input', { type: 'password', placeholder: 'Event admin password', autocomplete: 'current-password' });
+    const go = async () => { password = inp.value; sessionStorage.setItem(pwKey, password); start(); };
+    inp.addEventListener('keydown', e => { if (e.key === 'Enter') go(); });
+    main.replaceChildren(error ? msg('err', error) : '', h('div', { class: 'card row' }, inp, h('button', { onclick: go }, 'Log in')));
+    inp.focus();
+}
+
+async function start() {
+    document.getElementById('homeLink').href = EventId.href('home.html');
+    if (!EVENT_ID) return main.replaceChildren(msg('err', 'No event selected.'));
+    if (!password) return login();
+    try {
+        const ev = ((await api('/api/events')).data.events || []).find(e => e.eid === EVENT_ID);
+        if (ev) document.getElementById('title').textContent = `Sign-on admin: ${ev.name}`;
+    } catch (e) { /* */ }
+    render();
+}
+
+function tabs() {
+    const t = (id, label) => h('button', { class: tab === id ? 'active' : '', onclick: () => { tab = id; boardSid = null; render(); } }, label);
+    return h('div', { class: 'tabs' }, t('sessions', 'Sessions'), t('sailors', 'Sailors'), t('kiosks', 'Kiosks'));
+}
+
+async function render() {
+    stopBoard();
+    if (boardSid) return board();
+    if (tab === 'sailors') return sailors();
+    if (tab === 'kiosks') return kiosksView();
+    return sessionsView();
+}
+
+// ---------------- sessions ----------------
+
+function shareUrl(s) {
+    return new URL(EventId.href('signon.html'), location.href).href + `#s=${s.sid}&code=${s.code}`;
+}
+
+async function sessionsView(note) {
+    let r;
+    try { r = await call('/sessions'); } catch (e) { if (e.message === 'unauthorized') return; return main.replaceChildren(tabs(), msg('err', 'No connection.')); }
+    if (!r.ok) return main.replaceChildren(tabs(), msg('err', r.data.error || 'Error'));
+    info = r.data;
+    const tz = info.timezone;
+    const d = info.defaults;
+    const date = h('input', { type: 'date', value: SignonUtil.todayIn(tz) });
+    const period = h('select', {}, ['AM', 'PM', 'other'].map(p => h('option', { value: p }, p)));
+    const opens = h('input', { type: 'time' }), closes = h('input', { type: 'time' }), due = h('input', { type: 'time' });
+    const label = h('input', { placeholder: 'Label (optional)', maxlength: 60 });
+    const setDefaults = () => { const x = d[period.value] || d.AM; [opens.value, closes.value, due.value] = x; };
+    period.onchange = setDefaults;
+    setDefaults();
+    const out = h('div');
+    const create = async () => {
+        const r = await call('/sessions/create', { local_date: date.value, period: period.value, opens: opens.value,
+                                                   closes: closes.value, due: due.value, label: label.value });
+        if (!r.ok) return out.replaceChildren(msg('err', r.data.error || 'Error'));
+        sessionsView(`Created ${r.data.label}.`);
+    };
+    const list = (info.sessions || []).map(s => sessionCard(s));
+    main.replaceChildren(tabs(),
+        info.enabled ? '' : msg('warn', 'Sign-on is switched OFF for this event, so sailors can\'t use it yet. ' +
+                                        'Switch it on in the event settings on the Manage page.'),
+        note ? msg('ok', note) : '',
+        h('div', { class: 'card' }, h('h2', {}, 'New session'),
+          h('div', { class: 'row' }, date, period, label),
+          h('div', { class: 'row' }, 'Sign-on opens', opens, 'closes', closes, 'due ashore', due,
+            h('span', { class: 'muted' }, `(${tz})`)),
+          h('div', { class: 'row' }, h('button', { onclick: once(create) }, 'Create session')), out),
+        ...(list.length ? list : [msg('info', 'No sessions yet.')]));
+}
+
+function sessionCard(s) {
+    const out = h('div');
+    const c = s.counts || {};
+    const act = async (path, body, confirmText) => {
+        if (confirmText && !window.confirm(confirmText)) return;
+        const r = await call(`/s/${s.sid}/${path}`, body || {});
+        if (!r.ok) return out.replaceChildren(msg('err', r.data.error || 'Error'));
+        sessionsView();
+    };
+    const copy = h('button', { class: 'small secondary', onclick: async () => {
+        try { await navigator.clipboard.writeText(shareUrl(s)); copy.textContent = 'Copied'; } catch (e) { copy.textContent = 'Copy failed'; }
+    } }, 'Copy link');
+    const reason = h('input', { placeholder: 'Reason (needed if sailors are still out)', size: 34 });
+    return h('div', { class: 'card' },
+        h('div', { class: 'row', style: 'justify-content:space-between' },
+          h('h2', { style: 'margin:0' }, `${s.label}`, ' ', h('span', { class: 'muted' }, `${s.local_date} · ${s.phase}`)),
+          h('button', { onclick: () => { boardSid = s.sid; render(); } }, 'Open board')),
+        h('div', { class: 'muted' }, `Sign-on ${s.opens_local}–${s.closes_local}, due ashore ${s.due_local} (${s.tz}). `,
+          `On: ${c.on || 0}, off: ${(c.off || 0) + (c.ashore || 0)}, not signed on: ${c.none || 0}`),
+        s.archived ? h('div', { class: 'row' }, msg('info', `Archived${s.archive_reason ? ': ' + s.archive_reason : ''}`),
+                       h('button', { class: 'small secondary', onclick: once(() => act('unarchive')) }, 'Unarchive')) :
+        h('div', {},
+          h('div', { class: 'row' }, 'Code ', h('span', { class: 'code' }, s.code),
+            h('button', { class: 'small secondary', onclick: once(() => act('update', { new_code: true },
+              'Make a new code? The old link stops working.')) }, 'New code')),
+          h('div', { class: 'row' }, h('span', { class: 'share' }, shareUrl(s)), copy),
+          h('div', { class: 'row' }, reason,
+            h('button', { class: 'small secondary', onclick: once(() => act('archive', { reason: reason.value })) }, 'Archive'),
+            (c.on || c.off || c.ashore || c.withdrawn) ? '' :
+              h('button', { class: 'small danger', onclick: once(() => act('delete', {}, `Delete ${s.label}?`)) }, 'Delete'))),
+        out);
+}
+
+// ---------------- board ----------------
+
+function stopBoard() { if (boardTimer) { clearInterval(boardTimer); boardTimer = null; } }
+
+async function board() {
+    const sid = boardSid;
+    const head = h('div'), body = h('div'), status = h('div', { class: 'muted' });
+    const search = h('input', { type: 'search', placeholder: 'Find sailor', size: 22 });
+    let data = null;
+    // sailors with a staff mark in progress, and when each finished: their selector stays
+    // disabled until a board snapshot taken after the mark has been drawn
+    const pendingMarks = new Set(), marksDone = new Map();
+    const filters = [['out', 'Signed on, not off'], ['none', 'Not signed on'], ['ashore', 'Signed off'], ['all', 'All']];
+    const fbar = h('div', { class: 'row noprint' });
+    const draw = () => {
+        if (!data) return;
+        const s = data.session, cnt = data.counts;
+        const out = cnt.on;
+        if (!boardFilter) boardFilter = 'all';
+        head.replaceChildren(
+            h('h2', {}, `${s.label} `, h('span', { class: 'muted' }, `${s.local_date}, sign-on ${s.opens_local}–${s.closes_local}, due ashore ${s.due_local}`)),
+            s.overdue && out ? h('div', { class: 'overdue' }, `${out} sailor(s) signed on and not signed off after the due time (${s.due_local})`) : '',
+            h('div', { class: 'counts' },
+              h('div', { class: 'count out' }, h('b', {}, out), 'Signed on, not off'),
+              h('div', { class: 'count' }, h('b', {}, cnt.off + cnt.ashore), 'Signed off'),
+              h('div', { class: 'count' }, h('b', {}, cnt.none), 'Not signed on'),
+              cnt.withdrawn ? h('div', { class: 'count' }, h('b', {}, cnt.withdrawn), 'Withdrawn') : ''));
+        fbar.replaceChildren(...filters.map(([k, l]) => h('button', { class: boardFilter === k ? '' : 'secondary', onclick: () => { boardFilter = k; draw(); } }, l)),
+                             search);
+        const q = search.value;
+        const rows = data.sailors.filter(r => (boardFilter === 'all' || (boardFilter === 'out' ? r.state === 'on'
+            : boardFilter === 'ashore' ? ['off', 'ashore'].includes(r.state) : r.state === boardFilter))
+            && (!q.trim() || SignonUtil.matches(r, q)));
+        rows.sort((a, b) => (b.state === 'on') - (a.state === 'on') || a.name.localeCompare(b.name));
+        const tel = p => p ? h('a', { href: 'tel:' + p.replace(/[^0-9+]/g, '') }, p) : '';
+        body.replaceChildren(h('table', {},
+            h('thead', {}, h('tr', {}, ['Sailor', 'Sail', 'Status', 'Phone', 'Emergency contact', ''].map(x => h('th', {}, x)))),
+            h('tbody', {}, rows.map(r => {
+                const sel = h('select', { class: 'noprint', disabled: pendingMarks.has(r.id) }, h('option', { value: '' }, 'Mark…'),
+                    ['on', 'off', 'ashore', 'withdrawn', 'none'].filter(x => x !== r.state)
+                        .map(x => h('option', { value: x }, STATE_LABEL[x])));
+                sel.onchange = async () => {
+                    if (!sel.value || sel.disabled) return;
+                    const reason = window.prompt(`Mark ${r.name} as "${STATE_LABEL[sel.value]}". Reason/note (optional):`, '');
+                    if (reason === null) { sel.value = ''; return; }
+                    sel.disabled = true;
+                    pendingMarks.add(r.id);     // stays disabled across board redraws until done
+                    const res = await call(`/s/${sid}/action`, { sailor_id: r.id, action: sel.value, reason })
+                        .catch(() => ({ data: { error: 'No connection' } })).finally(() => marksDone.set(r.id, Date.now()));
+                    if (!res.ok) window.alert(res.data.error || 'Error');
+                    refresh();
+                };
+                return h('tr', { class: r.state === 'on' ? 'out' : '' },
+                    h('td', {}, r.name), h('td', {}, r.sail_number),
+                    h('td', {}, badge(r.state), r.ts ? ` ${fmtTime(r.ts, s.tz)}` : '', r.by === 'admin' ? ' (staff)' : r.kiosk ? ` (${r.kiosk})` : '',
+                      r.late ? [' ', h('span', { class: 'badge b-late' }, 'late')] : '',
+                      r.flags.map(f => [' ', h('span', { class: 'badge b-flag', title: f === 'device_shared'
+                          ? 'signed from a phone that also signed for someone else' : 'signed off without signing on' },
+                          f === 'device_shared' ? 'shared phone' : 'no sign-on')]),
+                      r.reason ? h('div', { class: 'muted' }, r.reason) : ''),
+                    h('td', {}, tel(r.phone)),
+                    h('td', {}, r.emergency_name, r.emergency_phone ? [' ', tel(r.emergency_phone)] : ''),
+                    h('td', {}, sel));
+            }))));
+    };
+    search.addEventListener('input', draw);
+    // one board request at a time, so an older snapshot can't land after a newer one
+    // (a refresh asked for while one is running runs straight after it)
+    let refreshing = false, again = false;
+    const refresh = async () => {
+        if (refreshing) { again = true; return; }
+        refreshing = true;
+        const started = Date.now();
+        try {
+            const r = await call(`/s/${sid}/board`);
+            if (!r.ok) { status.replaceChildren(msg('err', r.data.error || 'Error')); return; }
+            if (boardSid !== sid) return;
+            for (const [id, t] of marksDone) {
+                if (t < started) { marksDone.delete(id); pendingMarks.delete(id); }
+            }
+            data = r.data;
+            if (!boardFilter) boardFilter = data.counts.on ? 'out' : 'all';
+            lastBoardOk = Date.now();
+            draw();
+        } catch (e) { if (e.message === 'unauthorized') return; } finally {
+            refreshing = false;
+            if (again && boardSid === sid) { again = false; setTimeout(refresh, 0); }
+        }
+        stale();
+    };
+    const stale = () => {
+        const age = (Date.now() - lastBoardOk) / 1000;
+        status.replaceChildren(age > 30 ? h('div', { class: 'stale' }, `NOT UPDATING: last update ${Math.round(age)} s ago (no connection?)`)
+            : `Updated ${new Date(lastBoardOk).toLocaleTimeString()}`);
+    };
+    const exportCsv = async () => {
+        const r = await fetch(`${API}/s/${sid}/export.csv`, { headers: { 'X-Admin-Password': password }, cache: 'no-store' });
+        if (!r.ok) return window.alert('Export failed');
+        const a = h('a', { href: URL.createObjectURL(await r.blob()), download: `signon-${sid}.csv` });
+        document.body.appendChild(a); a.click(); a.remove();
+    };
+    const auditBox = h('div');
+    const audit = async () => {
+        const r = await call(`/s/${sid}/actions`);
+        if (!r.ok) return;
+        const tz = data ? data.session.tz : undefined;
+        auditBox.replaceChildren(h('div', { class: 'card' }, h('h2', {}, 'Log'), h('table', {},
+            h('thead', {}, h('tr', {}, ['Time', 'Sailor', 'Change', 'By', 'Note', 'Address'].map(x => h('th', {}, x)))),
+            h('tbody', {}, r.data.actions.slice().reverse().map(a => h('tr', {},
+                h('td', {}, fmtTime(a.ts, tz)), h('td', {}, a.name || a.sailor_id),
+                h('td', {}, `${STATE_LABEL[a.prev_state]} → ${STATE_LABEL[a.new_state]}`, a.late ? ' (late)' : ''),
+                h('td', {}, a.kiosk ? `kiosk ${a.kiosk}` : a.by), h('td', {}, [a.reason, a.flag].filter(Boolean).join(' ')),
+                h('td', { class: 'muted' }, a.ip))))),
+            r.data.log.length ? [h('h2', { style: 'margin-top:12px' }, 'Session changes'),
+                h('table', {}, h('tbody', {}, r.data.log.map(e => h('tr', {}, h('td', {}, fmtTime(e.ts, tz)),
+                    h('td', {}, e.event), h('td', {}, e.detail)))))] : ''));
+    };
+    boardFilter = null;
+    main.replaceChildren(
+        h('div', { class: 'row noprint' }, h('button', { class: 'secondary', onclick: () => { boardSid = null; render(); } }, '← Sessions'),
+          h('button', { class: 'secondary', onclick: () => window.print() }, 'Print'),
+          h('button', { class: 'secondary', onclick: exportCsv }, 'Export CSV'),
+          h('button', { class: 'secondary', onclick: audit }, 'Show log')),
+        head, status, fbar, h('div', { class: 'card' }, body), auditBox);
+    lastBoardOk = 0;
+    await refresh();
+    let ticks = 0;
+    stopBoard();
+    boardTimer = setInterval(() => { if (++ticks % 2 === 0) refresh(); else if (lastBoardOk) stale(); }, 5000);
+}
+
+// ---------------- kiosks ----------------
+
+async function kiosksView(created) {
+    let r;
+    try { r = await call('/kiosks'); } catch (e) { if (e.message === 'unauthorized') return; return main.replaceChildren(tabs(), msg('err', 'No connection.')); }
+    if (!r.ok) return main.replaceChildren(tabs(), msg('err', r.data.error || 'Error'));
+    const name = h('input', { placeholder: 'Kiosk name, e.g. Clubhouse tablet 1', size: 30, maxlength: 60 });
+    const out = h('div');
+    const create = async () => {
+        const c = await call('/kiosks/create', { name: name.value });
+        if (!c.ok) return out.replaceChildren(msg('err', c.data.error || 'Error'));
+        kiosksView(c.data);
+    };
+    let shown = '';
+    if (created) {
+        const url = new URL(EventId.href('signon.html'), location.href).href + `#kiosk=${created.key}`;
+        const copy = h('button', { class: 'small secondary', onclick: async () => {
+            try { await navigator.clipboard.writeText(url); copy.textContent = 'Copied'; } catch (e) { copy.textContent = 'Copy failed'; }
+        } }, 'Copy link');
+        shown = h('div', { class: 'card' }, msg('ok', `Kiosk "${created.name}" created. Open this link once on the tablet ` +
+            '(it then remembers it). The link is shown only now: keep it private, it signs anyone on or off without a code.'),
+            h('div', { class: 'row' }, h('span', { class: 'share' }, url), copy));
+    }
+    const list = r.data.kiosks;
+    main.replaceChildren(tabs(), shown,
+        h('div', { class: 'card' }, h('h2', {}, 'Kiosks (shared tablets)'),
+          h('div', { class: 'muted' }, 'A kiosk works for every session without its code, never remembers who used it, ' +
+                                       'and is ready for the next person after each sign on or off.'),
+          h('div', { class: 'row' }, name, h('button', { onclick: once(create) }, 'Create kiosk')), out,
+          list.length ? h('table', {}, h('thead', {}, h('tr', {}, ['Name', 'Created', 'Status', ''].map(x => h('th', {}, x)))),
+            h('tbody', {}, list.map(k => h('tr', {}, h('td', {}, k.name), h('td', {}, new Date(k.created * 1000).toLocaleString()),
+                h('td', {}, k.revoked ? 'revoked' : 'active'),
+                h('td', {}, k.revoked ? '' : h('button', { class: 'small danger', onclick: once(async () => {
+                    if (!window.confirm(`Revoke kiosk "${k.name}"? It stops working straight away.`)) return;
+                    await call(`/kiosks/${k.id}/revoke`, {});
+                    kiosksView();
+                }) }, 'Revoke')))))) : msg('info', 'No kiosks yet.')));
+}
+
+// ---------------- sailors ----------------
+
+async function sailors(note) {
+    let r;
+    try { r = await call('/sailors'); } catch (e) { if (e.message === 'unauthorized') return; return main.replaceChildren(tabs(), msg('err', 'No connection.')); }
+    if (!r.ok) return main.replaceChildren(tabs(), msg('err', r.data.error || 'Error'));
+    const list = r.data.sailors;
+    const importBox = h('div');
+    const file = h('input', { type: 'file', accept: '.csv,text/csv' });
+    file.onchange = async () => {
+        if (!file.files[0]) return;
+        importPreview(await file.files[0].text(), importBox);
+    };
+    const template = async () => {
+        const t = await fetch(`${API}/template.csv`, { headers: { 'X-Admin-Password': password } });
+        const a = h('a', { href: URL.createObjectURL(await t.blob()), download: 'sailors-template.csv' });
+        document.body.appendChild(a); a.click(); a.remove();
+    };
+    const purge = async () => {
+        const typed = window.prompt('This deletes every sailor\'s phone and emergency contact for this event ' +
+                                    '(names, sail numbers and sign-on records stay). Type DELETE to confirm.');
+        if (typed !== 'DELETE') return;
+        const r = await call('/sailors/purge-contacts', {});
+        sailors(r.ok ? `Contact details deleted for ${r.data.purged} sailors.` : (r.data.error || 'Error'));
+    };
+    const editBox = h('div');
+    const active = list.filter(s => s.status === 'active').length;
+    main.replaceChildren(tabs(), note ? msg('ok', note) : '',
+        h('div', { class: 'card' }, h('h2', {}, 'Upload sailors (CSV)'),
+          h('div', { class: 'muted' }, 'Columns: Name (or First Name + Last Name), Sail Number, Phone, Emergency Contact, ' +
+                                       'Emergency Phone. Re-uploading updates matching sailors and adds new ones.'),
+          h('div', { class: 'row' }, file, h('button', { class: 'secondary small', onclick: template }, 'Download template')),
+          importBox),
+        h('div', { class: 'card' },
+          h('div', { class: 'row', style: 'justify-content:space-between' },
+            h('h2', { style: 'margin:0' }, `Sailors (${active} active${list.length > active ? `, ${list.length - active} withdrawn` : ''})`),
+            h('div', { class: 'row' }, h('button', { class: 'small', onclick: () => editSailor({}, editBox) }, 'Add sailor'),
+              h('button', { class: 'small danger', onclick: purge }, 'Delete contact data'))),
+          editBox,
+          h('table', {}, h('thead', {}, h('tr', {}, ['Name', 'Sail', 'Phone', 'Emergency contact', 'Status', ''].map(x => h('th', {}, x)))),
+            h('tbody', {}, list.map(s => h('tr', {},
+                h('td', {}, s.name), h('td', {}, s.sail_number), h('td', {}, s.phone),
+                h('td', {}, [s.emergency_name, s.emergency_phone].filter(Boolean).join(' ')),
+                h('td', {}, s.status), h('td', {}, h('button', { class: 'small secondary', onclick: () => editSailor(s, editBox) }, 'Edit'))))))));
+}
+
+function editSailor(s, box) {
+    const f = {};
+    const field = (k, label, size) => (f[k] = h('input', { value: s[k] || '', placeholder: label, size }));
+    const status = h('select', {}, ['active', 'withdrawn'].map(x => h('option', { value: x, selected: (s.status || 'active') === x }, x)));
+    const out = h('div');
+    const save = async () => {
+        const body = { id: s.id, status: status.value };
+        for (const k in f) body[k] = f[k].value;
+        const r = await call('/sailors/save', body);
+        if (!r.ok) return out.replaceChildren(msg('err', r.data.error || 'Error'));
+        sailors(`Saved ${r.data.name}.`);
+    };
+    box.replaceChildren(h('div', { class: 'card', style: 'background:#f8f9f9' },
+        h('div', { class: 'row' }, field('name', 'Name', 24), field('sail_number', 'Sail number', 10), field('phone', 'Phone', 14)),
+        h('div', { class: 'row' }, field('emergency_name', 'Emergency contact', 20), field('emergency_phone', 'Emergency phone', 14), status),
+        h('div', { class: 'row' }, h('button', { onclick: once(save) }, s.id ? 'Save' : 'Add'),
+          h('button', { class: 'secondary', onclick: () => box.replaceChildren() }, 'Cancel')), out));
+}
+
+async function importPreview(text, box) {
+    const r = await call('/sailors/import', { csv: text });
+    if (!r.ok) return box.replaceChildren(msg('err', r.data.error || 'Error'));
+    const p = r.data;
+    const decisions = {};
+    const withdraw = h('input', { type: 'checkbox' });
+    const counts = p.rows.reduce((a, x) => { a[x.match] = (a[x.match] || 0) + 1; return a; }, {});
+    const out = h('div');
+    const commit = async () => {
+        for (const x of p.rows.filter(x => x.match === 'possible')) {
+            if (!decisions[x.line]) return out.replaceChildren(msg('err', `Line ${x.line} (${x.name}): choose a match, new or skip.`));
+        }
+        const c = await call('/sailors/import', { csv: text, commit: true, revision: p.revision, decisions,
+                                                  withdraw_missing: withdraw.checked });
+        if (!c.ok) return out.replaceChildren(msg('err', c.data.error || 'Error'));
+        sailors(`Imported: ${c.data.added} added, ${c.data.updated} updated, ${c.data.withdrawn} withdrawn, ${c.data.skipped} skipped.`);
+    };
+    const label = { new: 'new', update: 'update', same: 'no change', possible: 'possible match' };
+    // sailors not in the file and not chosen as a match below would be withdrawn
+    const missingText = h('span');
+    const updateMissing = () => {
+        const chosen = new Set(Object.values(decisions));
+        const m = p.missing.filter(x => !chosen.has(x.id));
+        missingText.textContent = `Withdraw the ${m.length} sailor(s) not in this file: ` +
+            m.map(x => x.name).slice(0, 10).join(', ') + (m.length > 10 ? '…' : '');
+    };
+    updateMissing();
+    box.replaceChildren(
+        h('div', { class: 'muted' }, 'Columns used: ' + Object.entries(p.mapping).map(([k, v]) => `${v} → ${k}`).join(', ')),
+        p.errors.length ? msg('err', p.errors.join('; ')) : '',
+        msg('info', Object.entries(counts).map(([k, n]) => `${n} ${label[k]}`).join(', ') || 'No rows'),
+        h('table', {}, h('thead', {}, h('tr', {}, ['Line', 'Name', 'Sail', 'Phone', 'Emergency', 'Result'].map(x => h('th', {}, x)))),
+          h('tbody', {}, p.rows.filter(x => x.match !== 'same').map(x => h('tr', {},
+            h('td', {}, x.line), h('td', {}, x.name), h('td', {}, x.sail_number), h('td', {}, x.phone),
+            h('td', {}, [x.emergency_name, x.emergency_phone].filter(Boolean).join(' ')),
+            h('td', {}, x.match === 'possible' ? (() => {
+                const sel = h('select', { onchange: () => { decisions[x.line] = sel.value; updateMissing(); } },
+                    h('option', { value: '' }, 'Choose…'),
+                    x.candidates.map(c => h('option', { value: c.id }, `Same as ${c.name} ${c.sail_number}`)),
+                    h('option', { value: 'new' }, 'New sailor'), h('option', { value: 'skip' }, 'Skip'));
+                return sel;
+            })() : label[x.match] + (x.changes && x.changes.length ? ` (${x.changes.join(', ')})` : '')))))),
+        p.missing.length ? h('label', { class: 'row' }, withdraw, missingText) : '',
+        h('div', { class: 'row' }, h('button', { onclick: once(commit), disabled: p.errors.length > 0 }, 'Import'),
+          h('button', { class: 'secondary', onclick: () => box.replaceChildren() }, 'Cancel')), out);
+}
+
+start();
+</script>
+</body>
+</html>
