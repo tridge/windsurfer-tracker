@@ -1501,6 +1501,15 @@
             </div>
         </div>
 
+        <div class="admin-section">
+            <h4>Sign-On</h4>
+            <div class="admin-btn-group">
+                <a class="admin-action-btn primary" id="signonAdminLink" href="signon-admin.html" target="_blank" style="text-decoration:none;display:block;">
+                    ✍️ Sign-On Admin
+                </a>
+            </div>
+        </div>
+
         <div class="admin-section" id="simSection">
             <h4>Simulator</h4>
             <div class="admin-btn-group" id="simBtnGroup">
@@ -5210,6 +5219,10 @@
         const resultsLink = document.querySelector('#menuResults a');
         if (resultsLink) {
             resultsLink.href = EventId.href('results.html');
+        }
+        const signonAdminLink = document.getElementById('signonAdminLink');
+        if (signonAdminLink) {
+            signonAdminLink.href = EventId.href('signon-admin.html');
         }
         const viewUsersLink = document.getElementById('viewUsersLink');
         if (viewUsersLink) {
