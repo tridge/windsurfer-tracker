@@ -931,6 +931,7 @@ def generate_log_summaries(log_dir: Path) -> int:
 from protocol_GT06 import (GT06Listener, GT06Connection, load_gt06_config,
                            _atomic_write_json)
 from protocol_JT808 import JT808Listener, load_jt808_config
+import signon
 
 
 # An event's URL slug: /<slug>/event.html is event.html?eid=N (Apache rewrites the path
@@ -1115,6 +1116,7 @@ class EventManager:
                         "has_registration": bool(event.get("admin_emails")),
                         "enable_simulator": event.get("enable_simulator", False),
                         "enable_sleep": event.get("enable_sleep", False),
+                        "enable_signon": event.get("enable_signon") is True,
                         "priority": event.get("priority", 0),
                         "slug": event.get("slug") or None,
                     })
@@ -1247,7 +1249,7 @@ class EventManager:
         # Only allow updating certain fields (sleep_schedule handled below)
         allowed_fields = ['name', 'description', 'archived', 'assist_enabled',
                           'idle_interval', 'admin_emails', 'enable_simulator', 'enable_sleep',
-                          'admin_password', 'tracker_password', 'timezone',
+                          'enable_signon', 'admin_password', 'tracker_password', 'timezone',
                           'home_location', 'home_lat', 'home_lon', 'priority']
         for field in allowed_fields:
             if field in updates:
@@ -1264,6 +1266,8 @@ class EventManager:
                 event['priority'] = int(updates['priority'])
             except (TypeError, ValueError):
                 event['priority'] = 0
+        if 'enable_signon' in updates:
+            event['enable_signon'] = updates['enable_signon'] is True
         # Per-event night-sleep override (None falls back to global default).
         if has_sched:
             event['sleep_schedule'] = cleaned_sched
@@ -2492,6 +2496,9 @@ _failed_auth_times: dict[tuple[str, str], float] = {}
 _RATE_LIMIT_SECONDS = 5.0
 
 
+_code_limiter = signon.CodeLimiter()
+
+
 def is_rate_limited(ip: str, sailor_id: str = "__admin__") -> bool:
     """Check if an (IP, sailor_id) pair is rate limited due to recent failed auth."""
     if ip == "127.0.0.1":
@@ -3055,8 +3062,197 @@ class AdminHTTPHandler(BaseHTTPRequestHandler):
             self._send_json({"error": "Not found"}, 404)
     
     def _get_client_ip(self) -> str:
-        """Get client IP address, preferring X-Forwarded-For for proxied requests."""
-        return self.headers.get('X-Forwarded-For', self.client_address[0])
+        """Client IP address. Behind the local web server (a loopback peer) it is the
+        last X-Forwarded-For entry, the address that server saw; earlier entries come
+        from the client and can't be trusted."""
+        peer = self.client_address[0]
+        xff = self.headers.get('X-Forwarded-For', '')
+        if xff and peer in ('127.0.0.1', '::1', '::ffff:127.0.0.1'):
+            last = xff.split(',')[-1].strip()
+            if last:
+                return last
+        return peer
+
+    # ---- event sign-on / sign-off (see signon.py) ----
+
+    def _signon_store(self, eid: int):
+        d = _private_dir(private_event_dir(_event_manager.get_event_data_dir(eid), eid))
+        return signon.get_store(d / 'signon.db')
+
+    def _signon_send(self, data, status: int = 200):
+        self._send_json(data, status, {'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer'})
+
+    def _signon_csv(self, text: str, filename: str):
+        body = text.encode('utf-8')
+        self.send_response(200)
+        self.send_header('Content-Type', 'text/csv; charset=utf-8')
+        self.send_header('Content-Disposition', f'attachment; filename="{filename}"')
+        self.send_header('Cache-Control', 'no-store')
+        self.send_header('Content-Length', str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _signon_json_body(self):
+        """The JSON body of a sign-on change: JSON content type, and from this site
+        when a browser says where it came from."""
+        if not self.headers.get('Content-Type', '').split(';')[0].strip().lower() == 'application/json':
+            self._signon_send({"error": "JSON content type required"}, 415)
+            return None
+        origin = self.headers.get('Origin')
+        if origin and origin != 'null' and urlparse(origin).netloc != self.headers.get('Host', ''):
+            self._signon_send({"error": "Cross-site request refused"}, 403)
+            return None
+        return self._read_json_object(max_bytes=2 * 1024 * 1024)
+
+    def _handle_signon(self, method: str, eid: int, event: dict, subpath: str):
+        """/api/event/<eid>/signon...: public (with the session code) and admin routes"""
+        try:
+            self._handle_signon_inner(method, eid, event, subpath)
+        except signon.SignonError as e:
+            self._signon_send({"error": str(e)}, e.status)
+        except Exception as e:
+            log(f"[EVENT {eid}] Sign-on {method} {subpath} failed: {e!r}")
+            self._signon_send({"error": "Server error, try again"}, 500)
+
+    def _handle_signon_inner(self, method: str, eid: int, event: dict, subpath: str):
+        parts = subpath.strip('/').split('/')[1:]     # after 'signon'
+        sid_ok = lambda x: re.fullmatch(r'[a-z0-9-]{1,40}', x or '') is not None
+        id_ok = lambda x: re.fullmatch(r'[A-Za-z0-9_-]{1,24}', x or '') is not None
+
+        if parts[:1] == ['admin']:
+            # contact details are behind this: never with an empty event password
+            if not event.get('admin_password') or not self._check_event_admin_auth(eid):
+                self._signon_send({"error": "Unauthorized"}, 401)
+                return
+            st = self._signon_store(eid)
+            a = parts[1:]
+            tzname = event.get('timezone', 'Australia/Sydney')
+            if method == 'GET':
+                if a == ['sailors']:
+                    return self._signon_send(st.sailors())
+                if a == ['sessions']:
+                    return self._signon_send({"sessions": st.admin_sessions(),
+                                              "enabled": event.get('enable_signon') is True,
+                                              "timezone": tzname, "defaults": signon.PERIOD_DEFAULTS})
+                if a == ['kiosks']:
+                    return self._signon_send({"kiosks": st.kiosks()})
+                if a == ['template.csv']:
+                    return self._signon_csv(signon.TEMPLATE_CSV, 'sailors-template.csv')
+                if len(a) == 3 and a[0] == 's' and sid_ok(a[1]):
+                    if a[2] == 'board':
+                        return self._signon_send(st.board(a[1]))
+                    if a[2] == 'actions':
+                        return self._signon_send({"actions": st.actions(a[1]), "log": st.session_log(a[1])})
+                    if a[2] == 'export.csv':
+                        return self._signon_csv(st.export_csv(a[1]), f'signon-{a[1]}.csv')
+                return self._signon_send({"error": "Not found"}, 404)
+            if method != 'POST':
+                return self._signon_send({"error": "Method not allowed"}, 405)
+            data = self._signon_json_body()
+            if data is None:
+                return
+            if a == ['sailors', 'import']:
+                text = data.get('csv')
+                if not isinstance(text, str):
+                    raise signon.SignonError("csv text required")
+                r = st.import_csv(text, commit=data.get('commit') is True, revision=data.get('revision'),
+                                  decisions=data.get('decisions') if isinstance(data.get('decisions'), dict) else {},
+                                  withdraw_missing=data.get('withdraw_missing') is True)
+                if data.get('commit') is True:
+                    log(f"[EVENT {eid}] Sign-on sailors imported: {r}")
+                return self._signon_send(r)
+            if a == ['sailors', 'save']:
+                return self._signon_send(st.save_sailor(data))
+            if a == ['sailors', 'purge-contacts']:
+                n = st.purge_contacts()
+                log(f"[EVENT {eid}] Sign-on contact details deleted for {n} sailors")
+                return self._signon_send({"purged": n})
+            if a == ['kiosks', 'create']:
+                k = st.create_kiosk(data.get('name', ''))
+                log(f"[EVENT {eid}] Sign-on kiosk {k['id']} {k['name']!r} created")
+                return self._signon_send(k)
+            if len(a) == 3 and a[0] == 'kiosks' and a[2] == 'revoke' and id_ok(a[1]):
+                st.revoke_kiosk(a[1])
+                log(f"[EVENT {eid}] Sign-on kiosk {a[1]} revoked")
+                return self._signon_send({"revoked": a[1]})
+            if a == ['sessions', 'create']:
+                s = st.create_session(data, tzname)
+                log(f"[EVENT {eid}] Sign-on session {s['sid']} created")
+                return self._signon_send(s)
+            if len(a) == 3 and a[0] == 's' and sid_ok(a[1]):
+                sid, op = a[1], a[2]
+                if op == 'update':
+                    return self._signon_send(st.update_session(sid, data))
+                if op in ('archive', 'unarchive'):
+                    r = st.archive_session(sid, op == 'archive', data.get('reason', ''))
+                    log(f"[EVENT {eid}] Sign-on session {sid} {op}d {data.get('reason', '')!r}")
+                    return self._signon_send(r)
+                if op == 'delete':
+                    st.delete_session(sid)
+                    return self._signon_send({"deleted": sid})
+                if op == 'action':
+                    sailor = data.get('sailor_id')
+                    if not isinstance(sailor, str) or not id_ok(sailor):
+                        raise signon.SignonError("sailor_id required")
+                    r = st.act(sid, sailor, str(data.get('action', '')), 'admin',
+                               reason=data.get('reason', ''), ip=self._get_client_ip(),
+                               ua=self.headers.get('User-Agent', ''))
+                    return self._signon_send(r)
+            return self._signon_send({"error": "Not found"}, 404)
+
+        # public: needs sign-on switched on for the event
+        if event.get('enable_signon') is not True or event.get('archived'):
+            return self._signon_send({"error": "Sign-on is not available for this event"}, 404)
+        st = self._signon_store(eid)
+        if not parts and method == 'GET':
+            return self._signon_send({"sessions": st.public_sessions(),
+                                      "timezone": event.get('timezone', 'Australia/Sydney')})
+        if len(parts) < 3 or parts[0] != 's' or not sid_ok(parts[1]):
+            return self._signon_send({"error": "Not found"}, 404)
+        sid = parts[1]
+        ip = self._get_client_ip()
+        kiosk = None
+        if self.headers.get('X-Signon-Kiosk'):
+            # a kiosk key is far too long to guess, so it isn't rate limited (bad ones
+            # can't lock out the club's kiosks); wrong keys are refused and logged
+            kiosk = st.check_kiosk(self.headers.get('X-Signon-Kiosk'))
+            if not kiosk:
+                if not _code_limiter.blocked(f"kiosk/{ip}"):    # logged, but not every one of a flood
+                    log(f"[EVENT {eid}] Wrong sign-on kiosk key for {sid} from {ip}")
+                _code_limiter.fail(f"kiosk/{ip}")
+                raise signon.SignonError("This kiosk link is not valid (revoked?)", 403)
+            session = st.check_session(sid)
+        else:
+            lkey = f"{eid}/{sid}/{ip}"     # wrong codes for one session don't block the others
+            if _code_limiter.blocked(lkey):
+                return self._signon_send({"error": "Too many wrong codes, try again in a few minutes"}, 429)
+            try:
+                session = st.check_code(sid, self.headers.get('X-Signon-Code', ''))
+            except signon.SignonError as e:
+                if e.status == 403:
+                    _code_limiter.fail(lkey)
+                    log(f"[EVENT {eid}] Wrong sign-on code for {sid} from {ip}")
+                raise
+        if method == 'GET' and parts[2:] == ['roster']:
+            return self._signon_send({"session": session, "sailors": st.roster(sid)})
+        if method == 'GET' and len(parts) == 4 and parts[2] == 'sailor' and id_ok(parts[3]):
+            return self._signon_send(st.sailor_state(sid, parts[3]))
+        if method == 'POST' and parts[2:] == ['action']:
+            data = self._signon_json_body()
+            if data is None:
+                return
+            sailor = data.get('sailor_id')
+            if not isinstance(sailor, str) or not id_ok(sailor):
+                raise signon.SignonError("sailor_id required")
+            # the device id comes from the phone; a kiosk is named by the server
+            device = f"kiosk:{kiosk['id']}" if kiosk else str(data.get('device', '')).replace('kiosk:', '')
+            r = st.act(sid, sailor, str(data.get('action', '')), 'self',
+                       request_id=data.get('request_id'), device=device,
+                       ip=ip, ua=self.headers.get('User-Agent', ''))
+            if not r['repeated']:
+                log(f"[EVENT {eid}] Sign-on {sid}: {sailor} {r['state']}{' late' if r['late'] else ''} from {ip}")
+            return self._signon_send(r)
+        return self._signon_send({"error": "Not found"}, 404)
 
     def _check_manager_auth(self) -> bool:
         """Check manager password from header with rate limiting."""
@@ -3286,7 +3482,7 @@ class AdminHTTPHandler(BaseHTTPRequestHandler):
                 if not m.group(2) or m.group(2) == '/':
                     self.send_response(302)
                     qs = urlparse(self.path).query
-                    self.send_header('Location', f"/{m.group(1)}/event.html" + (f"?{qs}" if qs else ''))
+                    self.send_header('Location', f"/{m.group(1)}/home.html" + (f"?{qs}" if qs else ''))
                     self.end_headers()
                     return
                 path = m.group(2)
@@ -3365,6 +3561,10 @@ class AdminHTTPHandler(BaseHTTPRequestHandler):
         event = _event_manager.get_event(eid)
         if not event:
             self._send_json({"error": f"Event {eid} not found"}, 404)
+            return
+
+        if subpath == '/signon' or subpath.startswith('/signon/'):
+            self._handle_signon('GET', eid, event, subpath)
             return
 
         if subpath == '/course':
@@ -3928,9 +4128,14 @@ class AdminHTTPHandler(BaseHTTPRequestHandler):
             if not event:
                 self._send_json({"error": f"Event {eid} not found"}, 404)
                 return
-            if event.get('archived'):
-                self._send_json({"error": f"Event {eid} is archived"}, 400)
-                return
+        # sign-on: admins can still sign people off after the event is archived
+        # (public sign-on checks the archived flag itself)
+        if subpath.startswith('/signon/') and _event_manager and event:
+            self._handle_signon('POST', eid, event, subpath)
+            return
+        if _event_manager and event.get('archived'):
+            self._send_json({"error": f"Event {eid} is archived"}, 400)
+            return
 
         # Upload track endpoint - uses tracker password, not admin password
         if subpath == '/upload-track':
@@ -6083,6 +6288,8 @@ class AdminHTTPHandler(BaseHTTPRequestHandler):
             extra['enable_simulator'] = data['enable_simulator']
         if data.get('enable_sleep') is not None:
             extra['enable_sleep'] = data['enable_sleep']
+        if data.get('enable_signon') is not None:
+            extra['enable_signon'] = data['enable_signon']
         if 'sleep_schedule' in data:
             extra['sleep_schedule'] = data['sleep_schedule']
         return extra
