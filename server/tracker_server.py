@@ -3077,7 +3077,12 @@ class AdminHTTPHandler(BaseHTTPRequestHandler):
 
     def _signon_store(self, eid: int):
         d = _private_dir(private_event_dir(_event_manager.get_event_data_dir(eid), eid))
-        return signon.get_store(d / 'signon.db')
+        st = signon.get_store(d / 'signon.db')
+        try:
+            st.sync_shared()
+        except Exception as e:      # a bad shared file must not stop sign-on
+            log(f"[EVENT {eid}] Sign-on shared list sync failed: {e!r}")
+        return st
 
     def _signon_send(self, data, status: int = 200):
         self._send_json(data, status, {'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer'})
@@ -3109,7 +3114,7 @@ class AdminHTTPHandler(BaseHTTPRequestHandler):
         try:
             self._handle_signon_inner(method, eid, event, subpath)
         except signon.SignonError as e:
-            self._signon_send({"error": str(e)}, e.status)
+            self._signon_send({**e.data, "error": str(e)}, e.status)
         except Exception as e:
             log(f"[EVENT {eid}] Sign-on {method} {subpath} failed: {e!r}")
             self._signon_send({"error": "Server error, try again"}, 500)
@@ -3209,7 +3214,7 @@ class AdminHTTPHandler(BaseHTTPRequestHandler):
                         raise signon.SignonError("sailor_id required")
                     r = st.act(sid, sailor, str(data.get('action', '')), 'admin',
                                reason=data.get('reason', ''), ip=self._get_client_ip(),
-                               ua=self.headers.get('User-Agent', ''))
+                               ua=self.headers.get('User-Agent', ''), sail_number=data.get('sail_number', ''))
                     return self._signon_send(r)
             return self._signon_send({"error": "Not found"}, 404)
 
@@ -3261,9 +3266,17 @@ class AdminHTTPHandler(BaseHTTPRequestHandler):
             device = f"kiosk:{kiosk['id']}" if kiosk else str(data.get('device', '')).replace('kiosk:', '')
             r = st.act(sid, sailor, str(data.get('action', '')), 'self',
                        request_id=data.get('request_id'), device=device,
-                       ip=ip, ua=self.headers.get('User-Agent', ''))
+                       ip=ip, ua=self.headers.get('User-Agent', ''), sail_number=data.get('sail_number', ''))
             if not r['repeated']:
                 log(f"[EVENT {eid}] Sign-on {sid}: {sailor} {r['state']}{' late' if r['late'] else ''} from {ip}")
+            return self._signon_send(r)
+        if method == 'POST' and parts[2:] == ['register']:
+            data = self._signon_json_body()
+            if data is None:
+                return
+            r = st.register(sid, data, confirm_new=data.get('confirm_new') is True)
+            if not r['repeated']:
+                log(f"[EVENT {eid}] Sign-on {sid}: new sailor {r['sailor']['id']} added from {ip}")
             return self._signon_send(r)
         return self._signon_send({"error": "Not found"}, 404)
 
@@ -7299,6 +7312,13 @@ def main():
         help="Log every HTTP request (off by default; the routine [HTTP] lines are high-volume)."
     )
     parser.add_argument(
+        "--signon-shared-dir",
+        type=Path,
+        default=None,
+        help="Folder of shared sign-on lists (<name>.csv, e.g. WCAA.csv) offered in every event "
+             "(default: shared_lists beside signon.py)"
+    )
+    parser.add_argument(
         "--log-compress",
         action="store_true",
         default=None,
@@ -7312,6 +7332,9 @@ def main():
     LOG_HTTP = args.log_http if args.log_http is not None else settings.get('log_http', False)
     LOG_COMPRESS = args.log_compress if args.log_compress is not None else settings.get('log_compress', False)
 
+    shared = args.signon_shared_dir or settings.get('signon_shared_dir')
+    if shared:
+        signon.SHARED_LISTS_DIR = Path(shared)
     # Merge: command line args override settings.json, which overrides built-in defaults
     port = args.port if args.port is not None else settings['port']
     static_dir = Path(args.static_dir) if args.static_dir else (Path(settings['static_dir']) if settings['static_dir'] else None)

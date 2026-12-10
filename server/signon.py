@@ -15,6 +15,7 @@ import csv
 import hashlib
 import hmac
 import io
+import json
 import re
 import secrets
 import sqlite3
@@ -33,6 +34,12 @@ LABEL_MAX = 60
 REASON_MAX = 200
 CSV_MAX_BYTES = 5 * 1024 * 1024
 CSV_MAX_ROWS = 10000
+SAILS_MAX = 10                  # sail numbers remembered per sailor
+SELF_LIST = 'Added at sign-on'  # sailors who add themselves on the sign-on page
+SELF_MAX = 1000
+# shared lists: <name>.csv files here (e.g. WCAA.csv, kept up to date by the
+# association) are offered in every event, read-only, and follow the file
+SHARED_LISTS_DIR = Path(__file__).resolve().parent / 'shared_lists'
 
 # sailor state in a session
 STATES = ('none', 'on', 'off', 'ashore', 'withdrawn')
@@ -128,9 +135,10 @@ CREATE TABLE IF NOT EXISTS session_log (
 class SignonError(Exception):
     """A request the store refuses: message for the user, HTTP status."""
 
-    def __init__(self, message: str, status: int = 400):
+    def __init__(self, message: str, status: int = 400, data: dict | None = None):
         super().__init__(message)
         self.status = status
+        self.data = data or {}
 
 
 def fold(s: str) -> str:
@@ -476,6 +484,40 @@ def same_person(a, b) -> bool:
     return fold(a['name']) == fold(b['name']) and fold_sail(a['sail_number']) == fold_sail(b['sail_number'])
 
 
+def load_sails(v) -> list[str]:
+    try:
+        x = json.loads(v or '[]')
+    except ValueError:
+        return []
+    return [str(y) for y in x if isinstance(y, str) and y] if isinstance(x, list) else []
+
+
+def add_sails(old: list[str], new: list[str], front: bool) -> list[str]:
+    """old with new sail numbers added (at the front: just used; else at the end),
+    one of each, at most SAILS_MAX."""
+    out = []
+    for x in (new + old if front else old + new):
+        if x and fold_sail(x) not in {fold_sail(y) for y in out}:
+            out.append(x)
+    return out[:SAILS_MAX]
+
+
+def parse_shared(text: str) -> list[dict]:
+    """A shared list file: ID, Name, Sail Number, Other Sail Numbers (separated
+    by ;), Mobile. Rows without an ID or name are skipped."""
+    rows, seen = [], set()
+    for r in csv.DictReader(io.StringIO(text.lstrip('\ufeff'))):
+        ext, name = _text(r.get('ID'), 64), _text(r.get('Name'), NAME_MAX)
+        if not ext or not name or ext in seen:
+            continue
+        seen.add(ext)
+        sails = [x for x in (_text(r.get('Sail Number'), SAIL_MAX),
+                             *(_text(y, SAIL_MAX) for y in (r.get('Other Sail Numbers') or '').split(';'))) if x]
+        rows.append({'ext_id': ext, 'name': name, 'sail_number': sails[0] if sails else '',
+                     'extra': sails[1:], 'phone': _phone(r.get('Mobile'))})
+    return rows
+
+
 class SignonStore:
     """Sign-on data for one event. All access is under one lock; SQLite
     transactions make each change all-or-nothing."""
@@ -483,6 +525,7 @@ class SignonStore:
     def __init__(self, db_path: Path):
         self.db_path = db_path
         self.lock = threading.RLock()
+        self._shared_seen = {}      # shared list name -> (mtime, size) last synced
         db_path.parent.mkdir(parents=True, exist_ok=True)
         c = self._db()
         try:
@@ -545,11 +588,16 @@ class SignonStore:
     # their details).
 
     def _migrate(self, c):
-        cols = {r['name'] for r in c.execute("PRAGMA table_info(sailors)")}
-        if 'list_id' not in cols:
-            c.execute("ALTER TABLE sailors ADD COLUMN list_id TEXT")
-        if 'member_id' not in cols:
-            c.execute("ALTER TABLE sailors ADD COLUMN member_id TEXT NOT NULL DEFAULT ''")
+        def add(table, col, decl):
+            if col not in {r['name'] for r in c.execute(f"PRAGMA table_info({table})")}:
+                c.execute(f"ALTER TABLE {table} ADD COLUMN {col} {decl}")
+        add('sailors', 'list_id', 'TEXT')
+        add('sailors', 'member_id', "TEXT NOT NULL DEFAULT ''")
+        add('sailors', 'sails', "TEXT NOT NULL DEFAULT '[]'")      # sail numbers used, latest first
+        add('sailors', 'ext_id', "TEXT NOT NULL DEFAULT ''")       # a shared list's own id
+        add('lists', 'source', "TEXT NOT NULL DEFAULT ''")         # '', 'self', or 'shared:<name>'
+        add('lists', 'src_mtime', 'REAL')
+        add('actions', 'sail_number', "TEXT NOT NULL DEFAULT ''")  # the sail signed on with
         if c.execute("SELECT 1 FROM sailors WHERE list_id IS NULL AND status!='deleted' LIMIT 1").fetchone():
             lid = self._new_list(c, 'Sailors')
             c.execute("UPDATE sailors SET list_id=? WHERE list_id IS NULL AND status!='deleted'", (lid,))
@@ -580,19 +628,29 @@ class SignonStore:
     def _lists(c) -> list[dict]:
         return [dict(r) for r in c.execute(
             "SELECT l.*, (SELECT COUNT(*) FROM sailors s WHERE s.list_id=l.id AND s.status='active') AS active, "
-            "(SELECT COUNT(*) FROM sailors s WHERE s.list_id=l.id AND s.status='withdrawn') AS withdrawn "
+            "(SELECT COUNT(*) FROM sailors s WHERE s.list_id=l.id AND s.status='withdrawn') AS withdrawn, "
+            "(SELECT COUNT(*) FROM sailors s WHERE s.list_id=l.id AND s.status='lapsed') AS lapsed "
             "FROM lists l ORDER BY l.created, l.id")]
+
+    @staticmethod
+    def _not_shared(lst, what: str):
+        if lst['source'].startswith('shared:'):
+            raise SignonError(f"{lst['name']} is updated automatically, it can't be {what}", 409)
 
     def update_list(self, lid: str, d: dict) -> dict:
         with self.tx() as c:
-            self._list(c, lid)
-            if 'name' in d:
+            lst = self._list(c, lid)
+            if 'name' in d and d['name'] != lst['name']:
+                self._not_shared(lst, 'renamed')
                 name = clean_text(d['name'], LABEL_MAX, 'list name', required=True)
                 if c.execute("SELECT 1 FROM lists WHERE name=? COLLATE NOCASE AND id!=?", (name, lid)).fetchone():
                     raise SignonError(f"There is already a list called {name!r}", 409)
                 c.execute("UPDATE lists SET name=? WHERE id=?", (name, lid))
             if 'enabled' in d:
                 c.execute("UPDATE lists SET enabled=? WHERE id=?", (1 if d['enabled'] is True else 0, lid))
+                if d['enabled'] is True and lst['source'].startswith('shared:'):
+                    c.execute("UPDATE lists SET src_mtime=NULL WHERE id=?", (lid,))   # load it on the next sync
+                    self._shared_seen.pop(lst['source'][7:], None)
             c.execute("UPDATE lists SET updated=? WHERE id=?", (time.time(), lid))
             self._rebuild_rosters(c)
             self._bump(c)
@@ -604,6 +662,7 @@ class SignonStore:
         and staff still have their contact details)."""
         with self.tx() as c:
             lst = self._list(c, lid)
+            self._not_shared(lst, 'deleted')
             kept = c.execute("UPDATE sailors SET status='deleted', list_id=NULL, updated=? WHERE list_id=? AND "
                              "id IN (SELECT sailor_id FROM actions)", (time.time(), lid)).rowcount
             gone = c.execute("DELETE FROM sailors WHERE list_id=?", (lid,)).rowcount
@@ -617,6 +676,12 @@ class SignonStore:
             rows = [dict(r) for r in c.execute(
                 "SELECT s.*, l.name AS list_name FROM sailors s LEFT JOIN lists l ON l.id = s.list_id "
                 "WHERE s.status != 'deleted' ORDER BY s.name COLLATE NOCASE")]
+            for r in rows:
+                r['sails'] = load_sails(r['sails'])
+                r['shared'] = False
+            shared = {r['id'] for r in c.execute("SELECT id FROM lists WHERE source LIKE 'shared:%'")}
+            for r in rows:
+                r['shared'] = r['list_id'] in shared
             return {"revision": self._revision(c), "sailors": rows, "lists": self._lists(c)}
 
     def _rebuild_rosters(self, c, only_sid: str | None = None, add: bool = True):
@@ -680,6 +745,9 @@ class SignonStore:
             'emergency_name': clean_text(d.get('emergency_name'), NAME_MAX, 'emergency contact'),
             'emergency_phone': clean_phone(d.get('emergency_phone'), 'emergency phone'),
             'status': status,
+            'sails': None if d.get('sails') is None else add_sails([], [
+                clean_text(x, SAIL_MAX, 'sail number') for x in
+                (d['sails'] if isinstance(d['sails'], list) else str(d['sails']).split(','))], front=False),
         }
 
     def save_sailor(self, d: dict) -> dict:
@@ -694,6 +762,8 @@ class SignonStore:
                           "emergency_phone=?, status=?, updated=? WHERE id=?",
                           (s['name'], s['sail_number'], s['member_id'], s['phone'], s['emergency_name'],
                            s['emergency_phone'], s['status'], time.time(), sid))
+                if s['sails'] is not None:
+                    c.execute("UPDATE sailors SET sails=? WHERE id=?", (json.dumps(s['sails']), sid))
             else:
                 lid = d.get('list_id')
                 if lid:
@@ -703,17 +773,22 @@ class SignonStore:
                     lid = r['id'] if r else self._new_list(c, 'Added by hand')
                 sid = new_id()
                 c.execute("INSERT INTO sailors(id, name, sail_number, member_id, phone, emergency_name, "
-                          "emergency_phone, status, updated, list_id) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                          "emergency_phone, status, updated, list_id, sails) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
                           (sid, s['name'], s['sail_number'], s['member_id'], s['phone'], s['emergency_name'],
-                           s['emergency_phone'], s['status'], time.time(), lid))
+                           s['emergency_phone'], s['status'], time.time(), lid, json.dumps(s['sails'] or [])))
             self._rebuild_rosters(c)
             self._bump(c)
-            return dict(c.execute("SELECT * FROM sailors WHERE id=?", (sid,)).fetchone())
+            r = dict(c.execute("SELECT * FROM sailors WHERE id=?", (sid,)).fetchone())
+            r['sails'] = load_sails(r['sails'])
+            return r
 
     def purge_contacts(self) -> int:
         """Blank every sailor's phone and emergency contact (names, sail numbers and
-        the action log stay)."""
+        the action log stay). Shared lists are switched off, so they don't bring
+        phone numbers back."""
         with self.tx() as c:
+            if c.execute("UPDATE lists SET enabled=0 WHERE source LIKE 'shared:%' AND enabled=1").rowcount:
+                self._rebuild_rosters(c)
             n = c.execute("UPDATE sailors SET phone='', emergency_name='', emergency_phone='', "
                           "updated=? WHERE phone!='' OR emergency_name!='' OR emergency_phone!=''",
                           (time.time(),)).rowcount
@@ -779,6 +854,7 @@ class SignonStore:
             rev = self._revision(c)
             if list_id:
                 lst = self._list(c, list_id)
+                self._not_shared(lst, 'uploaded into')
                 existing = [dict(r) for r in c.execute(
                     "SELECT * FROM sailors WHERE list_id=? AND status!='deleted'", (list_id,))]
             else:
@@ -855,6 +931,73 @@ class SignonStore:
             self._rebuild_rosters(c)
             self._bump(c)
             return {"revision": self._revision(c), "list_id": lid, **counts}
+
+    # ---- shared lists (e.g. WCAA members, a file kept up to date by the association) ----
+
+    def sync_shared(self, folder: Path | None = None):
+        """Offer each <name>.csv in folder as a list (off until ticked) and, for a
+        ticked one, follow the file: new people added, changes taken, people gone
+        from it marked lapsed (and back to active if they return). Sail numbers
+        sailors have used are kept. Cheap when no file changed."""
+        folder = SHARED_LISTS_DIR if folder is None else folder
+        try:
+            files = sorted(f for f in folder.iterdir() if f.suffix.lower() == '.csv' and f.is_file())
+        except OSError:
+            return
+        for f in files:
+            name = f.stem[:LABEL_MAX]
+            try:
+                st = f.stat()
+            except OSError:
+                continue
+            key = (st.st_mtime, st.st_size)
+            if self._shared_seen.get(name) == key:
+                continue
+            with self.tx() as c:
+                lst = c.execute("SELECT * FROM lists WHERE source=?", ('shared:' + name,)).fetchone()
+                if not lst:
+                    label = name
+                    if c.execute("SELECT 1 FROM lists WHERE name=? COLLATE NOCASE", (label,)).fetchone():
+                        label = f"{name} (shared)"
+                    lid = self._new_list(c, label)
+                    c.execute("UPDATE lists SET enabled=0, source=? WHERE id=?", ('shared:' + name, lid))
+                    self._bump(c)
+                    lst = self._list(c, lid)
+                if lst['enabled'] and lst['src_mtime'] != st.st_mtime:
+                    try:
+                        rows = parse_shared(f.read_text(encoding='utf-8', errors='replace'))
+                    except OSError:
+                        continue
+                    if rows:        # an empty or broken file never lapses everyone
+                        self._apply_shared(c, lst['id'], rows)
+                        c.execute("UPDATE lists SET src_mtime=?, updated=? WHERE id=?",
+                                  (st.st_mtime, time.time(), lst['id']))
+            self._shared_seen[name] = key
+
+    def _apply_shared(self, c, lid: str, rows: list[dict]):
+        now = time.time()
+        have = {r['ext_id']: dict(r) for r in c.execute(
+            "SELECT * FROM sailors WHERE list_id=? AND status!='deleted' AND ext_id!=''", (lid,))}
+        for r in rows:
+            s = have.pop(r['ext_id'], None)
+            if s:
+                sails = add_sails(load_sails(s['sails']), [r['sail_number'], *r['extra']], front=False)
+                status = 'active' if s['status'] == 'lapsed' else s['status']
+                if (s['name'], s['sail_number'], s['phone'], load_sails(s['sails']), s['status']) != \
+                        (r['name'], r['sail_number'], r['phone'], sails, status):
+                    c.execute("UPDATE sailors SET name=?, sail_number=?, phone=?, sails=?, status=?, updated=? "
+                              "WHERE id=?", (r['name'], r['sail_number'], r['phone'], json.dumps(sails), status,
+                                             now, s['id']))
+            else:
+                c.execute("INSERT INTO sailors(id, name, sail_number, phone, sails, ext_id, status, updated, list_id) "
+                          "VALUES(?,?,?,?,?,?,'active',?,?)", (new_id(), r['name'], r['sail_number'], r['phone'],
+                                                               json.dumps(add_sails([], [r['sail_number'], *r['extra']], front=False)),
+                                                               r['ext_id'], now, lid))
+        for s in have.values():
+            if s['status'] == 'active':
+                c.execute("UPDATE sailors SET status='lapsed', updated=? WHERE id=?", (now, s['id']))
+        self._rebuild_rosters(c)
+        self._bump(c)
 
     # ---- sessions ----
 
@@ -1067,10 +1210,13 @@ class SignonStore:
             return self._public_session(s)
 
     def roster(self, sid: str) -> list[dict]:
+        """Who can sign on: name, list sail number, and the sail numbers they have
+        used (latest first) or their list also gives."""
         with self.tx() as c:
-            return [dict(r) for r in c.execute(
-                "SELECT sailor_id AS id, name, sail_number FROM roster WHERE sid=? "
-                "ORDER BY name COLLATE NOCASE", (sid,))]
+            return [{'id': r['id'], 'name': r['name'], 'sail_number': r['sail_number'],
+                     'sails': load_sails(r['sails'])} for r in c.execute(
+                "SELECT r.sailor_id AS id, r.name, r.sail_number, s.sails FROM roster r "
+                "LEFT JOIN sailors s ON s.id = r.sailor_id WHERE r.sid=? ORDER BY r.name COLLATE NOCASE", (sid,))]
 
     def sailor_state(self, sid: str, sailor_id: str) -> dict:
         with self.tx() as c:
@@ -1083,12 +1229,13 @@ class SignonStore:
                     'withdrawn': a is not None and a['new_state'] == 'withdrawn' or (m is not None and m['status'] != 'active')}
 
     def act(self, sid: str, sailor_id: str, action: str, by: str, request_id: str | None = None,
-            reason: str = '', device: str = '', ip: str = '', ua: str = '') -> dict:
-        """A sign-on/off by the sailor (by='self': action on or off) or a correction
-        by an admin (by='admin': any state). Repeating a request_id returns the
-        first result."""
+            reason: str = '', device: str = '', ip: str = '', ua: str = '', sail_number: str = '') -> dict:
+        """A sign-on/off by the sailor (by='self': action on or off; signing on needs
+        the sail number, which is remembered for them) or a correction by an admin
+        (by='admin': any state). Repeating a request_id returns the first result."""
         now = time.time()
         reason = clean_text(reason, REASON_MAX, 'reason')
+        sail_number = clean_text(sail_number, SAIL_MAX, 'sail number')
         request_id = clean_text(request_id, 64, 'request id') or None
         device = clean_text(device, 64, 'device')
         with self.tx() as c:
@@ -1125,9 +1272,14 @@ class SignonStore:
                         raise SignonError("You are marked withdrawn, see the race office", 409)
                     if phase != 'open':
                         raise SignonError(f"Sign-on closed at {s['closes_local']}, see the race office", 409)
+                    if not fold_sail(sail_number):
+                        raise SignonError("Enter your sail number")
                     if cur == 'on':
                         return self._result(c, last, repeated=True)
                     new = 'on'
+                    m = c.execute("SELECT sails FROM sailors WHERE id=?", (sailor_id,)).fetchone()
+                    c.execute("UPDATE sailors SET sails=? WHERE id=?",
+                              (json.dumps(add_sails(load_sails(m['sails']), [sail_number], front=True)), sailor_id))
                 else:
                     if cur in ('off', 'ashore'):
                         return self._result(c, last, repeated=True)
@@ -1147,17 +1299,85 @@ class SignonStore:
                 late = int(new in ('off', 'ashore') and cur not in ('off', 'ashore') and now > s['due'])
             else:
                 raise SignonError("bad actor", 500)
+            if new != 'on':
+                sail_number = ''
             aid = new_id('a')
             c.execute("INSERT INTO actions(action_id, sid, sailor_id, action, prev_state, new_state, ts, "
-                      "request_id, by, reason, late, flag, device, ip, ua) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                      "request_id, by, reason, late, flag, device, ip, ua, sail_number) "
+                      "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                       (aid, sid, sailor_id, action, cur, new, now, request_id, by, reason, late, flag,
-                       device, ip[:64], ua[:200]))
+                       device, ip[:64], ua[:200], sail_number))
             return self._result(c, c.execute("SELECT * FROM actions WHERE action_id=?", (aid,)).fetchone())
+
+    def register(self, sid: str, d: dict, confirm_new: bool = False) -> dict:
+        """A sailor not on the list adds themselves (name, sail number and mobile;
+        emergency contact optional) into the list SELF_LIST, which the admin can
+        switch off to stop this. Someone of the same name on the session's list is
+        offered back first (409 with 'existing') unless confirm_new. Sending the
+        same details again returns the same sailor."""
+        name = clean_text(d.get('name'), NAME_MAX, 'name', required=True)
+        sail = clean_text(d.get('sail_number'), SAIL_MAX, 'sail number', required=True)
+        phone = clean_phone(d.get('phone'), 'mobile')
+        if len(re.sub(r'\D', '', phone)) < 8:
+            raise SignonError("Enter your mobile number")
+        ename = clean_text(d.get('emergency_name'), NAME_MAX, 'emergency contact')
+        ephone = clean_phone(d.get('emergency_phone'), 'emergency phone')
+        if len(fold(name)) < 3 or not fold_sail(sail):
+            raise SignonError("Enter your full name and sail number")
+        with self.tx() as c:
+            s = self._session(c, sid)
+            phase = self.phase(s)
+            if phase != 'open':
+                raise SignonError("Sign-on is not open, see the race office" if phase != 'closed'
+                                  else f"Sign-on closed at {s['closes_local']}, see the race office", 409)
+            lst = c.execute("SELECT * FROM lists WHERE source='self'").fetchone()
+            if lst and not lst['enabled']:
+                raise SignonError("New sailors can't be added here, see the race office", 403)
+            if lst:
+                for o in c.execute("SELECT * FROM sailors WHERE list_id=? AND status='active'", (lst['id'],)):
+                    if fold(o['name']) == fold(name) and fold_sail(o['sail_number']) == fold_sail(sail) and \
+                            re.sub(r'\D', '', o['phone']) == re.sub(r'\D', '', phone):
+                        return {'sailor': self._entry(c, sid, o['id']), 'repeated': True}
+                if c.execute("SELECT COUNT(*) FROM sailors WHERE list_id=?", (lst['id'],)).fetchone()[0] >= SELF_MAX:
+                    raise SignonError("Too many new sailors, see the race office", 409)
+            if not confirm_new:
+                same = [dict(r) for r in c.execute("SELECT sailor_id AS id, name, sail_number FROM roster WHERE sid=?",
+                                                   (sid,)) if fold(r['name']) == fold(name)]
+                if same:
+                    raise SignonError(f"{name} is already on the list", 409, {'existing': same})
+            if not lst:
+                lid = self._new_list(c, SELF_LIST)
+                c.execute("UPDATE lists SET source='self' WHERE id=?", (lid,))
+            else:
+                lid = lst['id']
+            new = new_id()
+            c.execute("INSERT INTO sailors(id, name, sail_number, phone, emergency_name, emergency_phone, sails, "
+                      "status, updated, list_id) VALUES(?,?,?,?,?,?,?,'active',?,?)",
+                      (new, name, sail, phone, ename, ephone, json.dumps([sail]), time.time(), lid))
+            self._rebuild_rosters(c)
+            self._bump(c)
+            return {'sailor': self._entry(c, sid, new), 'repeated': False}
+
+    def _entry(self, c, sid: str, sailor_id: str) -> dict:
+        """The session's list entry for a sailor: theirs, or the same person's from
+        another list."""
+        r = c.execute("SELECT r.sailor_id AS id, r.name, r.sail_number, s.sails FROM roster r LEFT JOIN sailors s "
+                      "ON s.id = r.sailor_id WHERE r.sid=? AND r.sailor_id=?", (sid, sailor_id)).fetchone()
+        if not r:
+            me = dict(c.execute("SELECT * FROM sailors WHERE id=?", (sailor_id,)).fetchone())
+            for o in c.execute("SELECT r.sailor_id AS id, r.name, r.sail_number, s.sails, s.member_id, s.list_id "
+                               "FROM roster r LEFT JOIN sailors s ON s.id = r.sailor_id WHERE r.sid=?", (sid,)):
+                if same_person(me, dict(o)):
+                    r = o
+                    break
+        if not r:
+            raise SignonError("Added, but not on this session's list, see the race office", 409)
+        return {'id': r['id'], 'name': r['name'], 'sail_number': r['sail_number'], 'sails': load_sails(r['sails'])}
 
     @staticmethod
     def _result(c, a, repeated: bool = False) -> dict:
         return {'state': a['new_state'], 'ts': a['ts'], 'receipt': a['action_id'][-6:].upper(),
-                'late': bool(a['late']), 'repeated': repeated}
+                'late': bool(a['late']), 'repeated': repeated, 'sail_number': a['sail_number']}
 
     def board(self, sid: str) -> dict:
         """Everyone on the session with their state and private details."""
@@ -1198,6 +1418,13 @@ class SignonStore:
                             for k in ('phone', 'emergency_name', 'emergency_phone'):
                                 if not r[k] and o[k]:
                                     r[k] = o[k]
+            # the sail each sailor signed on with (their latest sign-on in this session)
+            used = {r['sailor_id']: r['sail_number'] for r in c.execute(
+                "SELECT a.sailor_id, a.sail_number FROM actions a JOIN (SELECT sailor_id, MAX(seq) seq FROM actions "
+                "WHERE sid=? AND new_state='on' AND sail_number!='' GROUP BY sailor_id) m ON a.seq = m.seq", (sid,))}
+            for r in rows:
+                r['list_sail'] = r['sail_number']
+                r['sail_number'] = used.get(r['id']) or r['sail_number']
             flags = {r['sailor_id']: r['f'] for r in c.execute(
                 "SELECT sailor_id, GROUP_CONCAT(DISTINCT flag) f FROM actions WHERE sid=? AND flag!='' "
                 "GROUP BY sailor_id", (sid,))}
@@ -1211,7 +1438,7 @@ class SignonStore:
         with self.tx() as c:
             self._session(c, sid)
             return [dict(r) for r in c.execute(
-                "SELECT a.*, r.name, r.sail_number, k.name AS kiosk FROM actions a LEFT JOIN roster r "
+                "SELECT a.*, r.name, r.sail_number AS list_sail, k.name AS kiosk FROM actions a LEFT JOIN roster r "
                 "ON r.sid = a.sid AND r.sailor_id = a.sailor_id LEFT JOIN kiosks k ON a.device = 'kiosk:' || k.id "
                 "WHERE a.sid=? ORDER BY a.seq", (sid,))]
 
