@@ -191,7 +191,7 @@ function sessionCard(s) {
     const reason = h('input', { placeholder: 'Reason (needed if sailors are still out)', size: 34 });
     return h('div', { class: 'card' },
         h('div', { class: 'row', style: 'justify-content:space-between' },
-          h('h2', { style: 'margin:0' }, `${s.label}`, ' ', h('span', { class: 'muted' }, `${s.local_date} · ${s.phase}`)),
+          h('h2', { style: 'margin:0' }, `${s.label}`, ' ', h('span', { class: 'muted' }, `${SignonUtil.fmtDay(s.local_date)} · ${s.phase}`)),
           h('button', { onclick: () => { boardSid = s.sid; render(); } }, 'Open board')),
         h('div', { class: 'muted' }, `Sign-on ${s.opens_local}–${s.closes_local}, due ashore ${s.due_local} (${s.tz}). `,
           `On: ${c.on || 0}, off: ${(c.off || 0) + (c.ashore || 0)}, not signed on: ${c.none || 0}`),
@@ -229,7 +229,7 @@ async function board() {
         const out = cnt.on;
         if (!boardFilter) boardFilter = 'all';
         head.replaceChildren(
-            h('h2', {}, `${s.label} `, h('span', { class: 'muted' }, `${s.local_date}, sign-on ${s.opens_local}–${s.closes_local}, due ashore ${s.due_local}`)),
+            h('h2', {}, `${s.label} `, h('span', { class: 'muted' }, `${SignonUtil.fmtDay(s.local_date)}, sign-on ${s.opens_local}–${s.closes_local}, due ashore ${s.due_local}`)),
             s.overdue && out ? h('div', { class: 'overdue' }, `${out} sailor(s) signed on and not signed off after the due time (${s.due_local})`) : '',
             h('div', { class: 'counts' },
               h('div', { class: 'count out' }, h('b', {}, out), 'Signed on, not off'),
@@ -370,7 +370,7 @@ async function kiosksView(created) {
                                        'and is ready for the next person after each sign on or off.'),
           h('div', { class: 'row' }, name, h('button', { onclick: once(create) }, 'Create kiosk')), out,
           list.length ? h('table', {}, h('thead', {}, h('tr', {}, ['Name', 'Created', 'Status', ''].map(x => h('th', {}, x)))),
-            h('tbody', {}, list.map(k => h('tr', {}, h('td', {}, k.name), h('td', {}, new Date(k.created * 1000).toLocaleString()),
+            h('tbody', {}, list.map(k => h('tr', {}, h('td', {}, k.name), h('td', {}, `${SignonUtil.fmtDay(k.created)} ${SignonUtil.fmtTime(k.created)}`),
                 h('td', {}, k.revoked ? 'revoked' : 'active'),
                 h('td', {}, k.revoked ? '' : h('button', { class: 'small danger', onclick: once(async () => {
                     if (!window.confirm(`Revoke kiosk "${k.name}"? It stops working straight away.`)) return;
@@ -428,7 +428,7 @@ async function sailors(note) {
         return h('tr', {},
             h('td', {}, h('label', { class: 'row', style: 'margin:0' }, on, h('b', {}, l.name))),
             h('td', {}, `${l.active}`, l.withdrawn ? h('span', { class: 'muted' }, ` (+${l.withdrawn} withdrawn)`) : ''),
-            h('td', { class: 'muted' }, new Date(l.updated * 1000).toLocaleDateString(), l.filename ? ` · ${l.filename}` : ''),
+            h('td', { class: 'muted' }, SignonUtil.fmtDay(l.updated), l.filename ? ` · ${l.filename}` : ''),
             h('td', {}, h('div', { class: 'row', style: 'margin:0' }, ...uploadInto(l),
               h('button', { class: 'small secondary', onclick: rename }, 'Rename'),
               h('button', { class: 'small danger', onclick: del }, 'Delete'))));

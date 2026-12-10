@@ -43,6 +43,22 @@ const SignonUtil = (() => {
         }
     }
 
+    // a day as "10th Dec 2026" (never the ambiguous 12/10/2026): from 'YYYY-MM-DD' or a unix time
+    const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    function fmtDay(d) {
+        let y, m, dd;
+        if (typeof d === 'string') {
+            const x = /^(\d{4})-(\d{2})-(\d{2})/.exec(d);
+            if (!x) return d;
+            [y, m, dd] = [+x[1], +x[2], +x[3]];
+        } else if (d) {
+            const t = new Date(d * 1000);
+            [y, m, dd] = [t.getFullYear(), t.getMonth() + 1, t.getDate()];
+        } else return '';
+        const sfx = (dd % 10 === 1 && dd !== 11) ? 'st' : (dd % 10 === 2 && dd !== 12) ? 'nd' : (dd % 10 === 3 && dd !== 13) ? 'rd' : 'th';
+        return `${dd}${sfx} ${MONTHS[m - 1]} ${y}`;
+    }
+
     function todayIn(tz) {
         try {
             return new Intl.DateTimeFormat('en-CA', { timeZone: tz }).format(new Date());
@@ -96,5 +112,5 @@ const SignonUtil = (() => {
     const STATE_LABEL = { none: 'Not signed on', on: 'Signed on', off: 'Signed off',
                           ashore: 'Ashore (staff)', withdrawn: 'Withdrawn' };
 
-    return { h, fold, matches, fmtTime, todayIn, nowHHMMIn, nextDay, randomId, api, STATE_LABEL };
+    return { h, fold, matches, fmtTime, fmtDay, todayIn, nowHHMMIn, nextDay, randomId, api, STATE_LABEL };
 })();
