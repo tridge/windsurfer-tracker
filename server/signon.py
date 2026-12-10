@@ -221,19 +221,35 @@ class CodeLimiter:
             self._prune(q, now)
             return len(q) >= self.LIMIT
 
+    def take(self, key: str) -> bool:
+        """Count one use of key if it is under the limit (checked and counted
+        under one lock, so concurrent requests can't all get past)."""
+        now = time.monotonic()
+        with self._lock:
+            q = self._fails.get(key)
+            if q:
+                self._prune(q, now)
+                if len(q) >= self.LIMIT:
+                    return False
+            self._add(key, now)
+            return True
+
     def fail(self, key: str):
         now = time.monotonic()
         with self._lock:
+            self._add(key, now)
+
+    def _add(self, key: str, now: float):
+        if len(self._fails) >= self.MAX_KEYS:
+            for k in [k for k, q in self._fails.items() if not q or now - q[-1] > self.WINDOW]:
+                del self._fails[k]
             if len(self._fails) >= self.MAX_KEYS:
-                for k in [k for k, q in self._fails.items() if not q or now - q[-1] > self.WINDOW]:
+                oldest = sorted(self._fails, key=lambda k: self._fails[k][-1])[:self.MAX_KEYS // 10]
+                for k in oldest:
                     del self._fails[k]
-                if len(self._fails) >= self.MAX_KEYS:
-                    oldest = sorted(self._fails, key=lambda k: self._fails[k][-1])[:self.MAX_KEYS // 10]
-                    for k in oldest:
-                        del self._fails[k]
-            q = self._fails.setdefault(key, deque())
-            self._prune(q, now)
-            q.append(now)
+        q = self._fails.setdefault(key, deque())
+        self._prune(q, now)
+        q.append(now)
 
 
 def parse_hhmm(s, what: str) -> tuple[int, int]:
@@ -536,7 +552,8 @@ class SignonStore:
     def __init__(self, db_path: Path):
         self.db_path = db_path
         self.lock = threading.RLock()
-        self._shared_seen = {}      # shared list name -> (mtime, size) last synced
+        self._shared_seen = {}      # shared list name -> file identity last synced
+        self._sync_lock = threading.Lock()     # one shared-list sync at a time
         db_path.parent.mkdir(parents=True, exist_ok=True)
         c = self._db()
         try:
@@ -959,29 +976,40 @@ class SignonStore:
         """Offer each <name>.csv in folder as a list (off until ticked) and, for a
         ticked one, follow the file: new people added, changes taken, people gone
         from it marked lapsed (and back to active if they return). Sail numbers
-        sailors have used are kept. A file is only read when it changed (its
-        modification time and size), and before taking the lock."""
+        sailors have used are kept. A file is only read when it changed, and
+        before taking the store lock; one sync runs at a time."""
         folder = SHARED_LISTS_DIR if folder is None else folder
+        if not self._sync_lock.acquire(blocking=False):
+            return      # another request is syncing: go on with the lists as they are
+        try:
+            self._sync_shared(folder)
+        finally:
+            self._sync_lock.release()
+
+    def _sync_shared(self, folder: Path):
         try:
             files = sorted(f for f in folder.iterdir() if f.suffix.lower() == '.csv' and f.is_file())
         except OSError:
             return
+        # the file's identity (changes on any rewrite: ctime and inode can't be kept
+        # by a copy) for skipping unchanged files; its content digest is what's loaded
+        ident = lambda st: f"{st.st_mtime_ns}:{st.st_ctime_ns}:{st.st_ino}:{st.st_size}"
         for f in files:
             name = f.stem[:LABEL_MAX]
             try:
                 st = f.stat()
-                key = f"{st.st_mtime_ns}:{st.st_size}"
-                if self._shared_seen.get(name) == key:
+                fid = ident(st)
+                if self._shared_seen.get(name) == fid:
                     continue
                 if st.st_size > SHARED_MAX_BYTES:
                     raise OSError(f"{f.name} is too big")
                 with open(f, 'rb') as fh:
                     data = fh.read(SHARED_MAX_BYTES + 1)
-                st2 = f.stat()
-                if f"{st2.st_mtime_ns}:{st2.st_size}" != key or len(data) != st.st_size:
+                if ident(f.stat()) != fid or len(data) != st.st_size:
                     continue        # changing as we read: next time
             except OSError:
                 continue
+            key = hashlib.sha256(data).hexdigest()
             rows = parse_shared(data.decode('utf-8', errors='replace'))
             with self.tx() as c:
                 lst = c.execute("SELECT * FROM lists WHERE source=?", ('shared:' + name,)).fetchone()
@@ -996,7 +1024,8 @@ class SignonStore:
                 if lst['enabled'] and lst['src_key'] != key and rows:   # an empty or broken file never lapses everyone
                     self._apply_shared(c, lst['id'], rows)
                     c.execute("UPDATE lists SET src_key=?, updated=? WHERE id=?", (key, time.time(), lst['id']))
-            self._shared_seen[name] = key
+                # under the store lock, so ticking the list (which clears this) can't be lost
+                self._shared_seen[name] = fid
 
     def _apply_shared(self, c, lid: str, rows: list[dict]):
         now = time.time()
@@ -1307,9 +1336,6 @@ class SignonStore:
                     if cur == 'on':
                         return self._result(c, last, repeated=True)
                     new = 'on'
-                    m = c.execute("SELECT sails FROM sailors WHERE id=?", (sailor_id,)).fetchone()
-                    c.execute("UPDATE sailors SET sails=? WHERE id=?",
-                              (json.dumps(add_sails(load_sails(m['sails']), [sail_number], front=True)), sailor_id))
                 else:
                     if cur in ('off', 'ashore'):
                         return self._result(c, last, repeated=True)
@@ -1333,6 +1359,11 @@ class SignonStore:
                 raise SignonError("bad actor", 500)
             if new != 'on':
                 sail_number = ''
+            else:       # remembered for them, first choice next time
+                m = c.execute("SELECT sails FROM sailors WHERE id=?", (sailor_id,)).fetchone()
+                if m:
+                    c.execute("UPDATE sailors SET sails=? WHERE id=?",
+                              (json.dumps(add_sails(load_sails(m['sails']), [sail_number], front=True)), sailor_id))
             aid = new_id('a')
             c.execute("INSERT INTO actions(action_id, sid, sailor_id, action, prev_state, new_state, ts, "
                       "request_id, by, reason, late, flag, device, ip, ua, sail_number) "
@@ -1341,12 +1372,14 @@ class SignonStore:
                        device, ip[:64], ua[:200], sail_number))
             return self._result(c, c.execute("SELECT * FROM actions WHERE action_id=?", (aid,)).fetchone())
 
-    def register(self, sid: str, d: dict, confirm_new: bool = False) -> dict:
+    def register(self, sid: str, d: dict, confirm_new: bool = False, allow_new=None) -> dict:
         """A sailor not on the list adds themselves (name, sail number and mobile;
         emergency contact optional) into the list SELF_LIST, which the admin can
         switch off to stop this. Someone of the same name on the session's list is
         offered back first (409 with 'existing') unless confirm_new. Sending the
-        same details again returns the same sailor."""
+        same details again returns the same sailor (taking its emergency contact).
+        allow_new(), if given, is asked just before a new sailor is added (under
+        the store lock): False refuses it (a rate limit)."""
         name = clean_text(d.get('name'), NAME_MAX, 'name', required=True)
         sail = clean_text(d.get('sail_number'), SAIL_MAX, 'sail number', required=True)
         phone = clean_phone(d.get('phone'), 'mobile')
@@ -1370,7 +1403,7 @@ class SignonStore:
                     if fold(o['name']) == fold(name) and fold_sail(o['sail_number']) == fold_sail(sail) and \
                             re.sub(r'\D', '', o['phone']) == re.sub(r'\D', '', phone):
                         # sent again (maybe with the emergency contact corrected)
-                        if (ename or ephone) and (ename, ephone) != (o['emergency_name'], o['emergency_phone']):
+                        if (ename, ephone) != (o['emergency_name'], o['emergency_phone']):
                             c.execute("UPDATE sailors SET emergency_name=?, emergency_phone=?, updated=? WHERE id=?",
                                       (ename, ephone, time.time(), o['id']))
                             self._bump(c)
@@ -1382,6 +1415,8 @@ class SignonStore:
                                                    (sid,)) if fold(r['name']) == fold(name)]
                 if same:
                     raise SignonError(f"{name} is already on the list", 409, {'existing': same})
+            if allow_new and not allow_new():
+                raise SignonError("Too many new sailors from here, see the race office", 429)
             if not lst:
                 lid = self._new_list(c, SELF_LIST)
                 c.execute("UPDATE lists SET source='self' WHERE id=?", (lid,))
