@@ -440,7 +440,8 @@ async function sailors(note) {
         if (!newFile.files[0]) return;
         if (!newName.value.trim()) newName.value = newFile.files[0].name.replace(/\.[^.]*$/, '').replace(/[_]+/g, ' ').slice(0, 60);
         newOut.replaceChildren();
-        importPreview({ text: await readCsvFile(newFile.files[0]), filename: newFile.files[0].name, newName: newName.value.trim() }, importBox);
+        importPreview({ text: await readCsvFile(newFile.files[0]), filename: newFile.files[0].name, newName: newName.value.trim(),
+                        nameInput: newName }, importBox);
     };
     const template = async () => {
         const t = await fetch(`${API}/template.csv`, { headers: { 'X-Admin-Password': password } });
@@ -564,14 +565,26 @@ async function importPreview(src, box, mapping) {
         for (const x of p.rows.filter(x => x.match === 'possible')) {
             if (!decisions[x.line]) return out.replaceChildren(msg('err', `Line ${x.line} (${x.name}): choose a match, new or skip.`));
         }
+        if (nameBox) {
+            if (!nameBox.value.trim()) return out.replaceChildren(msg('err', 'Give the list a name.'));
+            body.list_name = nameBox.value.trim();
+        }
         const c = await call('/sailors/import', { ...body, mapping: p.mapping, commit: true, revision: p.revision, decisions,
                                                   withdraw_missing: withdraw.checked });
         if (!c.ok) return out.replaceChildren(msg('err', c.data.error || 'Error'));
-        sailors(`${p.list.name}: ${c.data.added} added, ${c.data.updated} updated, ${c.data.withdrawn} withdrawn, ${c.data.skipped} skipped.`);
+        sailors(`${nameBox ? body.list_name : p.list.name}: ${c.data.added} added, ${c.data.updated} updated, ${c.data.withdrawn} withdrawn, ${c.data.skipped} skipped.`);
     };
     const shown = p.rows.filter(x => x.match !== 'same');
+    // a new list's name can still be changed here (it's read when adding)
+    const nameBox = src.list ? null : h('input', { value: src.newName || '', size: 28, maxlength: 60 });
+    if (nameBox) nameBox.oninput = () => {
+        src.newName = nameBox.value.trim();
+        if (src.nameInput) src.nameInput.value = nameBox.value;
+    };
+    if (nameBox && src.nameInput) src.nameInput.oninput = () => { nameBox.value = src.nameInput.value; src.newName = nameBox.value.trim(); };
     box.replaceChildren(h('div', { class: 'card', style: 'background:#f8f9f9' },
-        h('h2', {}, src.list ? `Update "${p.list.name}" from ${src.filename}` : `New list "${p.list.name}" from ${src.filename}`),
+        h('h2', {}, src.list ? `Update "${p.list.name}" from ${src.filename}` : `New list from ${src.filename}`),
+        nameBox ? h('label', { class: 'row' }, 'List name:', nameBox) : '',
         h('div', { class: 'muted' }, 'Columns used (change any that are wrong):'),
         h('div', { class: 'row' }, mapSel.map(([k, sel, lab]) => h('label', { class: 'row', style: 'margin:0 10px 0 0' }, `${lab}:`, sel))),
         p.swapped ? h('div', { class: 'muted' }, 'Names were "Last, First", turned round to "First Last".') : '',
