@@ -30,7 +30,16 @@ const SignonUtil = (() => {
         const words = fold(sailor.name).split(/[\s\-']+/);
         if (fq.split(' ').every(w => words.some(n => n.startsWith(w)))) return true;
         const sq = foldSail(q);
-        return sq.length > 0 && foldSail(sailor.sail_number).includes(sq);
+        return sq.length > 0 && [sailor.sail_number, ...(sailor.sails || [])].some(x => foldSail(x).includes(sq));
+    }
+
+    // a sailor's sail numbers, latest used first, then their list's, one of each
+    function sailOptions(sailor) {
+        const out = [];
+        for (const x of [...(sailor.sails || []), sailor.sail_number]) {
+            if (x && !out.some(y => foldSail(y) === foldSail(x))) out.push(x);
+        }
+        return out;
     }
 
     function fmtTime(ts, tz) {
@@ -112,5 +121,5 @@ const SignonUtil = (() => {
     const STATE_LABEL = { none: 'Not signed on', on: 'Signed on', off: 'Signed off',
                           ashore: 'Ashore (staff)', withdrawn: 'Withdrawn' };
 
-    return { h, fold, matches, fmtTime, fmtDay, todayIn, nowHHMMIn, nextDay, randomId, api, STATE_LABEL };
+    return { h, fold, foldSail, matches, sailOptions, fmtTime, fmtDay, todayIn, nowHHMMIn, nextDay, randomId, api, STATE_LABEL };
 })();

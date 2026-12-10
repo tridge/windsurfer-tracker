@@ -50,6 +50,8 @@
              padding: 6px; border-radius: 4px; }
     .code { font-family: ui-monospace, monospace; font-size: 18px; font-weight: 700; letter-spacing: 2px; }
     tr.out td { background: #fef9e7; }
+    .expand { background: none; color: #2471a3; padding: 0 6px 0 0; font-size: 14px; }
+    tr.more td { background: #f8f9f9; border-top: none; }
     @media print {
         .tabs, .noprint, button, select, input { display: none !important; }
         body { background: #fff; }
@@ -58,7 +60,7 @@
 </style>
 <script src="slugs.js"></script>
 <script src="js/event-id.js?v=479625f6"></script>
-<script src="js/signon-util.js?v=500d8bf7"></script>
+<script src="js/signon-util.js?v=933cc359"></script>
 </head>
 <body>
 <div class="wrap">
@@ -221,6 +223,7 @@ async function board() {
     // sailors with a staff mark in progress, and when each finished: their selector stays
     // disabled until a board snapshot taken after the mark has been drawn
     const pendingMarks = new Set(), marksDone = new Map();
+    const expanded = new Set();     // sailors whose emergency contact is shown
     const filters = [['out', 'Signed on, not off'], ['none', 'Not signed on'], ['ashore', 'Signed off'], ['all', 'All']];
     const fbar = h('div', { class: 'row noprint' });
     const draw = () => {
@@ -245,8 +248,10 @@ async function board() {
         rows.sort((a, b) => (b.state === 'on') - (a.state === 'on') || a.name.localeCompare(b.name));
         const tel = p => p ? h('a', { href: 'tel:' + p.replace(/[^0-9+]/g, '') }, p) : '';
         body.replaceChildren(h('table', {},
-            h('thead', {}, h('tr', {}, ['Sailor', 'Sail', 'Status', 'Phone', 'Emergency contact', ''].map(x => h('th', {}, x)))),
+            h('thead', {}, h('tr', {}, ['Sailor', 'Sail', 'Status', 'Phone', ''].map(x => h('th', {}, x)))),
             h('tbody', {}, rows.map(r => {
+                const open = expanded.has(r.id);
+                const toggle = () => { if (open) expanded.delete(r.id); else expanded.add(r.id); draw(); };
                 const sel = h('select', { class: 'noprint', disabled: pendingMarks.has(r.id) }, h('option', { value: '' }, 'Mark…'),
                     ['on', 'off', 'ashore', 'withdrawn', 'none'].filter(x => x !== r.state)
                         .map(x => h('option', { value: x }, STATE_LABEL[x])));
@@ -261,8 +266,11 @@ async function board() {
                     if (!res.ok) window.alert(res.data.error || 'Error');
                     refresh();
                 };
-                return h('tr', { class: r.state === 'on' ? 'out' : '' },
-                    h('td', {}, r.name), h('td', {}, r.sail_number),
+                const row = h('tr', { class: r.state === 'on' ? 'out' : '' },
+                    h('td', {}, h('button', { class: 'expand noprint', title: 'Emergency contact', onclick: toggle }, open ? '▾' : '▸'),
+                      h('span', { style: 'cursor:pointer', onclick: toggle }, r.name)),
+                    h('td', {}, r.sail_number, r.list_sail && SignonUtil.foldSail(r.list_sail) !== SignonUtil.foldSail(r.sail_number)
+                      ? h('div', { class: 'muted' }, `list: ${r.list_sail}`) : ''),
                     h('td', {}, badge(r.state), r.ts ? ` ${fmtTime(r.ts, s.tz)}` : '', r.by === 'admin' ? ' (staff)' : r.kiosk ? ` (${r.kiosk})` : '',
                       r.late ? [' ', h('span', { class: 'badge b-late' }, 'late')] : '',
                       r.flags.map(f => [' ', h('span', { class: 'badge b-flag', title: f === 'device_shared'
@@ -270,8 +278,10 @@ async function board() {
                           f === 'device_shared' ? 'shared phone' : 'no sign-on')]),
                       r.reason ? h('div', { class: 'muted' }, r.reason) : ''),
                     h('td', {}, tel(r.phone)),
-                    h('td', {}, r.emergency_name, r.emergency_phone ? [' ', tel(r.emergency_phone)] : ''),
                     h('td', {}, sel));
+                return open ? [row, h('tr', { class: 'more' }, h('td', { colspan: 5 }, 'Emergency contact: ',
+                    r.emergency_name || r.emergency_phone ? [h('b', {}, r.emergency_name), ' ', tel(r.emergency_phone)]
+                        : h('span', { class: 'muted' }, 'none given')))] : row;
             }))));
     };
     search.addEventListener('input', draw);
@@ -393,7 +403,7 @@ async function sailors(note) {
     try { r = await call('/sailors'); } catch (e) { if (e.message === 'unauthorized') return; return main.replaceChildren(tabs(), msg('err', 'No connection.')); }
     if (!r.ok) return main.replaceChildren(tabs(), msg('err', r.data.error || 'Error'));
     const { sailors: list, lists } = r.data;
-    const listName = Object.fromEntries(lists.map(l => [l.id, l.name]));
+    const uploadable = lists.filter(l => !l.source.startsWith('shared:'));
     const importBox = h('div');
 
     // ---- lists ----
@@ -425,11 +435,18 @@ async function sailors(note) {
             const u = await call(`/lists/${l.id}/delete`, {});
             sailors(u.ok ? `Deleted ${u.data.deleted} (${u.data.sailors} sailors${u.data.kept_with_records ? `, ${u.data.kept_with_records} kept for their sign-on records` : ''}).` : (u.data.error || 'Error'));
         });
+        const shared = l.source.startsWith('shared:');
         return h('tr', {},
-            h('td', {}, h('label', { class: 'row', style: 'margin:0' }, on, h('b', {}, l.name))),
-            h('td', {}, `${l.active}`, l.withdrawn ? h('span', { class: 'muted' }, ` (+${l.withdrawn} withdrawn)`) : ''),
+            h('td', {}, h('label', { class: 'row', style: 'margin:0' }, on, h('b', {}, l.name)),
+              shared ? h('div', { class: 'muted' }, 'Kept up to date automatically from the association\'s membership list' +
+                                                    (l.enabled ? '' : '; tick to use it in this event')) :
+              l.source === 'self' ? h('div', { class: 'muted' }, 'Sailors who added themselves on the sign-on page; ' +
+                                                                 'untick to stop them signing on and new sailors adding themselves') : ''),
+            h('td', {}, shared && !l.enabled ? '' : `${l.active}`,
+              l.withdrawn ? h('span', { class: 'muted' }, ` (+${l.withdrawn} withdrawn)`) : '',
+              l.lapsed ? h('span', { class: 'muted' }, ` (+${l.lapsed} lapsed)`) : ''),
             h('td', { class: 'muted' }, SignonUtil.fmtDay(l.updated), l.filename ? ` · ${l.filename}` : ''),
-            h('td', {}, h('div', { class: 'row', style: 'margin:0' }, ...uploadInto(l),
+            h('td', {}, shared ? '' : h('div', { class: 'row', style: 'margin:0' }, ...(l.source === 'self' ? [] : uploadInto(l)),
               h('button', { class: 'small secondary', onclick: rename }, 'Rename'),
               h('button', { class: 'small danger', onclick: del }, 'Delete'))));
     });
@@ -460,17 +477,20 @@ async function sailors(note) {
             || (s.member_id || '').includes(search.value.trim())));
         countEl.textContent = `${rows.length} shown`;
         tbody.replaceChildren(...rows.slice(0, 300).map(s => h('tr', {},
-            h('td', {}, s.name), h('td', {}, s.sail_number), h('td', { class: 'muted' }, s.member_id || ''),
+            h('td', {}, s.name), h('td', {}, s.sail_number, (() => {
+                const more = SignonUtil.sailOptions(s).filter(x => SignonUtil.foldSail(x) !== SignonUtil.foldSail(s.sail_number));
+                return more.length ? h('div', { class: 'muted' }, `also ${more.join(', ')}`) : '';
+            })()), h('td', { class: 'muted' }, s.member_id || ''),
             h('td', {}, s.phone), h('td', {}, [s.emergency_name, s.emergency_phone].filter(Boolean).join(' ')),
             h('td', { class: 'muted' }, s.list_name || ''), h('td', {}, s.status === 'active' ? '' : s.status),
-            h('td', {}, h('button', { class: 'small secondary', onclick: () => editSailor(s, editBox, lists) }, 'Edit')))),
+            h('td', {}, h('button', { class: 'small secondary', onclick: () => editSailor(s, editBox, uploadable) }, 'Edit')))),
             rows.length > 300 ? h('tr', {}, h('td', { colspan: 8, class: 'muted' }, `… ${rows.length - 300} more, use Find`)) : '');
     };
     filt.onchange = drawSailors;
     search.addEventListener('input', drawSailors);
     const purge = async () => {
         const typed = window.prompt('This deletes every sailor\'s phone and emergency contact for this event ' +
-                                    '(names, sail numbers and sign-on records stay). Type DELETE to confirm.');
+                                    '(names, sail numbers and sign-on records stay), and switches off shared lists such as WCAA. Type DELETE to confirm.');
         if (typed !== 'DELETE') return;
         const r = await call('/sailors/purge-contacts', {});
         sailors(r.ok ? `Contact details deleted for ${r.data.purged} sailors.` : (r.data.error || 'Error'));
@@ -492,7 +512,7 @@ async function sailors(note) {
           h('div', { class: 'row', style: 'justify-content:space-between' },
             h('h2', { style: 'margin:0' }, 'Sailors'),
             h('div', { class: 'row' }, filt, search, countEl,
-              h('button', { class: 'small', onclick: () => editSailor({}, editBox, lists) }, 'Add sailor'),
+              h('button', { class: 'small', onclick: () => editSailor({}, editBox, uploadable) }, 'Add sailor'),
               h('button', { class: 'small danger', onclick: purge }, 'Delete contact data'))),
           editBox,
           h('table', {}, h('thead', {}, h('tr', {}, ['Name', 'Sail', 'AS No.', 'Phone', 'Emergency contact', 'List', 'Status', ''].map(x => h('th', {}, x)))),
@@ -507,9 +527,11 @@ function editSailor(s, box, lists) {
     const listSel = s.id ? null : h('select', {}, lists.length ? lists.map(l => h('option', { value: l.id }, l.name))
                                                                : h('option', { value: '' }, 'Added by hand (new list)'));
     const out = h('div');
+    const sailsIn = h('input', { value: (s.sails || []).join(', '), placeholder: 'Other sail numbers, comma separated', size: 30 });
     const save = async () => {
         const body = { id: s.id, status: status.value };
         for (const k in f) body[k] = f[k].value;
+        body.sails = sailsIn.value.split(',').map(x => x.trim()).filter(Boolean);
         if (listSel && listSel.value) body.list_id = listSel.value;
         const r = await call('/sailors/save', body);
         if (!r.ok) return out.replaceChildren(msg('err', r.data.error || 'Error'));
@@ -520,6 +542,8 @@ function editSailor(s, box, lists) {
           field('member_id', 'AS Number', 12), field('phone', 'Phone', 14)),
         h('div', { class: 'row' }, field('emergency_name', 'Emergency contact', 20), field('emergency_phone', 'Emergency phone', 14),
           status, listSel ? ['List', listSel] : ''),
+        h('div', { class: 'row' }, sailsIn, h('span', { class: 'muted' }, 'sail numbers they have used, latest first (offered when signing on)')),
+        s.shared ? h('div', { class: 'muted' }, 'Name, sail number and phone come from the shared list and change with it.') : '',
         h('div', { class: 'row' }, h('button', { onclick: once(save) }, s.id ? 'Save' : 'Add'),
           h('button', { class: 'secondary', onclick: () => box.replaceChildren() }, 'Cancel')), out));
 }

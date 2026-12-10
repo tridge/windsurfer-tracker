@@ -72,12 +72,19 @@
     label.check input { width: 22px; height: 22px; }
     .hint { color: #6c7a89; font-size: 14px; margin-top: 8px; }
     .privacy { color: #7f8c8d; font-size: 12px; margin-top: 28px; }
+    .sails { margin: 4px 0 14px; }
+    .sails .lab { font-size: 15px; color: #34495e; margin-bottom: 6px; }
+    .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+    .chip { background: #eaf2f8; color: #1b4f72; padding: 10px 14px; border: 2px solid transparent; }
+    .chip.sel { background: #eafaf1; border-color: #1e8449; color: #145a32; }
+    .newbtn { margin-top: 14px; }
+    .form label { display: block; font-size: 15px; color: #34495e; margin: 8px 0 4px; }
     body.kiosk .wrap { max-width: 640px; }
     body.kiosk { font-size: 19px; }
 </style>
 <script src="slugs.js"></script>
 <script src="js/event-id.js?v=479625f6"></script>
-<script src="js/signon-util.js?v=500d8bf7"></script>
+<script src="js/signon-util.js?v=933cc359"></script>
 </head>
 <body>
 <div class="wrap">
@@ -89,7 +96,7 @@
 </div>
 <script>
 const EVENT_ID = EventId.resolve(null);
-const { h, api, fmtTime, STATE_LABEL } = SignonUtil;
+const { h, api, fmtTime, STATE_LABEL, sailOptions, foldSail } = SignonUtil;
 const API = `/api/event/${EVENT_ID}/signon`;
 const main = document.getElementById('main');
 
@@ -241,22 +248,81 @@ function searchView(q = '') {
     const render = () => {
         const list = roster.filter(s => SignonUtil.matches(s, inp.value)).slice(0, 30);
         results.replaceChildren(...list.map(s => h('button', { class: 'row', onclick: () => select(s, inp.value) },
-            h('span', {}, s.name), h('span', { class: 'sail' }, s.sail_number))));
+            h('span', {}, s.name), h('span', { class: 'sail' }, sailOptions(s).slice(0, 3).join(', ')))));
         if (inp.value.trim() && !list.length)
             results.append(msg('warn', 'No match. Try part of your first or last name, or your sail number. ' +
-                                       'Not on the list? See the race office.'));
+                                       'Not on the list? Tap New sailor.'));
     };
     inp.addEventListener('input', render);
     const me = kiosk ? null : remembered();
     const meSailor = me && roster.find(s => s.id === me.id);
     show(meSailor ? h('div', { class: 'me' },
                       h('button', { class: 'row', onclick: () => select(meSailor, '') },
-                        h('span', {}, `Me: ${meSailor.name}`), h('span', { class: 'sail' }, meSailor.sail_number)),
+                        h('span', {}, `Me: ${meSailor.name}`), h('span', { class: 'sail' }, sailOptions(meSailor)[0] || '')),
                       h('button', { class: 'forget', onclick: () => { localStorage.removeItem(meKey); searchView(inp.value); } },
                         'Forget')) : null,
-         inp, results);
+         inp, results,
+         session.phase === 'open' ? h('button', { class: 'btn secondary newbtn', onclick: () => newSailorView(inp.value) }, 'New sailor') : null);
     render();
     inp.focus();
+}
+
+// someone not on the list adds themselves, then signs on as usual
+function newSailorView(q, error, existing) {
+    const field = (label, attrs) => [h('label', {}, label), h('input', attrs)];
+    const [nl, name] = field('Full name', { autocomplete: 'name', maxlength: 100,
+                                            value: /\d/.test(q || '') ? '' : (q || '').trim() });
+    const [sl, sail] = field('Sail number', { autocomplete: 'off', maxlength: 20, autocapitalize: 'characters',
+                                              value: /\d/.test(q || '') ? q.trim() : '' });
+    const [pl, phone] = field('Mobile phone', { type: 'tel', autocomplete: 'tel', maxlength: 40 });
+    const [el, ename] = field('Emergency contact name', { autocomplete: 'off', maxlength: 100 });
+    const [epl, ephone] = field('Emergency contact phone', { type: 'tel', autocomplete: 'off', maxlength: 40 });
+    const status = h('div');
+    const add = h('button', { class: 'btn on' }, 'Add me');
+    const send = async (confirmNew) => {
+        const body = { name: name.value, sail_number: sail.value, phone: phone.value,
+                       emergency_name: ename.value, emergency_phone: ephone.value, confirm_new: !!confirmNew };
+        if (!body.name.trim() || !body.sail_number.trim() || !body.phone.trim())
+            return status.replaceChildren(msg('err', 'Your name, sail number and mobile are needed.'));
+        const gen = viewGen;
+        add.disabled = true;
+        status.replaceChildren(msg('info', 'Sending…'));
+        let r;
+        try {
+            r = await api(`${API}/s/${encodeURIComponent(session.sid)}/register`, { method: 'POST', headers: auth(), body });
+        } catch (e) {
+            if (gen !== viewGen) return;
+            add.disabled = false;
+            return status.replaceChildren(msg('err', 'Not sent: no connection. Tap Add me again when you have signal.'));
+        }
+        if (gen !== viewGen) return;
+        add.disabled = false;
+        if (r.status === 403 && kiosk && /kiosk/.test(r.data.error || '')) return kioskRevoked();
+        if (r.status === 403 && !kiosk && /code/i.test(r.data.error || '')) {
+            sessionStorage.removeItem(codeKey(session.sid)); code = '';
+            return askCode('The sign-on code has changed, check the event message.');
+        }
+        if (r.status === 409 && r.data.existing) {
+            // someone of that name is on the list already: offer them first
+            return status.replaceChildren(h('div', { class: 'stack' }, msg('warn', `${r.data.error}. Is this you?`),
+                r.data.existing.map(x => h('button', { class: 'row', onclick: () => {
+                    const s = roster.find(y => y.id === x.id) || { ...x, sails: [] };
+                    select(s, q);
+                } }, h('span', {}, x.name), h('span', { class: 'sail' }, x.sail_number))),
+                h('button', { class: 'btn secondary', onclick: () => send(true) }, 'No, I\'m a different person')));
+        }
+        if (!r.ok) return status.replaceChildren(msg('err', r.data.error || 'Not accepted.'));
+        const s = r.data.sailor;
+        if (!roster.some(x => x.id === s.id)) roster.push(s);
+        cardView(roster.find(x => x.id === s.id), q);
+    };
+    add.onclick = () => send(false);
+    show(h('div', { class: 'card form' }, h('div', { class: 'who' }, 'New sailor'),
+           h('div', { class: 'hint' }, 'Not on the list? Add yourself, then sign on. Your phone and emergency contact ' +
+                                       'are seen only by the event organisers.'),
+           nl, name, sl, sail, pl, phone, el, ename, epl, ephone, h('div', { style: 'margin-top:14px' }, add), status),
+         h('button', { class: 'btn secondary', onclick: () => searchView(q) }, 'Back'));
+    name.focus();
 }
 
 function actedFor() {
@@ -275,16 +341,37 @@ async function select(sailor, q) {
     cardView(sailor, q);
 }
 
+// the sail number to sign on with: one of theirs (latest used first) or another typed in
+function sailPicker(sailor, onChange) {
+    const opts = sailOptions(sailor);
+    let chosen = opts[0] || '';
+    const other = h('input', { autocomplete: 'off', maxlength: 20, autocapitalize: 'characters',
+                               placeholder: opts.length ? 'Other sail number' : 'Your sail number',
+                               'aria-label': 'Sail number' });
+    const chips = opts.map(x => h('button', { class: 'chip', type: 'button' }, x));
+    const draw = () => { chips.forEach((c, i) => c.classList.toggle('sel', !other.value.trim() && opts[i] === chosen)); onChange(); };
+    chips.forEach((c, i) => { c.onclick = () => { chosen = opts[i]; other.value = ''; draw(); }; });
+    other.addEventListener('input', () => { chosen = other.value.trim() || opts[0] || ''; draw(); });
+    const el = h('div', { class: 'sails' }, h('div', { class: 'lab' }, 'Sail number'),
+                 opts.length ? h('div', { class: 'chips' }, chips) : null, other);
+    return { el, value: () => (other.value.trim() || chosen).trim(), draw };
+}
+
 async function cardView(sailor, q) {
     const stateEl = h('div', { class: 'state' }, 'Checking…');
     const onBtn = h('button', { class: 'btn on', disabled: true }, 'Sign On');
     const offBtn = h('button', { class: 'btn off', disabled: true }, 'Sign Off');
     const status = h('div');
-    onBtn.onclick = () => submit(sailor, 'on', status, [onBtn, offBtn], q);
+    let canOn = false;
+    const picker = sailPicker(sailor, () => { onBtn.disabled = !canOn || !foldSail(picker.value()); });
+    onBtn.onclick = () => {
+        if (!foldSail(picker.value())) return status.replaceChildren(msg('err', 'Enter your sail number.'));
+        submit(sailor, 'on', status, [onBtn, offBtn], q, picker.value());
+    };
     offBtn.onclick = () => submit(sailor, 'off', status, [onBtn, offBtn], q);
     show(h('div', { class: 'card' },
-           h('div', { class: 'who' }, sailor.name, ' ', h('span', { class: 'sail' }, sailor.sail_number)),
-           stateEl, h('div', { class: 'stack' }, onBtn, offBtn), status),
+           h('div', { class: 'who' }, sailor.name),
+           stateEl, picker.el, h('div', { class: 'stack' }, onBtn, offBtn), status),
          h('button', { class: 'btn secondary', onclick: () => searchView(q) }, 'Back'));
     let r;
     try {
@@ -298,7 +385,9 @@ async function cardView(sailor, q) {
         status.append(msg('warn', 'You are marked as withdrawn. See the race office.'));
         return;
     }
-    onBtn.disabled = session.phase !== 'open' || (st && st.state === 'on');
+    canOn = session.phase === 'open' && !(st && st.state === 'on');
+    if (!canOn) picker.el.remove();
+    picker.draw();
     offBtn.disabled = session.phase === 'upcoming' || (st && ['off', 'ashore'].includes(st.state));
     // the expected action is the big one
     (st && st.state === 'on' ? offBtn : onBtn).parentNode.prepend(st && st.state === 'on' ? offBtn : onBtn);
@@ -307,7 +396,7 @@ async function cardView(sailor, q) {
         status.append(msg('info', `Sign-on closed at ${session.closes_local}. Late? See the race office.`));
 }
 
-async function submit(sailor, action, status, buttons, q) {
+async function submit(sailor, action, status, buttons, q, sail) {
     const requestId = SignonUtil.randomId(12);
     const gen = viewGen;
     buttons.forEach(b => { b.disabled = true; });
@@ -321,7 +410,8 @@ async function submit(sailor, action, status, buttons, q) {
         try {
             r = await api(`${API}/s/${encodeURIComponent(session.sid)}/action`, {
                 method: 'POST', headers: auth(),
-                body: { sailor_id: sailor.id, action, request_id: requestId, device: device() } });
+                body: { sailor_id: sailor.id, action, request_id: requestId, device: device(),
+                        sail_number: action === 'on' ? sail : undefined } });
         } catch (e) {
             if (gen !== viewGen) return;
             // not confirmed: retry with the same request id, so it can only count once;
@@ -343,6 +433,10 @@ async function submit(sailor, action, status, buttons, q) {
             buttons.forEach(b => { b.disabled = false; });
             return;
         }
+        if (r.data.sail_number) {
+            // remembered on the server too: first choice next time
+            sailor.sails = [r.data.sail_number, ...(sailor.sails || []).filter(x => foldSail(x) !== foldSail(r.data.sail_number))];
+        }
         if (!kiosk) {
             const acted = actedFor().filter(x => x.id !== sailor.id);
             acted.push({ id: sailor.id, name: sailor.name });
@@ -363,7 +457,7 @@ function doneView(sailor, res) {
     show(h('div', { class: `card done ${on ? 'on' : 'off'}` },
            h('div', { class: 'tick' }, '✓'),
            h('div', { class: 'big' }, on ? 'Signed ON' : 'Signed OFF'),
-           h('div', { class: 'who' }, sailor.name, ' ', h('span', { class: 'sail' }, sailor.sail_number)),
+           h('div', { class: 'who' }, sailor.name, ' ', h('span', { class: 'sail' }, res.sail_number || '')),
            h('div', { class: 'meta' }, `${session.label} at ${fmtTime(res.ts, session.tz || tz)}`,
              res.late ? ' (late)' : '', h('br'), 'Receipt ', h('span', { class: 'receipt' }, res.receipt)),
            kiosk ? null : h('label', { class: 'check' }, cb, 'Remember me on this phone')),
