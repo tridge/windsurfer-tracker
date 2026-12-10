@@ -257,11 +257,16 @@ async function board() {
                         .map(x => h('option', { value: x }, STATE_LABEL[x])));
                 sel.onchange = async () => {
                     if (!sel.value || sel.disabled) return;
+                    let sail = '';
+                    if (sel.value === 'on') {
+                        sail = window.prompt(`Sail number ${r.name} is on:`, r.sail_number || '');
+                        if (sail === null || !sail.trim()) { sel.value = ''; return; }
+                    }
                     const reason = window.prompt(`Mark ${r.name} as "${STATE_LABEL[sel.value]}". Reason/note (optional):`, '');
                     if (reason === null) { sel.value = ''; return; }
                     sel.disabled = true;
                     pendingMarks.add(r.id);     // stays disabled across board redraws until done
-                    const res = await call(`/s/${sid}/action`, { sailor_id: r.id, action: sel.value, reason })
+                    const res = await call(`/s/${sid}/action`, { sailor_id: r.id, action: sel.value, reason, sail_number: sail.trim() })
                         .catch(() => ({ data: { error: 'No connection' } })).finally(() => marksDone.set(r.id, Date.now()));
                     if (!res.ok) window.alert(res.data.error || 'Error');
                     refresh();
@@ -522,7 +527,9 @@ async function sailors(note) {
 
 function editSailor(s, box, lists) {
     const f = {};
-    const field = (k, label, size) => (f[k] = h('input', { value: s[k] || '', placeholder: label, size }));
+    // a shared list's sailor: name, sail number, member number and phone come from its file
+    const field = (k, label, size) => (f[k] = h('input', { value: s[k] || '', placeholder: label, size, title: label,
+        disabled: s.shared && ['name', 'sail_number', 'member_id', 'phone'].includes(k) }));
     const status = h('select', {}, ['active', 'withdrawn'].map(x => h('option', { value: x, selected: (s.status || 'active') === x }, x)));
     const listSel = s.id ? null : h('select', {}, lists.length ? lists.map(l => h('option', { value: l.id }, l.name))
                                                                : h('option', { value: '' }, 'Added by hand (new list)'));
@@ -543,7 +550,7 @@ function editSailor(s, box, lists) {
         h('div', { class: 'row' }, field('emergency_name', 'Emergency contact', 20), field('emergency_phone', 'Emergency phone', 14),
           status, listSel ? ['List', listSel] : ''),
         h('div', { class: 'row' }, sailsIn, h('span', { class: 'muted' }, 'sail numbers they have used, latest first (offered when signing on)')),
-        s.shared ? h('div', { class: 'muted' }, 'Name, sail number and phone come from the shared list and change with it.') : '',
+        s.shared ? h('div', { class: 'muted' }, 'Name, sail number and phone come from the shared list, so can\'t be changed here.') : '',
         h('div', { class: 'row' }, h('button', { onclick: once(save) }, s.id ? 'Save' : 'Add'),
           h('button', { class: 'secondary', onclick: () => box.replaceChildren() }, 'Cancel')), out));
 }

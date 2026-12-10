@@ -37,6 +37,7 @@ CSV_MAX_ROWS = 10000
 SAILS_MAX = 10                  # sail numbers remembered per sailor
 SELF_LIST = 'Added at sign-on'  # sailors who add themselves on the sign-on page
 SELF_MAX = 1000
+SHARED_MAX_BYTES = 5 * 1024 * 1024
 # shared lists: <name>.csv files here (e.g. WCAA.csv, kept up to date by the
 # association) are offered in every event, read-only, and follow the file
 SHARED_LISTS_DIR = Path(__file__).resolve().parent / 'shared_lists'
@@ -201,7 +202,9 @@ class CodeLimiter:
     WINDOW = 300.0
     MAX_KEYS = 10000
 
-    def __init__(self):
+    def __init__(self, limit: int | None = None, window: float | None = None):
+        self.LIMIT = self.LIMIT if limit is None else limit
+        self.WINDOW = self.WINDOW if window is None else window
         self._fails: dict[str, deque] = {}
         self._lock = threading.Lock()
 
@@ -509,7 +512,7 @@ def parse_shared(text: str) -> list[dict]:
     or name are skipped."""
     rows, seen = [], set()
     rd = csv.DictReader(io.StringIO(text.lstrip('\ufeff')))
-    emerg = 'Emergency Contact' in (rd.fieldnames or [])
+    cols = set(rd.fieldnames or [])
     for r in rd:
         ext, name = _text(r.get('ID'), 64), _text(r.get('Name'), NAME_MAX)
         if not ext or not name or ext in seen:
@@ -519,8 +522,10 @@ def parse_shared(text: str) -> list[dict]:
                              *(_text(y, SAIL_MAX) for y in (r.get('Other Sail Numbers') or '').split(';'))) if x]
         rows.append({'ext_id': ext, 'name': name, 'sail_number': sails[0] if sails else '',
                      'extra': sails[1:], 'phone': _phone(r.get('Mobile')),
-                     'emergency': (_text(r.get('Emergency Contact'), NAME_MAX),
-                                   _phone(r.get('Emergency Phone'))) if emerg else None})
+                     # None: the file has no such column (leave it as it is)
+                     'emergency_name': _text(r.get('Emergency Contact'), NAME_MAX)
+                     if 'Emergency Contact' in cols else None,
+                     'emergency_phone': _phone(r.get('Emergency Phone')) if 'Emergency Phone' in cols else None})
     return rows
 
 
@@ -602,7 +607,8 @@ class SignonStore:
         add('sailors', 'sails', "TEXT NOT NULL DEFAULT '[]'")      # sail numbers used, latest first
         add('sailors', 'ext_id', "TEXT NOT NULL DEFAULT ''")       # a shared list's own id
         add('lists', 'source', "TEXT NOT NULL DEFAULT ''")         # '', 'self', or 'shared:<name>'
-        add('lists', 'src_mtime', 'REAL')
+        add('lists', 'src_mtime', 'REAL')                          # (unused, early versions)
+        add('lists', 'src_key', 'TEXT')                            # the shared file version loaded
         add('actions', 'sail_number', "TEXT NOT NULL DEFAULT ''")  # the sail signed on with
         if c.execute("SELECT 1 FROM sailors WHERE list_id IS NULL AND status!='deleted' LIMIT 1").fetchone():
             lid = self._new_list(c, 'Sailors')
@@ -655,7 +661,7 @@ class SignonStore:
             if 'enabled' in d:
                 c.execute("UPDATE lists SET enabled=? WHERE id=?", (1 if d['enabled'] is True else 0, lid))
                 if d['enabled'] is True and lst['source'].startswith('shared:'):
-                    c.execute("UPDATE lists SET src_mtime=NULL WHERE id=?", (lid,))   # load it on the next sync
+                    c.execute("UPDATE lists SET src_key=NULL WHERE id=?", (lid,))   # load it on the next sync
                     self._shared_seen.pop(lst['source'][7:], None)
             c.execute("UPDATE lists SET updated=? WHERE id=?", (time.time(), lid))
             self._rebuild_rosters(c)
@@ -762,8 +768,17 @@ class SignonStore:
         with self.tx() as c:
             sid = d.get('id')
             if sid:
-                if not c.execute("SELECT 1 FROM sailors WHERE id=? AND status!='deleted'", (sid,)).fetchone():
+                cur = c.execute("SELECT s.*, l.source FROM sailors s LEFT JOIN lists l ON l.id = s.list_id "
+                                "WHERE s.id=? AND s.status!='deleted'", (sid,)).fetchone()
+                if not cur:
                     raise SignonError("No such sailor", 404)
+                if (cur['source'] or '').startswith('shared:'):
+                    # name, sail number, member number and phone come from the shared file
+                    for k in ('name', 'sail_number', 'member_id', 'phone'):
+                        s[k] = cur[k]
+                    if cur['status'] == 'lapsed' and s['status'] == 'active':
+                        s['status'] = 'lapsed'
+
                 c.execute("UPDATE sailors SET name=?, sail_number=?, member_id=?, phone=?, emergency_name=?, "
                           "emergency_phone=?, status=?, updated=? WHERE id=?",
                           (s['name'], s['sail_number'], s['member_id'], s['phone'], s['emergency_name'],
@@ -944,7 +959,8 @@ class SignonStore:
         """Offer each <name>.csv in folder as a list (off until ticked) and, for a
         ticked one, follow the file: new people added, changes taken, people gone
         from it marked lapsed (and back to active if they return). Sail numbers
-        sailors have used are kept. Cheap when no file changed."""
+        sailors have used are kept. A file is only read when it changed (its
+        modification time and size), and before taking the lock."""
         folder = SHARED_LISTS_DIR if folder is None else folder
         try:
             files = sorted(f for f in folder.iterdir() if f.suffix.lower() == '.csv' and f.is_file())
@@ -954,11 +970,19 @@ class SignonStore:
             name = f.stem[:LABEL_MAX]
             try:
                 st = f.stat()
+                key = f"{st.st_mtime_ns}:{st.st_size}"
+                if self._shared_seen.get(name) == key:
+                    continue
+                if st.st_size > SHARED_MAX_BYTES:
+                    raise OSError(f"{f.name} is too big")
+                with open(f, 'rb') as fh:
+                    data = fh.read(SHARED_MAX_BYTES + 1)
+                st2 = f.stat()
+                if f"{st2.st_mtime_ns}:{st2.st_size}" != key or len(data) != st.st_size:
+                    continue        # changing as we read: next time
             except OSError:
                 continue
-            key = (st.st_mtime, st.st_size)
-            if self._shared_seen.get(name) == key:
-                continue
+            rows = parse_shared(data.decode('utf-8', errors='replace'))
             with self.tx() as c:
                 lst = c.execute("SELECT * FROM lists WHERE source=?", ('shared:' + name,)).fetchone()
                 if not lst:
@@ -969,15 +993,9 @@ class SignonStore:
                     c.execute("UPDATE lists SET enabled=0, source=? WHERE id=?", ('shared:' + name, lid))
                     self._bump(c)
                     lst = self._list(c, lid)
-                if lst['enabled'] and lst['src_mtime'] != st.st_mtime:
-                    try:
-                        rows = parse_shared(f.read_text(encoding='utf-8', errors='replace'))
-                    except OSError:
-                        continue
-                    if rows:        # an empty or broken file never lapses everyone
-                        self._apply_shared(c, lst['id'], rows)
-                        c.execute("UPDATE lists SET src_mtime=?, updated=? WHERE id=?",
-                                  (st.st_mtime, time.time(), lst['id']))
+                if lst['enabled'] and lst['src_key'] != key and rows:   # an empty or broken file never lapses everyone
+                    self._apply_shared(c, lst['id'], rows)
+                    c.execute("UPDATE lists SET src_key=?, updated=? WHERE id=?", (key, time.time(), lst['id']))
             self._shared_seen[name] = key
 
     def _apply_shared(self, c, lid: str, rows: list[dict]):
@@ -989,7 +1007,8 @@ class SignonStore:
             if s:
                 sails = add_sails(load_sails(s['sails']), [r['sail_number'], *r['extra']], front=False)
                 status = 'active' if s['status'] == 'lapsed' else s['status']
-                em = r['emergency'] or (s['emergency_name'], s['emergency_phone'])
+                em = (s['emergency_name'] if r['emergency_name'] is None else r['emergency_name'],
+                      s['emergency_phone'] if r['emergency_phone'] is None else r['emergency_phone'])
                 if (s['name'], s['sail_number'], s['phone'], load_sails(s['sails']), s['status'],
                         s['emergency_name'], s['emergency_phone']) != \
                         (r['name'], r['sail_number'], r['phone'], sails, status, *em):
@@ -998,7 +1017,7 @@ class SignonStore:
                               (r['name'], r['sail_number'], r['phone'], json.dumps(sails), status, *em,
                                now, s['id']))
             else:
-                em = r['emergency'] or ('', '')
+                em = (r['emergency_name'] or '', r['emergency_phone'] or '')
                 c.execute("INSERT INTO sailors(id, name, sail_number, phone, sails, ext_id, status, updated, list_id, "
                           "emergency_name, emergency_phone) VALUES(?,?,?,?,?,?,'active',?,?,?,?)",
                           (new_id(), r['name'], r['sail_number'], r['phone'],
@@ -1306,6 +1325,8 @@ class SignonStore:
             elif by == 'admin':
                 if action not in STATES:
                     raise SignonError("action must be one of " + ', '.join(STATES))
+                if action == 'on' and not fold_sail(sail_number):
+                    raise SignonError("Enter the sail number they are on")
                 new = action
                 late = int(new in ('off', 'ashore') and cur not in ('off', 'ashore') and now > s['due'])
             else:
@@ -1348,6 +1369,11 @@ class SignonStore:
                 for o in c.execute("SELECT * FROM sailors WHERE list_id=? AND status='active'", (lst['id'],)):
                     if fold(o['name']) == fold(name) and fold_sail(o['sail_number']) == fold_sail(sail) and \
                             re.sub(r'\D', '', o['phone']) == re.sub(r'\D', '', phone):
+                        # sent again (maybe with the emergency contact corrected)
+                        if (ename or ephone) and (ename, ephone) != (o['emergency_name'], o['emergency_phone']):
+                            c.execute("UPDATE sailors SET emergency_name=?, emergency_phone=?, updated=? WHERE id=?",
+                                      (ename, ephone, time.time(), o['id']))
+                            self._bump(c)
                         return {'sailor': self._entry(c, sid, o['id']), 'repeated': True}
                 if c.execute("SELECT COUNT(*) FROM sailors WHERE list_id=?", (lst['id'],)).fetchone()[0] >= SELF_MAX:
                     raise SignonError("Too many new sailors, see the race office", 409)

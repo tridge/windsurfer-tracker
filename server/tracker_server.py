@@ -2497,6 +2497,8 @@ _RATE_LIMIT_SECONDS = 5.0
 
 
 _code_limiter = signon.CodeLimiter()
+# new sailors added from one address (not a kiosk): a code holder can't flood the list
+_register_limiter = signon.CodeLimiter(limit=20, window=3600.0)
 
 
 def is_rate_limited(ip: str, sailor_id: str = "__admin__") -> bool:
@@ -3274,8 +3276,13 @@ class AdminHTTPHandler(BaseHTTPRequestHandler):
             data = self._signon_json_body()
             if data is None:
                 return
+            rkey = f"{eid}/{ip}"
+            if not kiosk and _register_limiter.blocked(rkey):
+                return self._signon_send({"error": "Too many new sailors from here, see the race office"}, 429)
             r = st.register(sid, data, confirm_new=data.get('confirm_new') is True)
             if not r['repeated']:
+                if not kiosk:
+                    _register_limiter.fail(rkey)
                 log(f"[EVENT {eid}] Sign-on {sid}: new sailor {r['sailor']['id']} added from {ip}")
             return self._signon_send(r)
         return self._signon_send({"error": "Not found"}, 404)
