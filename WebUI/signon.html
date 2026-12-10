@@ -203,9 +203,9 @@ function pickSession() {
 }
 
 function askCode(error) {
-    const inp = h('input', { inputmode: 'numeric', autocomplete: 'one-time-code', maxlength: 6, pattern: '[0-9]*',
-                             placeholder: '6-digit code', 'aria-label': 'Sign-on code' });
-    const go = () => { code = inp.value.replace(/\D/g, ''); if (code.length === 6) loadRoster(); };
+    const inp = h('input', { inputmode: 'numeric', autocomplete: 'one-time-code', maxlength: 8, pattern: '[0-9]*',
+                             placeholder: 'Sign-on code', 'aria-label': 'Sign-on code' });
+    const go = () => { code = inp.value.replace(/\D/g, ''); if (code.length >= 4) loadRoster(); };
     inp.addEventListener('keydown', e => { if (e.key === 'Enter') go(); });
     show(error ? msg('err', error) : null,
          h('div', { class: 'card stack' }, h('div', {}, 'Enter the sign-on code from the event message.'), inp,

@@ -186,7 +186,15 @@ def csv_cell(v) -> str:
 
 
 def new_code() -> str:
-    return f"{secrets.randbelow(10 ** 6):06d}"
+    return f"{secrets.randbelow(10 ** 4):04d}"
+
+
+def clean_code(v) -> str:
+    """A session code the admin chose: 4 to 8 digits (spaces ignored)."""
+    c = re.sub(r'\s', '', str(v or ''))
+    if not re.fullmatch(r'[0-9]{4,8}', c):
+        raise SignonError("The code must be 4 to 8 digits")
+    return c
 
 
 def new_id(prefix: str = '') -> str:
@@ -1130,7 +1138,9 @@ class SignonStore:
         return {'local_date': day.isoformat(), 'period': period, 'tz': tzname, **t}
 
     def create_session(self, d: dict, tzname: str) -> dict:
+        """A new session; its code is the one given (4-8 digits) or 4 random digits."""
         t = self._times(d, tzname)
+        code = clean_code(d['code']) if str(d.get('code') or '').strip() else new_code()
         label = clean_text(d.get('label'), LABEL_MAX, 'label') or \
             f"{datetime.fromisoformat(t['local_date']).strftime('%a %d %b')} {t['period'] if t['period'] != 'other' else ''}".strip()
         with self.tx() as c:
@@ -1141,7 +1151,7 @@ class SignonStore:
             c.execute("INSERT INTO sessions(sid, label, local_date, period, tz, opens, closes, due, "
                       "opens_local, closes_local, due_local, code, created) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
                       (sid, label, t['local_date'], t['period'], t['tz'], t['opens'], t['closes'], t['due'],
-                       t['opens_local'], t['closes_local'], t['due_local'], new_code(), time.time()))
+                       t['opens_local'], t['closes_local'], t['due_local'], code, time.time()))
             self._rebuild_rosters(c, sid)
             self._log(c, sid, 'create', f"{label}, {t['opens_local']}-{t['closes_local']}, due {t['due_local']}")
             return dict(c.execute("SELECT * FROM sessions WHERE sid=?", (sid,)).fetchone())
@@ -1159,7 +1169,9 @@ class SignonStore:
                 raise SignonError("Session is archived, unarchive it first", 409)
             t = self._times({k: d.get(k) for k in ('opens', 'closes', 'due')}, s['tz'], dict(s))
             label = clean_text(d['label'], LABEL_MAX, 'label') if d.get('label') else s['label']
-            code = new_code() if d.get('new_code') else s['code']
+            # new_code: a new code, the one given in code or 4 random digits
+            code = (clean_code(d['code']) if str(d.get('code') or '').strip() else new_code()) \
+                if d.get('new_code') else s['code']
             if d.get('new_code'):
                 self._log(c, sid, 'new code')
             else:

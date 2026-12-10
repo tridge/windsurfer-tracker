@@ -150,6 +150,8 @@ async function sessionsView(note) {
     const period = h('select', {}, ['AM', 'PM', 'other'].map(p => h('option', { value: p, selected: p === sugPeriod }, p)));
     const opens = h('input', { type: 'time' }), closes = h('input', { type: 'time' }), due = h('input', { type: 'time' });
     const label = h('input', { placeholder: 'Label (optional)', maxlength: 60 });
+    const codeIn = h('input', { placeholder: 'Code (optional, 4-8 digits)', inputmode: 'numeric', maxlength: 8, size: 22,
+                                title: 'Leave blank for a random 4-digit code' });
     const warn = h('div');
     const check = () => {
         const past = date.value < SignonUtil.todayIn(tz) ||
@@ -163,7 +165,8 @@ async function sessionsView(note) {
     const out = h('div');
     const create = async () => {
         const r = await call('/sessions/create', { local_date: date.value, period: period.value, opens: opens.value,
-                                                   closes: closes.value, due: due.value, label: label.value });
+                                                   closes: closes.value, due: due.value, label: label.value,
+                                                   code: codeIn.value });
         if (!r.ok) return out.replaceChildren(msg('err', r.data.error || 'Error'));
         sessionsView(`Created ${r.data.label}.`);
     };
@@ -173,7 +176,7 @@ async function sessionsView(note) {
                                         'Switch it on in the event settings on the Manage page.'),
         note ? msg('ok', note) : '',
         h('div', { class: 'card' }, h('h2', {}, 'New session'),
-          h('div', { class: 'row' }, date, period, label),
+          h('div', { class: 'row' }, date, period, label, codeIn),
           h('div', { class: 'row' }, 'Sign-on opens', opens, 'closes', closes, 'due ashore', due,
             h('span', { class: 'muted' }, `(${tz})`)),
           warn, h('div', { class: 'row' }, h('button', { onclick: once(create) }, 'Create session')), out),
@@ -203,8 +206,11 @@ function sessionCard(s) {
                        h('button', { class: 'small secondary', onclick: once(() => act('unarchive')) }, 'Unarchive')) :
         h('div', {},
           h('div', { class: 'row' }, 'Code ', h('span', { class: 'code' }, s.code),
-            h('button', { class: 'small secondary', onclick: once(() => act('update', { new_code: true },
-              'Make a new code? The old link stops working.')) }, 'New code')),
+            h('button', { class: 'small secondary', onclick: once(() => {
+                const code = window.prompt('New code: 4 to 8 digits, or leave blank for a random one. ' +
+                                           'The old code and link stop working.', '');
+                if (code !== null) return act('update', { new_code: true, code });
+            }) }, 'New code')),
           h('div', { class: 'row' }, h('span', { class: 'share' }, shareUrl(s)), copy),
           h('div', { class: 'row' }, reason,
             h('button', { class: 'small secondary', onclick: once(() => act('archive', { reason: reason.value })) }, 'Archive'),
