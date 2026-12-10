@@ -234,6 +234,13 @@ class CodeLimiter:
             self._add(key, now)
             return True
 
+    def untake(self, key: str):
+        """Give back the latest use of key (what it was for didn't happen)."""
+        with self._lock:
+            q = self._fails.get(key)
+            if q:
+                q.pop()
+
     def fail(self, key: str):
         now = time.monotonic()
         with self._lock:
@@ -979,8 +986,8 @@ class SignonStore:
         sailors have used are kept. A file is only read when it changed, and
         before taking the store lock; one sync runs at a time."""
         folder = SHARED_LISTS_DIR if folder is None else folder
-        if not self._sync_lock.acquire(blocking=False):
-            return      # another request is syncing: go on with the lists as they are
+        if not self._sync_lock.acquire(timeout=2):
+            return      # another request is still syncing: go on with the lists as they are
         try:
             self._sync_shared(folder)
         finally:
@@ -1379,7 +1386,8 @@ class SignonStore:
         offered back first (409 with 'existing') unless confirm_new. Sending the
         same details again returns the same sailor (taking its emergency contact).
         allow_new(), if given, is asked just before a new sailor is added (under
-        the store lock): False refuses it (a rate limit)."""
+        the store lock): False refuses it (a rate limit); its undo(), if any, is
+        called when adding then fails."""
         name = clean_text(d.get('name'), NAME_MAX, 'name', required=True)
         sail = clean_text(d.get('sail_number'), SAIL_MAX, 'sail number', required=True)
         phone = clean_phone(d.get('phone'), 'mobile')
@@ -1415,20 +1423,31 @@ class SignonStore:
                                                    (sid,)) if fold(r['name']) == fold(name)]
                 if same:
                     raise SignonError(f"{name} is already on the list", 409, {'existing': same})
-            if allow_new and not allow_new():
-                raise SignonError("Too many new sailors from here, see the race office", 429)
             if not lst:
-                lid = self._new_list(c, SELF_LIST)
+                label = SELF_LIST
+                if c.execute("SELECT 1 FROM lists WHERE name=? COLLATE NOCASE", (label,)).fetchone():
+                    label = f"{SELF_LIST} (new sailors)"
+                lid = self._new_list(c, label)
                 c.execute("UPDATE lists SET source='self' WHERE id=?", (lid,))
             else:
                 lid = lst['id']
-            new = new_id()
-            c.execute("INSERT INTO sailors(id, name, sail_number, phone, emergency_name, emergency_phone, sails, "
-                      "status, updated, list_id) VALUES(?,?,?,?,?,?,?,'active',?,?)",
-                      (new, name, sail, phone, ename, ephone, json.dumps([sail]), time.time(), lid))
-            self._rebuild_rosters(c)
-            self._bump(c)
-            return {'sailor': self._entry(c, sid, new), 'repeated': False}
+            if allow_new and not allow_new():
+                raise SignonError("Too many new sailors from here, see the race office", 429)
+            try:
+                return self._add_self(c, sid, lid, name, sail, phone, ename, ephone)
+            except BaseException:
+                if allow_new and hasattr(allow_new, 'undo'):
+                    allow_new.undo()
+                raise
+
+    def _add_self(self, c, sid, lid, name, sail, phone, ename, ephone) -> dict:
+        new = new_id()
+        c.execute("INSERT INTO sailors(id, name, sail_number, phone, emergency_name, emergency_phone, sails, "
+                  "status, updated, list_id) VALUES(?,?,?,?,?,?,?,'active',?,?)",
+                  (new, name, sail, phone, ename, ephone, json.dumps([sail]), time.time(), lid))
+        self._rebuild_rosters(c)
+        self._bump(c)
+        return {'sailor': self._entry(c, sid, new), 'repeated': False}
 
     def _entry(self, c, sid: str, sailor_id: str) -> dict:
         """The session's list entry for a sailor: theirs, or the same person's from

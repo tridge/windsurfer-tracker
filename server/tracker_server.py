@@ -3280,8 +3280,10 @@ class AdminHTTPHandler(BaseHTTPRequestHandler):
             # new sailors per address an hour (a kiosk: per kiosk, more); counted only
             # when one is added, so a resend always gets its answer
             lim, rkey = (_kiosk_register_limiter, f"{eid}/{kiosk['id']}") if kiosk else (_register_limiter, f"{eid}/{ip}")
-            r = st.register(sid, data, confirm_new=data.get('confirm_new') is True,
-                            allow_new=lambda: lim.take(rkey))
+            def allow_new():
+                return lim.take(rkey)
+            allow_new.undo = lambda: lim.untake(rkey)
+            r = st.register(sid, data, confirm_new=data.get('confirm_new') is True, allow_new=allow_new)
             if not r['repeated']:
                 log(f"[EVENT {eid}] Sign-on {sid}: new sailor {r['sailor']['id']} added from {ip}")
             return self._signon_send(r)
