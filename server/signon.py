@@ -504,9 +504,13 @@ def add_sails(old: list[str], new: list[str], front: bool) -> list[str]:
 
 def parse_shared(text: str) -> list[dict]:
     """A shared list file: ID, Name, Sail Number, Other Sail Numbers (separated
-    by ;), Mobile. Rows without an ID or name are skipped."""
+    by ;), Mobile, and optionally Emergency Contact and Emergency Phone (without
+    those columns emergency contacts are left as they are). Rows without an ID
+    or name are skipped."""
     rows, seen = [], set()
-    for r in csv.DictReader(io.StringIO(text.lstrip('\ufeff'))):
+    rd = csv.DictReader(io.StringIO(text.lstrip('\ufeff')))
+    emerg = 'Emergency Contact' in (rd.fieldnames or [])
+    for r in rd:
         ext, name = _text(r.get('ID'), 64), _text(r.get('Name'), NAME_MAX)
         if not ext or not name or ext in seen:
             continue
@@ -514,7 +518,9 @@ def parse_shared(text: str) -> list[dict]:
         sails = [x for x in (_text(r.get('Sail Number'), SAIL_MAX),
                              *(_text(y, SAIL_MAX) for y in (r.get('Other Sail Numbers') or '').split(';'))) if x]
         rows.append({'ext_id': ext, 'name': name, 'sail_number': sails[0] if sails else '',
-                     'extra': sails[1:], 'phone': _phone(r.get('Mobile'))})
+                     'extra': sails[1:], 'phone': _phone(r.get('Mobile')),
+                     'emergency': (_text(r.get('Emergency Contact'), NAME_MAX),
+                                   _phone(r.get('Emergency Phone'))) if emerg else None})
     return rows
 
 
@@ -983,16 +989,21 @@ class SignonStore:
             if s:
                 sails = add_sails(load_sails(s['sails']), [r['sail_number'], *r['extra']], front=False)
                 status = 'active' if s['status'] == 'lapsed' else s['status']
-                if (s['name'], s['sail_number'], s['phone'], load_sails(s['sails']), s['status']) != \
-                        (r['name'], r['sail_number'], r['phone'], sails, status):
-                    c.execute("UPDATE sailors SET name=?, sail_number=?, phone=?, sails=?, status=?, updated=? "
-                              "WHERE id=?", (r['name'], r['sail_number'], r['phone'], json.dumps(sails), status,
-                                             now, s['id']))
+                em = r['emergency'] or (s['emergency_name'], s['emergency_phone'])
+                if (s['name'], s['sail_number'], s['phone'], load_sails(s['sails']), s['status'],
+                        s['emergency_name'], s['emergency_phone']) != \
+                        (r['name'], r['sail_number'], r['phone'], sails, status, *em):
+                    c.execute("UPDATE sailors SET name=?, sail_number=?, phone=?, sails=?, status=?, "
+                              "emergency_name=?, emergency_phone=?, updated=? WHERE id=?",
+                              (r['name'], r['sail_number'], r['phone'], json.dumps(sails), status, *em,
+                               now, s['id']))
             else:
-                c.execute("INSERT INTO sailors(id, name, sail_number, phone, sails, ext_id, status, updated, list_id) "
-                          "VALUES(?,?,?,?,?,?,'active',?,?)", (new_id(), r['name'], r['sail_number'], r['phone'],
-                                                               json.dumps(add_sails([], [r['sail_number'], *r['extra']], front=False)),
-                                                               r['ext_id'], now, lid))
+                em = r['emergency'] or ('', '')
+                c.execute("INSERT INTO sailors(id, name, sail_number, phone, sails, ext_id, status, updated, list_id, "
+                          "emergency_name, emergency_phone) VALUES(?,?,?,?,?,?,'active',?,?,?,?)",
+                          (new_id(), r['name'], r['sail_number'], r['phone'],
+                           json.dumps(add_sails([], [r['sail_number'], *r['extra']], front=False)),
+                           r['ext_id'], now, lid, *em))
         for s in have.values():
             if s['status'] == 'active':
                 c.execute("UPDATE sailors SET status='lapsed', updated=? WHERE id=?", (now, s['id']))

@@ -438,13 +438,13 @@ async function sailors(note) {
         const shared = l.source.startsWith('shared:');
         return h('tr', {},
             h('td', {}, h('label', { class: 'row', style: 'margin:0' }, on, h('b', {}, l.name)),
-              shared ? h('div', { class: 'muted' }, 'Kept up to date automatically from the association\'s membership list' +
+              shared ? h('div', { class: 'muted' }, 'Shared list, kept up to date automatically' +
                                                     (l.enabled ? '' : '; tick to use it in this event')) :
               l.source === 'self' ? h('div', { class: 'muted' }, 'Sailors who added themselves on the sign-on page; ' +
                                                                  'untick to stop them signing on and new sailors adding themselves') : ''),
             h('td', {}, shared && !l.enabled ? '' : `${l.active}`,
               l.withdrawn ? h('span', { class: 'muted' }, ` (+${l.withdrawn} withdrawn)`) : '',
-              l.lapsed ? h('span', { class: 'muted' }, ` (+${l.lapsed} lapsed)`) : ''),
+              l.lapsed ? h('span', { class: 'muted' }, ` (+${l.lapsed} no longer listed)`) : ''),
             h('td', { class: 'muted' }, SignonUtil.fmtDay(l.updated), l.filename ? ` · ${l.filename}` : ''),
             h('td', {}, shared ? '' : h('div', { class: 'row', style: 'margin:0' }, ...(l.source === 'self' ? [] : uploadInto(l)),
               h('button', { class: 'small secondary', onclick: rename }, 'Rename'),
@@ -482,7 +482,7 @@ async function sailors(note) {
                 return more.length ? h('div', { class: 'muted' }, `also ${more.join(', ')}`) : '';
             })()), h('td', { class: 'muted' }, s.member_id || ''),
             h('td', {}, s.phone), h('td', {}, [s.emergency_name, s.emergency_phone].filter(Boolean).join(' ')),
-            h('td', { class: 'muted' }, s.list_name || ''), h('td', {}, s.status === 'active' ? '' : s.status),
+            h('td', { class: 'muted' }, s.list_name || ''), h('td', {}, s.status === 'active' ? '' : s.status === 'lapsed' ? 'no longer listed' : s.status),
             h('td', {}, h('button', { class: 'small secondary', onclick: () => editSailor(s, editBox, uploadable) }, 'Edit')))),
             rows.length > 300 ? h('tr', {}, h('td', { colspan: 8, class: 'muted' }, `… ${rows.length - 300} more, use Find`)) : '');
     };
