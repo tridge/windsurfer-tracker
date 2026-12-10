@@ -2498,6 +2498,7 @@ _RATE_LIMIT_SECONDS = 5.0
 
 
 _code_limiter = signon.CodeLimiter()
+SIGNON_PUBLIC_HOST = 'wstracker.org'     # sign-on links and posters
 # new sailors added from one address (not a kiosk): a code holder can't flood the list
 _register_limiter = signon.CodeLimiter(limit=20, window=3600.0)
 _kiosk_register_limiter = signon.CodeLimiter(limit=60, window=3600.0)
@@ -3090,9 +3091,13 @@ class AdminHTTPHandler(BaseHTTPRequestHandler):
 
     def _signon_link(self, eid: int, event: dict, code: str) -> str:
         """The event's sign-on link (for sharing and the poster's QR code)."""
-        host = self.headers.get('X-Forwarded-Host') or self.headers.get('Host') or 'wstracker.org'
-        host = host.split(',')[0].strip()
-        scheme = 'http' if host.startswith(('127.0.0.1', 'localhost')) else 'https'
+        # the public site (a request's own host only when testing locally): a printed
+        # poster must never point somewhere a request's headers chose
+        host = (self.headers.get('Host') or '').strip()
+        if re.fullmatch(r'(127\.0\.0\.1|localhost)(:\d{1,5})?', host):
+            scheme = 'http'
+        else:
+            scheme, host = 'https', SIGNON_PUBLIC_HOST
         slug = event.get('slug')
         if slug:
             return f"{scheme}://{host}/{slug}/signon.html?code={code}"
@@ -3150,8 +3155,8 @@ class AdminHTTPHandler(BaseHTTPRequestHandler):
                 if a == ['sailors']:
                     return self._signon_send(st.sailors())
                 if a == ['poster.pdf']:
-                    body = signon_poster.poster_pdf(event.get('name') or 'Event', self._signon_link(eid, event, st.code()),
-                                                    st.code())
+                    code = st.code()
+                    body = signon_poster.poster_pdf(event.get('name') or 'Event', self._signon_link(eid, event, code), code)
                     self.send_response(200)
                     self.send_header('Content-Type', 'application/pdf')
                     self.send_header('Content-Disposition', 'attachment; filename="signon-poster.pdf"')
@@ -3161,8 +3166,9 @@ class AdminHTTPHandler(BaseHTTPRequestHandler):
                     self.wfile.write(body)
                     return
                 if a == ['sessions']:
-                    return self._signon_send({"sessions": st.admin_sessions(), "code": st.code(),
-                                              "link": self._signon_link(eid, event, st.code()),
+                    code = st.code()
+                    return self._signon_send({"sessions": st.admin_sessions(), "code": code,
+                                              "link": self._signon_link(eid, event, code),
                                               "enabled": event.get('enable_signon') is True,
                                               "timezone": tzname, "defaults": signon.PERIOD_DEFAULTS})
                 if a == ['kiosks']:
@@ -3307,7 +3313,8 @@ class AdminHTTPHandler(BaseHTTPRequestHandler):
             def allow_new():
                 return lim.take(rkey)
             allow_new.undo = lambda: lim.untake(rkey)
-            r = st.register(data, confirm_new=data.get('confirm_new') is True, allow_new=allow_new)
+            r = st.register(data, confirm_new=data.get('confirm_new') is True, allow_new=allow_new,
+                            kiosk_id=kiosk['id'] if kiosk else None)
             if not r['repeated']:
                 log(f"[EVENT {eid}] Sign-on: new sailor {r['sailor']['id']} added from {ip}")
             return self._signon_send(r)

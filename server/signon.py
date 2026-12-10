@@ -666,8 +666,10 @@ class SignonStore:
         add('actions', 'sail_number', "TEXT NOT NULL DEFAULT ''")  # the sail signed on with
         # the event's sign-on code (was one per session): the newest session's, else random
         if not c.execute("SELECT 1 FROM meta WHERE k='code'").fetchone():
-            r = c.execute("SELECT code FROM sessions ORDER BY archived IS NOT NULL, opens DESC, created DESC "
-                          "LIMIT 1").fetchone()
+            now = time.time()
+            r = c.execute("SELECT code FROM sessions WHERE archived IS NULL AND opens <= ? ORDER BY opens DESC, "
+                          "created DESC LIMIT 1", (now,)).fetchone() or \
+                c.execute("SELECT code FROM sessions ORDER BY opens DESC, created DESC LIMIT 1").fetchone()
             code = r['code'] if r and re.fullmatch(r'[0-9]{4,8}', r['code'] or '') else new_code()
             c.execute("INSERT INTO meta(k, v) VALUES('code', ?)", (code,))
         if c.execute("SELECT 1 FROM sailors WHERE list_id IS NULL AND status!='deleted' LIMIT 1").fetchone():
@@ -1106,7 +1108,8 @@ class SignonStore:
     # One session at a time takes sign-ons: of all sessions (archived too), the one that
     # opened last. If that one is archived nobody can sign on until a newer one opens
     # (never falling back to an older one). Every other unarchived session takes only
-    # sign-offs, until 12 hours after its due time (then staff sign people off).
+    # sign-offs, until it is archived. The page stops mentioning an older session 12 hours
+    # after its due time unless someone is still out in it.
     SIGNOFF_HOURS = 12
 
     @staticmethod
@@ -1129,14 +1132,14 @@ class SignonStore:
 
     def _role(self, s, cur, now: float) -> str:
         """signon (the session taking sign-ons, open or closed), signoff (an older one
-        still taking sign-offs), upcoming, archived, or finished (too old for sign-offs)"""
+        still taking sign-offs), upcoming or archived"""
         if s['archived']:
             return 'archived'
         if now < s['opens']:
             return 'upcoming'
         if cur is not None and s['sid'] == cur['sid']:
             return 'signon'
-        return 'signoff' if now <= s['due'] + self.SIGNOFF_HOURS * 3600 else 'finished'
+        return 'signoff'
 
     def _live_sids(self, c, now: float) -> set:
         """Sessions whose lists follow list changes and new sailors: the sign-on session
@@ -1166,14 +1169,14 @@ class SignonStore:
         with self.tx() as c:
             cur = self._signon_session(c, now)
             signon = None
-            if cur is not None and not cur['archived'] and self._role(cur, cur, now) == 'signon' and \
-                    now <= cur['due'] + self.SIGNOFF_HOURS * 3600:
+            if cur is not None and not cur['archived']:
                 signon = self._public_session(cur, now) | {'open': cur['opens'] <= now < cur['closes']}
             nxt = c.execute("SELECT * FROM sessions WHERE archived IS NULL AND opens > ? ORDER BY opens LIMIT 1",
                             (now,)).fetchone()
             older = [self._public_session(r, now) for r in c.execute(
                 "SELECT * FROM sessions WHERE archived IS NULL AND opens <= ? ORDER BY opens", (now,))
-                if self._role(r, cur, now) == 'signoff']
+                if self._role(r, cur, now) == 'signoff' and
+                (now <= r['due'] + self.SIGNOFF_HOURS * 3600 or self._counts(c, r['sid'])['on'])]
             return {'signon': signon,
                     'next': self._public_session(nxt, now) if nxt and nxt['opens'] - 24 * 3600 <= now else None,
                     'signoff': older}
@@ -1284,7 +1287,7 @@ class SignonStore:
                           (time.time(), reason, sid))
             else:
                 c.execute("UPDATE sessions SET archived=NULL, archive_reason='' WHERE sid=?", (sid,))
-                self._rebuild_rosters(c, sid, add=False)    # lists switched off or deleted meanwhile
+                self._rebuild_rosters(c, sid)    # brought up to date if current or upcoming (older ones stay as they were)
             self._log(c, sid, 'archive' if archive else 'unarchive', reason)
             return dict(c.execute("SELECT * FROM sessions WHERE sid=?", (sid,)).fetchone())
 
@@ -1569,7 +1572,7 @@ class SignonStore:
             return self._result(c, self._insert_action(c, sid, sailor_id, action, cur, action, now, None, 'admin',
                                                        reason, late, '', '', ip, ua, sail_number))
 
-    def register(self, d: dict, confirm_new: bool = False, allow_new=None) -> dict:
+    def register(self, d: dict, confirm_new: bool = False, allow_new=None, kiosk_id: str | None = None) -> dict:
         """A sailor not on the list adds themselves (name, sail number and mobile;
         emergency contact optional) into the list SELF_LIST, which the admin can
         switch off to stop this, then on the sign-on session's list. Someone of the same name on it is
@@ -1588,6 +1591,9 @@ class SignonStore:
         if len(fold(name)) < 3 or not fold_sail(sail):
             raise SignonError("Enter your full name and sail number")
         with self.tx() as c:
+            # a kiosk revoked since its request was checked can't add anyone (same transaction)
+            if kiosk_id and not c.execute("SELECT 1 FROM kiosks WHERE id=? AND revoked IS NULL", (kiosk_id,)).fetchone():
+                raise SignonError("This kiosk link is not valid (revoked?)", 403)
             now = time.time()
             live, _, _ = self._page_state(c, now)
             if not live:
