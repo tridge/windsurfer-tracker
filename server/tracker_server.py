@@ -3102,7 +3102,7 @@ class AdminHTTPHandler(BaseHTTPRequestHandler):
         if origin and origin != 'null' and urlparse(origin).netloc != self.headers.get('Host', ''):
             self._signon_send({"error": "Cross-site request refused"}, 403)
             return None
-        return self._read_json_object(max_bytes=2 * 1024 * 1024)
+        return self._read_json_object(max_bytes=8 * 1024 * 1024)     # a sailors CSV can be a few MB
 
     def _handle_signon(self, method: str, eid: int, event: dict, subpath: str):
         """/api/event/<eid>/signon...: public (with the session code) and admin routes"""
@@ -3155,11 +3155,24 @@ class AdminHTTPHandler(BaseHTTPRequestHandler):
                 text = data.get('csv')
                 if not isinstance(text, str):
                     raise signon.SignonError("csv text required")
-                r = st.import_csv(text, commit=data.get('commit') is True, revision=data.get('revision'),
+                lid = data.get('list_id')
+                if lid is not None and (not isinstance(lid, str) or not id_ok(lid)):
+                    raise signon.SignonError("bad list id")
+                mapping = data.get('mapping')
+                r = st.import_csv(text, list_id=lid, list_name=data.get('list_name') or '',
+                                  filename=str(data.get('filename') or ''),
+                                  mapping=mapping if isinstance(mapping, dict) else None,
+                                  commit=data.get('commit') is True, revision=data.get('revision'),
                                   decisions=data.get('decisions') if isinstance(data.get('decisions'), dict) else {},
                                   withdraw_missing=data.get('withdraw_missing') is True)
                 if data.get('commit') is True:
                     log(f"[EVENT {eid}] Sign-on sailors imported: {r}")
+                return self._signon_send(r)
+            if len(a) == 3 and a[0] == 'lists' and id_ok(a[1]) and a[2] in ('update', 'delete'):
+                if a[2] == 'update':
+                    return self._signon_send(st.update_list(a[1], {k: data[k] for k in ('name', 'enabled') if k in data}))
+                r = st.delete_list(a[1])
+                log(f"[EVENT {eid}] Sign-on list {r['deleted']!r} deleted ({r['sailors']} sailors)")
                 return self._signon_send(r)
             if a == ['sailors', 'save']:
                 return self._signon_send(st.save_sailor(data))

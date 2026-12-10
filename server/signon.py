@@ -31,8 +31,8 @@ SAIL_MAX = 20
 PHONE_MAX = 40
 LABEL_MAX = 60
 REASON_MAX = 200
-CSV_MAX_BYTES = 1024 * 1024
-CSV_MAX_ROWS = 2000
+CSV_MAX_BYTES = 5 * 1024 * 1024
+CSV_MAX_ROWS = 10000
 
 # sailor state in a session
 STATES = ('none', 'on', 'off', 'ashore', 'withdrawn')
@@ -54,6 +54,14 @@ CREATE TABLE IF NOT EXISTS sailors (
     emergency_name TEXT NOT NULL DEFAULT '',
     emergency_phone TEXT NOT NULL DEFAULT '',
     status TEXT NOT NULL DEFAULT 'active',
+    updated REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS lists (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    enabled INTEGER NOT NULL DEFAULT 1,
+    filename TEXT NOT NULL DEFAULT '',
+    created REAL NOT NULL,
     updated REAL NOT NULL
 );
 CREATE TABLE IF NOT EXISTS sessions (
@@ -237,77 +245,235 @@ def local_to_utc(day: date, hhmm: str, tz: ZoneInfo, what: str) -> float:
     return ts
 
 
-# CSV header aliases (folded, without punctuation)
-CSV_COLUMNS = {
-    'name': ('name', 'full name', 'sailor', 'sailor name', 'competitor', 'competitor name'),
-    'first': ('first name', 'firstname', 'given name'),
-    'last': ('last name', 'lastname', 'surname', 'family name'),
-    'sail_number': ('sail number', 'sail no', 'sail', 'sailno', 'sail num', 'sail_number', 'sail nr'),
-    'phone': ('phone', 'mobile', 'phone number', 'mobile number', 'mobile phone', 'contact phone'),
-    'emergency_name': ('emergency contact', 'emergency name', 'emergency contact name', 'emergency_name'),
-    'emergency_phone': ('emergency phone', 'emergency contact phone', 'emergency number',
-                        'emergency mobile', 'emergency contact number', 'emergency_phone'),
+# ---- sailor CSV import ----
+#
+# Headers are matched against glob patterns after folding (lower case, accents
+# dropped, punctuation to spaces): the first pattern of a field that matches some
+# header wins, and each header is used once. Wildcard patterns only look at short
+# headers, so survey questions ("Please specify FIRST and LAST NAME of ...") don't
+# match. Fields are assigned in FIELD_ORDER, so "Australian Sailing Number" is the
+# member number before sail number gets a look.
+
+FIELD_PATTERNS = {
+    'member_id': ['australian sailing number', 'australian sailing id', 'australian sailing no',
+                  'as number', 'as no', 'as id', 'member number', 'member no', 'member id',
+                  'membership number', 'membership no', 'membership id', 'wcaa number', 'wcaa no',
+                  'wcaa id', 'wcaa member number', 'australian sailing *', '* member number',
+                  '* membership number', '* member no', '* member id'],
+    'emergency_phone': ['emergency phone', 'emergency contact phone', 'emergency contact phone number',
+                        'emergency number', 'emergency contact number', 'emergency mobile',
+                        'emergency contact mobile', 'emergency phone number', 'next of kin phone',
+                        'emergency * phone *', 'emergency * phone', 'emergency * number',
+                        'emergency * mobile', 'emergency * mobile *', 'next of kin * phone',
+                        'next of kin * number', 'next of kin * mobile', 'nok phone', 'nok * phone'],
+    'emergency_name': ['emergency contact', 'emergency contact name', 'emergency name',
+                       'emergency contact person', 'emergency contact full name', 'next of kin',
+                       'next of kin name', 'nok', 'nok name', 'emergency * name', 'emergency contact *',
+                       'emergency * contact'],
+    'sail_number': ['sail number', 'sail no', 'sail num', 'sail', 'sail nr', 'sailno', 'sail id',
+                    'sail numbers', 'board number', 'sail number *', '* sail number', '* sail no',
+                    'sail *'],
+    'phone': ['mobile', 'mobile phone', 'mobile number', 'mobile no', 'phone', 'phone number',
+              'phone mobile', 'contact number', 'contact phone', 'cell', 'cell phone', 'mobile phone number',
+              '* mobile', '* mobile *', 'mobile *', 'phone *'],
+    'phone2': ['home phone', 'phone home', 'home number', 'work phone', 'phone work', 'other phone',
+               'telephone', 'phone 2', 'landline', '* phone', '* phone *'],
+    'name': ['name', 'full name', 'sailor', 'sailor name', 'competitor', 'competitor name', 'helm',
+             'helm name', 'skipper', 'skipper name', 'member name', 'member', 'participant',
+             'participant name', 'entrant', 'entrant name', 'athlete', 'athlete name', '* full name',
+             'full name *'],
+    'first': ['first name', 'firstname', 'first', 'given name', 'given names', 'forename', 'forenames',
+              '* first name', 'first name *', 'preferred first name'],
+    'last': ['last name', 'lastname', 'last', 'surname', 'family name', '* last name', '* surname',
+             'last name *', 'surname *'],
 }
+FIELD_EXCLUDE = {
+    'member_id': ['*phone*', '*mobile*', '*emergency*'],
+    'emergency_name': ['*phone*', '*number*', '*mobile*', '*email*', '*relationship*', '*address*', '*relation*'],
+    'sail_number': ['*australian sailing*', '*member*', '*class*', '*boat name*', '*wcaa*'],
+    'phone': ['*emergency*', '*kin*', '*nok*', '*parent*', '*home*', '*work*', '*fax*', '*guardian*'],
+    'phone2': ['*emergency*', '*kin*', '*nok*', '*parent*', '*fax*', '*guardian*'],
+    'name': ['*emergency*', '*kin*', '*parent*', '*guardian*', '*boat*', '*club*', '*user*', '*team*',
+             '*event*', '*class*', '*first*', '*last*', '*surname*', '*email*'],
+    'first': ['*emergency*', '*kin*', '*parent*', '*guardian*'],
+    'last': ['*emergency*', '*kin*', '*parent*', '*guardian*'],
+}
+FIELD_ORDER = ['member_id', 'emergency_phone', 'emergency_name', 'sail_number', 'phone', 'phone2',
+               'name', 'first', 'last']
+FIELD_LABELS = {'name': 'Name', 'first': 'First name', 'last': 'Last name', 'sail_number': 'Sail number',
+                'member_id': 'Member number', 'phone': 'Phone', 'phone2': 'Other phone',
+                'emergency_name': 'Emergency contact', 'emergency_phone': 'Emergency phone'}
+WILDCARD_MAX_HEADER = 40
 
-TEMPLATE_CSV = "Name,Sail Number,Phone,Emergency Contact,Emergency Phone\r\n"
+TEMPLATE_CSV = "Name,Sail Number,Member Number,Phone,Emergency Contact,Emergency Phone\r\n"
 
 
-def _header_key(h: str) -> str | None:
-    f = ' '.join(re.sub(r'[^a-z0-9_]+', ' ', fold(h)).split())
-    for k, names in CSV_COLUMNS.items():
-        if f in names or f.replace('_', ' ') in names:
-            return k
-    return None
+def fold_header(h: str) -> str:
+    return ' '.join(re.sub(r'[^a-z0-9]+', ' ', fold(h)).split())
 
 
-def parse_csv(text: str) -> tuple[list[dict], dict, list[str]]:
-    """Rows {line, name, sail_number, phone, emergency_name, emergency_phone} from a
-    sailors CSV, the column mapping used, and per-row errors."""
+def map_headers(headers: list[str]) -> dict[str, int]:
+    """field -> column index for a header row"""
+    import fnmatch
+    folded = [fold_header(h) for h in headers]
+    taken, out = set(), {}
+    for field in FIELD_ORDER:
+        best = None
+        for pi, pat in enumerate(FIELD_PATTERNS[field]):
+            wild = '*' in pat
+            for i, f in enumerate(folded):
+                if i in taken or not f:
+                    continue
+                if wild and (len(f) > WILDCARD_MAX_HEADER or not fnmatch.fnmatchcase(f, pat)):
+                    continue
+                if not wild and f != pat:
+                    continue
+                if any(fnmatch.fnmatchcase(f, x) for x in FIELD_EXCLUDE.get(field, ())):
+                    continue
+                best = i
+                break
+            if best is not None:
+                break
+        if best is not None:
+            out[field] = best
+            taken.add(best)
+    return out
+
+
+def _text(v, limit: int) -> str:
+    """A cell as one line of text: control characters (line breaks in a cell) to
+    spaces, spaces collapsed, cut to limit."""
+    v = ''.join(' ' if unicodedata.category(c) in ('Cc', 'Cf', 'Zl', 'Zp') else c for c in str(v or ''))
+    return ' '.join(v.split())[:limit]
+
+
+def _phone(v) -> str:
+    """A phone number from a cell, or '' if it doesn't look like one (fewer than 6
+    digits): the first run of phone characters, e.g. "0400 123 456 (mum)"."""
+    m = re.search(r'\+?[0-9][0-9 ()\-.]*[0-9]', _text(v, 200))
+    p = m.group(0).strip() if m else ''
+    return p[:PHONE_MAX] if len(re.sub(r'\D', '', p)) >= 6 else ''
+
+
+def _sniff_delimiter(line: str) -> str:
+    counts = {d: line.count(d) for d in (',', ';', '\t', '|')}
+    d = max(counts, key=counts.get)
+    return d if counts[d] else ','
+
+
+def parse_csv(text: str, mapping: dict | None = None) -> dict:
+    """A sailors CSV: {headers, mapping (field -> column), rows, warnings, swapped}.
+    rows are {line, name, sail_number, member_id, phone, emergency_name,
+    emergency_phone, has (fields the file has)}. mapping overrides the detected
+    columns (field -> column index, or None to leave a field out)."""
     if len(text.encode('utf-8')) > CSV_MAX_BYTES:
-        raise SignonError("CSV file too large (max 1 MB)")
-    text = text.lstrip('﻿')
+        raise SignonError(f"CSV file too large (max {CSV_MAX_BYTES // (1024 * 1024)} MB)")
+    text = text.lstrip('\ufeff')
+    # the delimiter and header row: the first of the first ten rows with a name
+    # column, read with each delimiter (title rows some exports put above the header
+    # are skipped, whatever characters they have); else the first line's delimiter
+    first = next((ln for ln in text.splitlines() if ln.strip()), '')
+    best = None
+    for delim in dict.fromkeys([_sniff_delimiter(first), ',', ';', '\t', '|']):
+        try:
+            head = list(csv.reader(io.StringIO('\n'.join(text.splitlines()[:40]), newline=''), delimiter=delim))
+        except csv.Error:
+            continue
+        for i, rec in enumerate(head[:10]):
+            m = map_headers(rec)
+            if 'name' in m or ('first' in m and 'last' in m):
+                if best is None or len(m) > len(best[2]):
+                    best = (delim, i, m)
+                break
+    delim = best[0] if best else _sniff_delimiter(first)
     try:
-        dialect = csv.Sniffer().sniff(text[:4096], delimiters=',;\t')
-    except csv.Error:
-        dialect = csv.excel
-    reader = csv.reader(io.StringIO(text), dialect)
-    try:
-        header = next(reader)
-    except StopIteration:
-        raise SignonError("CSV file is empty")
-    cols: dict[str, int] = {}
-    for i, h in enumerate(header):
-        k = _header_key(h)
-        if k and k not in cols:
-            cols[k] = i
+        records = list(csv.reader(io.StringIO(text, newline=''), delimiter=delim))
+    except csv.Error as e:
+        raise SignonError(f"Can't read the CSV file: {e}")
+    hi, cols = None, {}
+    for i, rec in enumerate(records[:10]):
+        m = map_headers(rec)
+        if 'name' in m or ('first' in m and 'last' in m):
+            hi, cols = i, m
+            break
+    if hi is None:
+        hi = next((i for i, r in enumerate(records) if any(c.strip() for c in r)), None)
+        if hi is None:
+            raise SignonError("CSV file is empty")
+        cols = map_headers(records[hi])
+    headers = [_text(h, 120) for h in records[hi]]
+    if mapping:
+        cols = {}
+        for k, v in mapping.items():
+            if k not in FIELD_PATTERNS:
+                raise SignonError(f"unknown field {k!r}")
+            if v is None or v == '':
+                continue
+            if not isinstance(v, int) or isinstance(v, bool) or not 0 <= v < len(headers):
+                raise SignonError(f"bad column for {FIELD_LABELS[k]}")
+            cols[k] = v
     if 'name' not in cols and not ('first' in cols and 'last' in cols):
-        raise SignonError("CSV needs a Name column (or First Name and Last Name); "
-                          "headers found: " + ', '.join(h.strip() for h in header if h.strip()))
-    mapping = {k: header[i].strip() for k, i in cols.items()}
-    rows, errors = [], []
-    for n, rec in enumerate(reader, start=2):
+        raise SignonError("Choose the column with the sailors' names (or first and last names). "
+                          "Columns found: " + ', '.join(h for h in headers if h)[:500])
+
+    def cell(rec, k):
+        i = cols.get(k)
+        return rec[i] if i is not None and i < len(rec) else ''
+
+    raw = []
+    for n, rec in enumerate(records[hi + 1:], start=hi + 2):
         if not any(c.strip() for c in rec):
             continue
+        name = cell(rec, 'name') if 'name' in cols else f"{cell(rec, 'first')} {cell(rec, 'last')}"
+        raw.append((n, rec, _text(name, NAME_MAX)))
+    # "Last, First" names (most of them) are turned round
+    comma = re.compile(r'^([^,]+),\s*([^,]+)$')
+    named = [r for r in raw if r[2]]
+    swapped = 'name' in cols and named and sum(bool(comma.match(r[2])) for r in named) >= len(named) / 2
+    rows, warnings, seen = [], [], {}
+    for n, rec, name in raw:
+        if not name:
+            warnings.append(f"line {n}: no name, skipped")
+            continue
+        if swapped:
+            m = comma.match(name)
+            if m:
+                name = f"{m.group(2).strip()} {m.group(1).strip()}"
         if len(rows) >= CSV_MAX_ROWS:
             raise SignonError(f"CSV has more than {CSV_MAX_ROWS} sailors")
+        r = {
+            'line': n,
+            'name': name,
+            'sail_number': _text(cell(rec, 'sail_number'), SAIL_MAX),
+            'member_id': _text(cell(rec, 'member_id'), SAIL_MAX),
+            'phone': _phone(cell(rec, 'phone')) or _phone(cell(rec, 'phone2')),
+            'emergency_name': _text(cell(rec, 'emergency_name'), NAME_MAX),
+            'emergency_phone': _phone(cell(rec, 'emergency_phone')),
+            'has': [k for k in ('sail_number', 'member_id', 'emergency_name', 'emergency_phone') if k in cols]
+                   + (['phone'] if 'phone' in cols or 'phone2' in cols else []),
+        }
+        # a repeated row: the same member number, or (without one) the same name, sail
+        # number and phone (two people of the same name, e.g. parent and child, stay)
+        key = ('m', fold_sail(r['member_id'])) if r['member_id'] else \
+            ('n', fold(name), fold_sail(r['sail_number']), re.sub(r'\D', '', r['phone']))
+        if key in seen:
+            warnings.append(f"line {n}: {name} repeats line {seen[key]}, skipped")
+            continue
+        seen[key] = n
+        rows.append(r)
+    return {'headers': headers, 'mapping': cols, 'rows': rows, 'warnings': warnings, 'swapped': bool(swapped)}
 
-        def get(k):
-            i = cols.get(k)
-            return rec[i] if i is not None and i < len(rec) else ''
-        name = get('name') if 'name' in cols else f"{get('first')} {get('last')}"
-        try:
-            rows.append({
-                'line': n,
-                'name': clean_text(name, NAME_MAX, 'name', required=True),
-                'sail_number': clean_text(get('sail_number'), SAIL_MAX, 'sail number'),
-                'phone': clean_phone(get('phone'), 'phone'),
-                'emergency_name': clean_text(get('emergency_name'), NAME_MAX, 'emergency contact'),
-                'emergency_phone': clean_phone(get('emergency_phone'), 'emergency phone'),
-                'has': [k for k in ('sail_number', 'phone', 'emergency_name', 'emergency_phone') if k in cols],
-            })
-        except SignonError as e:
-            errors.append(f"line {n}: {e}")
-    return rows, mapping, errors
+
+def same_person(a, b) -> bool:
+    """Are two entries from different lists the same person: the same member number
+    when both have one, else the same name and sail number. Two entries in one list
+    are always different people."""
+    if a.get('list_id') and a.get('list_id') == b.get('list_id'):
+        return False
+    ma, mb = fold_sail(a.get('member_id') or ''), fold_sail(b.get('member_id') or '')
+    if ma and mb:
+        return ma == mb
+    return fold(a['name']) == fold(b['name']) and fold_sail(a['sail_number']) == fold_sail(b['sail_number'])
 
 
 class SignonStore:
@@ -318,8 +484,13 @@ class SignonStore:
         self.db_path = db_path
         self.lock = threading.RLock()
         db_path.parent.mkdir(parents=True, exist_ok=True)
-        with self._db() as c:
+        c = self._db()
+        try:
             c.executescript(SCHEMA)
+        finally:
+            c.close()
+        with self.tx() as c:
+            self._migrate(c)
 
     def _db(self) -> sqlite3.Connection:
         c = sqlite3.connect(str(self.db_path), timeout=10, isolation_level=None)
@@ -365,28 +536,136 @@ class SignonStore:
         c.execute("INSERT INTO meta(k, v) VALUES('sailors_rev', '1') "
                   "ON CONFLICT(k) DO UPDATE SET v = CAST(v AS INTEGER) + 1")
 
-    # ---- sailors ----
+    # ---- lists and sailors ----
+    #
+    # Sailors come in named lists (e.g. "PYC Members", "WCAA"), each loaded from a
+    # CSV and switched on or off for the event. Only active sailors of lists that
+    # are switched on can sign on. A sailor's status is active, withdrawn, or
+    # deleted (their list was deleted but they have sign-on records, which keep
+    # their details).
+
+    def _migrate(self, c):
+        cols = {r['name'] for r in c.execute("PRAGMA table_info(sailors)")}
+        if 'list_id' not in cols:
+            c.execute("ALTER TABLE sailors ADD COLUMN list_id TEXT")
+        if 'member_id' not in cols:
+            c.execute("ALTER TABLE sailors ADD COLUMN member_id TEXT NOT NULL DEFAULT ''")
+        if c.execute("SELECT 1 FROM sailors WHERE list_id IS NULL AND status!='deleted' LIMIT 1").fetchone():
+            lid = self._new_list(c, 'Sailors')
+            c.execute("UPDATE sailors SET list_id=? WHERE list_id IS NULL AND status!='deleted'", (lid,))
+            self._rebuild_rosters(c)
+
+    @staticmethod
+    def _new_list(c, name: str, filename: str = '') -> str:
+        name = clean_text(name, LABEL_MAX, 'list name', required=True)
+        if c.execute("SELECT 1 FROM lists WHERE name=? COLLATE NOCASE", (name,)).fetchone():
+            raise SignonError(f"There is already a list called {name!r}", 409)
+        lid = new_id('l')
+        now = time.time()
+        c.execute("INSERT INTO lists(id, name, enabled, filename, created, updated) VALUES(?,?,1,?,?,?)",
+                  (lid, name, filename[:200], now, now))
+        return lid
+
+    def _list(self, c, lid: str):
+        r = c.execute("SELECT * FROM lists WHERE id=?", (lid,)).fetchone()
+        if not r:
+            raise SignonError("No such list", 404)
+        return r
+
+    def lists(self) -> list[dict]:
+        with self.tx() as c:
+            return self._lists(c)
+
+    @staticmethod
+    def _lists(c) -> list[dict]:
+        return [dict(r) for r in c.execute(
+            "SELECT l.*, (SELECT COUNT(*) FROM sailors s WHERE s.list_id=l.id AND s.status='active') AS active, "
+            "(SELECT COUNT(*) FROM sailors s WHERE s.list_id=l.id AND s.status='withdrawn') AS withdrawn "
+            "FROM lists l ORDER BY l.created, l.id")]
+
+    def update_list(self, lid: str, d: dict) -> dict:
+        with self.tx() as c:
+            self._list(c, lid)
+            if 'name' in d:
+                name = clean_text(d['name'], LABEL_MAX, 'list name', required=True)
+                if c.execute("SELECT 1 FROM lists WHERE name=? COLLATE NOCASE AND id!=?", (name, lid)).fetchone():
+                    raise SignonError(f"There is already a list called {name!r}", 409)
+                c.execute("UPDATE lists SET name=? WHERE id=?", (name, lid))
+            if 'enabled' in d:
+                c.execute("UPDATE lists SET enabled=? WHERE id=?", (1 if d['enabled'] is True else 0, lid))
+            c.execute("UPDATE lists SET updated=? WHERE id=?", (time.time(), lid))
+            self._rebuild_rosters(c)
+            self._bump(c)
+            return dict(self._list(c, lid))
+
+    def delete_list(self, lid: str) -> dict:
+        """Delete a list and its sailors. Sailors with sign-on records are kept (as
+        deleted, so they can't sign on again, but a sailor still out can sign off
+        and staff still have their contact details)."""
+        with self.tx() as c:
+            lst = self._list(c, lid)
+            kept = c.execute("UPDATE sailors SET status='deleted', list_id=NULL, updated=? WHERE list_id=? AND "
+                             "id IN (SELECT sailor_id FROM actions)", (time.time(), lid)).rowcount
+            gone = c.execute("DELETE FROM sailors WHERE list_id=?", (lid,)).rowcount
+            c.execute("DELETE FROM lists WHERE id=?", (lid,))
+            self._rebuild_rosters(c)
+            self._bump(c)
+            return {'deleted': lst['name'], 'sailors': gone + kept, 'kept_with_records': kept}
 
     def sailors(self) -> dict:
         with self.tx() as c:
-            rows = [dict(r) for r in c.execute("SELECT * FROM sailors ORDER BY name COLLATE NOCASE")]
-            return {"revision": self._revision(c), "sailors": rows}
+            rows = [dict(r) for r in c.execute(
+                "SELECT s.*, l.name AS list_name FROM sailors s LEFT JOIN lists l ON l.id = s.list_id "
+                "WHERE s.status != 'deleted' ORDER BY s.name COLLATE NOCASE")]
+            return {"revision": self._revision(c), "sailors": rows, "lists": self._lists(c)}
 
-    def _sync_rosters(self, c, sailor_id: str):
-        """A sailor added or changed before racing reaches the sessions not yet
-        archived: active ones are added (a late entry can sign on) and their public
-        details updated, withdrawn ones removed. Once a sailor has an action in a
-        session, that session's entry for them is kept as it was."""
-        s = c.execute("SELECT * FROM sailors WHERE id=?", (sailor_id,)).fetchone()
-        for (sid,) in c.execute("SELECT sid FROM sessions WHERE archived IS NULL").fetchall():
-            if c.execute("SELECT 1 FROM actions WHERE sid=? AND sailor_id=? LIMIT 1", (sid, sailor_id)).fetchone():
-                continue
-            if s and s['status'] == 'active':
+    def _rebuild_rosters(self, c, only_sid: str | None = None, add: bool = True):
+        """Who is on each session not yet archived: the active sailors of the lists
+        switched on, one entry per person (someone in two lists, by member number or
+        name and sail number, comes from the list with their phone and emergency
+        contact, else the list loaded first). A sailor with a sign-on record in a
+        session keeps that session's entry as it was. With add False sailors are
+        only taken off (an unarchived session keeps its list, less anyone no longer
+        allowed)."""
+        order = {r['id']: i for i, r in enumerate(c.execute(
+            "SELECT id FROM lists WHERE enabled=1 ORDER BY created, id"))}
+        cand = [dict(r) for r in c.execute(
+            "SELECT id, name, sail_number, member_id, list_id, phone, emergency_phone FROM sailors "
+            "WHERE status='active'") if r['list_id'] in order]
+        cand.sort(key=lambda s: (-bool(s['phone']) - bool(s['emergency_phone']), order[s['list_id']],
+                                 fold(s['name']), s['id']))
+        sids = [only_sid] if only_sid else [r['sid'] for r in c.execute(
+            "SELECT sid FROM sessions WHERE archived IS NULL")]
+        for sid in sids:
+            acted = {r['sailor_id'] for r in c.execute("SELECT DISTINCT sailor_id FROM actions WHERE sid=?", (sid,))}
+            kept = {}       # folded name -> entries on the roster, to find the same person
+            for r in c.execute("SELECT r.sailor_id, r.name, r.sail_number, COALESCE(s.member_id, '') AS member_id, "
+                               "s.list_id FROM roster r LEFT JOIN sailors s ON s.id = r.sailor_id WHERE r.sid=?",
+                               (sid,)).fetchall():
+                if r['sailor_id'] in acted:
+                    kept.setdefault(fold(r['name']), []).append(dict(r))
+            by_member = {fold_sail(e['member_id']): e for es in kept.values() for e in es if e['member_id']}
+            want = {}
+            for s in cand:
+                if s['id'] in acted:
+                    continue
+                m = fold_sail(s['member_id'])
+                others = kept.get(fold(s['name']), []) + ([by_member[m]] if m and m in by_member else [])
+                if any(same_person(s, o) for o in others):
+                    continue
+                kept.setdefault(fold(s['name']), []).append(s)
+                if m:
+                    by_member.setdefault(m, s)
+                want[s['id']] = s
+            have = {r['sailor_id'] for r in c.execute("SELECT sailor_id FROM roster WHERE sid=?", (sid,))} - acted
+            for sailor_id in have - set(want):
+                c.execute("DELETE FROM roster WHERE sid=? AND sailor_id=?", (sid, sailor_id))
+            for s in want.values():
+                if not add and s['id'] not in have:
+                    continue
                 c.execute("INSERT INTO roster(sid, sailor_id, name, sail_number) VALUES(?,?,?,?) "
                           "ON CONFLICT(sid, sailor_id) DO UPDATE SET name=excluded.name, "
-                          "sail_number=excluded.sail_number", (sid, sailor_id, s['name'], s['sail_number']))
-            else:
-                c.execute("DELETE FROM roster WHERE sid=? AND sailor_id=?", (sid, sailor_id))
+                          "sail_number=excluded.sail_number", (sid, s['id'], s['name'], s['sail_number']))
 
     @staticmethod
     def _clean_sailor(d: dict) -> dict:
@@ -396,6 +675,7 @@ class SignonStore:
         return {
             'name': clean_text(d.get('name'), NAME_MAX, 'name', required=True),
             'sail_number': clean_text(d.get('sail_number'), SAIL_MAX, 'sail number'),
+            'member_id': clean_text(d.get('member_id'), SAIL_MAX, 'member number'),
             'phone': clean_phone(d.get('phone'), 'phone'),
             'emergency_name': clean_text(d.get('emergency_name'), NAME_MAX, 'emergency contact'),
             'emergency_phone': clean_phone(d.get('emergency_phone'), 'emergency phone'),
@@ -403,24 +683,30 @@ class SignonStore:
         }
 
     def save_sailor(self, d: dict) -> dict:
-        """Add (no id) or update one sailor."""
+        """Add (no id; into list_id, or a new list "Added by hand") or update one sailor."""
         s = self._clean_sailor(d)
         with self.tx() as c:
             sid = d.get('id')
             if sid:
-                if not c.execute("SELECT 1 FROM sailors WHERE id=?", (sid,)).fetchone():
+                if not c.execute("SELECT 1 FROM sailors WHERE id=? AND status!='deleted'", (sid,)).fetchone():
                     raise SignonError("No such sailor", 404)
-                c.execute("UPDATE sailors SET name=?, sail_number=?, phone=?, emergency_name=?, "
+                c.execute("UPDATE sailors SET name=?, sail_number=?, member_id=?, phone=?, emergency_name=?, "
                           "emergency_phone=?, status=?, updated=? WHERE id=?",
-                          (s['name'], s['sail_number'], s['phone'], s['emergency_name'],
+                          (s['name'], s['sail_number'], s['member_id'], s['phone'], s['emergency_name'],
                            s['emergency_phone'], s['status'], time.time(), sid))
             else:
+                lid = d.get('list_id')
+                if lid:
+                    self._list(c, lid)
+                else:
+                    r = c.execute("SELECT id FROM lists WHERE name='Added by hand'").fetchone()
+                    lid = r['id'] if r else self._new_list(c, 'Added by hand')
                 sid = new_id()
-                c.execute("INSERT INTO sailors(id, name, sail_number, phone, emergency_name, "
-                          "emergency_phone, status, updated) VALUES(?,?,?,?,?,?,?,?)",
-                          (sid, s['name'], s['sail_number'], s['phone'], s['emergency_name'],
-                           s['emergency_phone'], s['status'], time.time()))
-            self._sync_rosters(c, sid)
+                c.execute("INSERT INTO sailors(id, name, sail_number, member_id, phone, emergency_name, "
+                          "emergency_phone, status, updated, list_id) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                          (sid, s['name'], s['sail_number'], s['member_id'], s['phone'], s['emergency_name'],
+                           s['emergency_phone'], s['status'], time.time(), lid))
+            self._rebuild_rosters(c)
             self._bump(c)
             return dict(c.execute("SELECT * FROM sailors WHERE id=?", (sid,)).fetchone())
 
@@ -436,27 +722,30 @@ class SignonStore:
 
     @staticmethod
     def _match(rows: list[dict], existing: list) -> list[dict]:
-        """Each CSV row against existing sailors: same (no change), update (same
-        name and sail number), possible (name or sail number alone matches one
-        sailor; the admin decides), or new."""
-        by_both, by_name, by_sail = {}, {}, {}
+        """Each CSV row against the list's existing sailors: same (no change) or
+        update when the member number matches, or (without one) name and sail
+        number; possible when only the name or sail number matches (the admin
+        decides); else new."""
+        by_member, by_both, by_name, by_sail = {}, {}, {}, {}
         for s in existing:
             n, sl = fold(s['name']), fold_sail(s['sail_number'])
+            if s['member_id']:
+                by_member.setdefault(fold_sail(s['member_id']), []).append(s)
             by_both.setdefault((n, sl), []).append(s)
             by_name.setdefault(n, []).append(s)
             if sl:
                 by_sail.setdefault(sl, []).append(s)
-        out, used, seen = [], set(), {}
+        out, used = [], set()
         for r in rows:
-            key = (fold(r['name']), fold_sail(r['sail_number']))
-            if key in seen:
-                raise SignonError(f"line {r['line']} repeats line {seen[key]} ({r['name']} {r['sail_number']})")
-            seen[key] = r['line']
             n, sl = fold(r['name']), fold_sail(r['sail_number'])
-            both = [s for s in by_both.get((n, sl), []) if s['id'] not in used]
+            m = fold_sail(r['member_id'])
+            exact = [s for s in by_member.get(m, []) if s['id'] not in used] if m else []
+            if not exact:
+                exact = [s for s in by_both.get((n, sl), []) if s['id'] not in used
+                         and not (m and s['member_id'] and fold_sail(s['member_id']) != m)]
             r = dict(r)
-            if len(both) == 1:
-                s = both[0]
+            if len(exact) == 1:
+                s = exact[0]
                 used.add(s['id'])
                 r['sailor_id'] = s['id']
                 changed = [k for k in r['has'] if (r[k] or '') != (s[k] or '')]
@@ -468,38 +757,50 @@ class SignonStore:
                 r['changes'] = changed
             else:
                 cands = {s['id']: s for s in by_name.get(n, []) + by_sail.get(sl, []) if s['id'] not in used}
-                if len(both) > 1 or cands:
+                if len(exact) > 1 or cands:
                     r['match'] = 'possible'
                     r['candidates'] = [{'id': s['id'], 'name': s['name'], 'sail_number': s['sail_number']}
-                                       for s in (both or cands.values())]
+                                       for s in (exact or cands.values())]
                 else:
                     r['match'] = 'new'
             out.append(r)
         return out
 
-    def import_csv(self, text: str, commit: bool = False, revision: int | None = None,
+    def import_csv(self, text: str, list_id: str | None = None, list_name: str = '', filename: str = '',
+                   mapping: dict | None = None, commit: bool = False, revision: int | None = None,
                    decisions: dict | None = None, withdraw_missing: bool = False) -> dict:
-        """Preview (commit False) or apply a sailors CSV. A commit must carry the
-        revision its preview was made at and a decision for each possible match
-        ('new', 'skip' or a candidate's id)."""
-        rows, mapping, errors = parse_csv(text)
+        """Preview (commit False) or load a sailors CSV into a list: an existing one
+        (list_id: its sailors are matched and updated) or a new one (list_name). A
+        commit must carry the revision its preview was made at and a decision for
+        each possible match ('new', 'skip' or a candidate's id)."""
+        p = parse_csv(text, mapping)
         decisions = decisions or {}
         with self.tx() as c:
             rev = self._revision(c)
-            existing = [dict(r) for r in c.execute("SELECT * FROM sailors")]
-            matched = self._match(rows, existing)
+            if list_id:
+                lst = self._list(c, list_id)
+                existing = [dict(r) for r in c.execute(
+                    "SELECT * FROM sailors WHERE list_id=? AND status!='deleted'", (list_id,))]
+            else:
+                lst = None
+                list_name = clean_text(list_name, LABEL_MAX, 'list name', required=True)
+                if c.execute("SELECT 1 FROM lists WHERE name=? COLLATE NOCASE", (list_name,)).fetchone():
+                    raise SignonError(f"There is already a list called {list_name!r}: upload into it, "
+                                      "or choose another name", 409)
+                existing = []
+            matched = self._match(p['rows'], existing)
             listed = {r['sailor_id'] for r in matched if r.get('sailor_id')}
             missing = [{'id': s['id'], 'name': s['name'], 'sail_number': s['sail_number']}
                        for s in existing if s['status'] == 'active' and s['id'] not in listed]
-            preview = {"revision": rev, "mapping": mapping, "errors": errors,
+            preview = {"revision": rev, "headers": p['headers'], "mapping": p['mapping'],
+                       "fields": FIELD_LABELS, "warnings": p['warnings'], "swapped": p['swapped'],
+                       "list": dict(lst) if lst else {'name': list_name},
                        "rows": [{k: v for k, v in r.items() if k != 'has'} for r in matched],
                        "missing": missing}
             if not commit:
                 return preview
-            if errors:
-                raise SignonError("Fix the CSV errors first: " + '; '.join(errors[:5]))
             if revision != rev:
-                raise SignonError("The sailor list changed since the preview, preview again", 409)
+                raise SignonError("The sailor lists changed since the preview, preview again", 409)
             now = time.time()
             counts = {'added': 0, 'updated': 0, 'withdrawn': 0, 'skipped': 0}
             targets = {}
@@ -509,6 +810,11 @@ class SignonStore:
                     if t in targets:
                         raise SignonError(f"lines {targets[t]} and {r['line']} are both matched to the same sailor")
                     targets[t] = r['line']
+            if lst:
+                lid = lst['id']
+                c.execute("UPDATE lists SET updated=?, filename=? WHERE id=?", (now, filename[:200], lid))
+            else:
+                lid = self._new_list(c, list_name, filename)
             for r in matched:
                 target = None
                 if r['match'] in ('same', 'update'):
@@ -527,29 +833,28 @@ class SignonStore:
                     for k in r['has']:
                         s[k] = r[k]
                     s['name'] = r['name']
-                    c.execute("UPDATE sailors SET name=?, sail_number=?, phone=?, emergency_name=?, "
+                    c.execute("UPDATE sailors SET name=?, sail_number=?, member_id=?, phone=?, emergency_name=?, "
                               "emergency_phone=?, status='active', updated=? WHERE id=?",
-                              (s['name'], s['sail_number'], s['phone'], s['emergency_name'],
+                              (s['name'], s['sail_number'], s['member_id'], s['phone'], s['emergency_name'],
                                s['emergency_phone'], now, target))
                     listed.add(target)
                     counts['updated'] += r['match'] != 'same'
                 else:
                     target = new_id()
-                    c.execute("INSERT INTO sailors(id, name, sail_number, phone, emergency_name, "
-                              "emergency_phone, status, updated) VALUES(?,?,?,?,?,?,'active',?)",
-                              (target, r['name'], r['sail_number'], r['phone'], r['emergency_name'],
-                               r['emergency_phone'], now))
+                    c.execute("INSERT INTO sailors(id, name, sail_number, member_id, phone, emergency_name, "
+                              "emergency_phone, status, updated, list_id) VALUES(?,?,?,?,?,?,?,'active',?,?)",
+                              (target, r['name'], r['sail_number'], r['member_id'], r['phone'],
+                               r['emergency_name'], r['emergency_phone'], now, lid))
                     listed.add(target)
                     counts['added'] += 1
-                self._sync_rosters(c, target)
             if withdraw_missing:
                 for s in existing:
                     if s['status'] == 'active' and s['id'] not in listed:
                         c.execute("UPDATE sailors SET status='withdrawn', updated=? WHERE id=?", (now, s['id']))
-                        self._sync_rosters(c, s['id'])
                         counts['withdrawn'] += 1
+            self._rebuild_rosters(c)
             self._bump(c)
-            return {"revision": self._revision(c), **counts}
+            return {"revision": self._revision(c), "list_id": lid, **counts}
 
     # ---- sessions ----
 
@@ -628,8 +933,7 @@ class SignonStore:
                       "opens_local, closes_local, due_local, code, created) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
                       (sid, label, t['local_date'], t['period'], t['tz'], t['opens'], t['closes'], t['due'],
                        t['opens_local'], t['closes_local'], t['due_local'], new_code(), time.time()))
-            c.execute("INSERT INTO roster(sid, sailor_id, name, sail_number) "
-                      "SELECT ?, id, name, sail_number FROM sailors WHERE status='active'", (sid,))
+            self._rebuild_rosters(c, sid)
             self._log(c, sid, 'create', f"{label}, {t['opens_local']}-{t['closes_local']}, due {t['due_local']}")
             return dict(c.execute("SELECT * FROM sessions WHERE sid=?", (sid,)).fetchone())
 
@@ -669,6 +973,7 @@ class SignonStore:
                           (time.time(), reason, sid))
             else:
                 c.execute("UPDATE sessions SET archived=NULL, archive_reason='' WHERE sid=?", (sid,))
+                self._rebuild_rosters(c, sid, add=False)    # lists switched off or deleted meanwhile
             self._log(c, sid, 'archive' if archive else 'unarchive', reason)
             return dict(c.execute("SELECT * FROM sessions WHERE sid=?", (sid,)).fetchone())
 
@@ -815,7 +1120,8 @@ class SignonStore:
                 if cur == 'withdrawn':
                     raise SignonError("You are marked withdrawn, see the race office", 409)
                 if action == 'on':
-                    if c.execute("SELECT status FROM sailors WHERE id=?", (sailor_id,)).fetchone()['status'] != 'active':
+                    m = c.execute("SELECT status FROM sailors WHERE id=?", (sailor_id,)).fetchone()
+                    if not m or m['status'] != 'active':
                         raise SignonError("You are marked withdrawn, see the race office", 409)
                     if phase != 'open':
                         raise SignonError(f"Sign-on closed at {s['closes_local']}, see the race office", 409)
@@ -872,6 +1178,26 @@ class SignonStore:
                              'by': a['by'] if a else None, 'late': bool(a['late']) if a else False,
                              'flag': a['flag'] if a else '', 'reason': a['reason'] if a else '',
                              'kiosk': kiosks.get(a['device']) if a else None})
+            # contact details missing from a sailor's entry, from the same person in another list
+            if any(not (r['phone'] and r['emergency_name'] and r['emergency_phone']) for r in rows):
+                others = {}
+                for o in c.execute("SELECT * FROM sailors WHERE status != 'deleted'"):
+                    others.setdefault(fold(o['name']), []).append(dict(o))
+                members = {fold_sail(o['member_id']): o for os_ in others.values() for o in os_ if o['member_id']}
+                for r in rows:
+                    if r['phone'] and r['emergency_name'] and r['emergency_phone']:
+                        continue
+                    me = c.execute("SELECT * FROM sailors WHERE id=?", (r['id'],)).fetchone()
+                    if not me:
+                        continue
+                    me = dict(me)
+                    m = fold_sail(me['member_id'])
+                    cands = others.get(fold(me['name']), []) + ([members[m]] if m and m in members else [])
+                    for o in cands:
+                        if o['id'] != me['id'] and same_person(me, o):
+                            for k in ('phone', 'emergency_name', 'emergency_phone'):
+                                if not r[k] and o[k]:
+                                    r[k] = o[k]
             flags = {r['sailor_id']: r['f'] for r in c.execute(
                 "SELECT sailor_id, GROUP_CONCAT(DISTINCT flag) f FROM actions WHERE sid=? AND flag!='' "
                 "GROUP BY sailor_id", (sid,))}
