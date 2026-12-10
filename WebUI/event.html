@@ -1859,7 +1859,14 @@
             const el = document.getElementById('connectionStatus');
             el.textContent = text || (kind === 'error' ? '🏠 Home · no connection' : '🏠 Home');
             el.className = `connection-status connection-${kind}`;
-            el.style.pointerEvents = kind === 'warning' ? 'none' : '';    // a hint, not a link, while placing
+            // a hint, not a link, while placing a mark (mouse or keyboard)
+            if (kind === 'warning') {
+                el.removeAttribute('href');
+                el.setAttribute('role', 'status');
+            } else {
+                el.href = EventId.href('home.html');
+                el.removeAttribute('role');
+            }
         }
 
         function showAbout() {

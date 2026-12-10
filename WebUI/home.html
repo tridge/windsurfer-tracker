@@ -77,7 +77,7 @@ const { h } = SignonUtil;
 
 // ---- menu: About, Admin (the event admin password shared with the other admin pages) ----
 const pwKey = `adminPassword_${EVENT_ID}`, offKey = `adminOff_${EVENT_ID}`;
-let adminOn = false;
+let adminOn = false, adminGen = 0;     // adminGen: a newer Admin tap makes an older check's answer stale
 const menu = document.getElementById('menu');
 document.getElementById('menuBtn').onclick = e => { e.stopPropagation(); menu.classList.toggle('open'); };
 document.addEventListener('click', e => { if (!menu.contains(e.target)) menu.classList.remove('open'); });
@@ -106,25 +106,28 @@ function showAdmin(on) {
 
 document.getElementById('menuAdmin').onclick = async () => {
     menu.classList.remove('open');
+    const gen = ++adminGen;
     if (adminOn) {
         sessionStorage.setItem(offKey, '1');    // stays off in this tab, as on the live tracking page
         return showAdmin(false);
     }
+    // the saved password first; refused (changed, or the server's brief block after a
+    // wrong try) or none: ask. A saved password is only replaced by one that works.
     let pw = localStorage.getItem(pwKey) || '';
-    if (!pw) {
+    let res = pw ? await checkAdmin(pw) : 'bad';
+    if (gen !== adminGen) return;
+    if (res === 'bad') {
         pw = window.prompt('Enter admin password:') || '';
-        if (!pw) return;
+        if (!pw || gen !== adminGen) return;
+        res = await checkAdmin(pw);
+        if (gen !== adminGen) return;
     }
-    const res = await checkAdmin(pw);
     if (res === 'ok') {
         localStorage.setItem(pwKey, pw);
         sessionStorage.removeItem(offKey);
         showAdmin(true);
-    } else if (res === 'bad') {
-        localStorage.removeItem(pwKey);
-        window.alert('Invalid password');
     } else {
-        window.alert('No connection, try again');
+        window.alert(res === 'bad' ? 'Invalid password (or too many tries, wait a few seconds)' : 'No connection, try again');
     }
 };
 
@@ -132,9 +135,9 @@ document.getElementById('menuAdmin').onclick = async () => {
 async function autoAdmin() {
     const pw = localStorage.getItem(pwKey);
     if (!pw || !EVENT_ID || sessionStorage.getItem(offKey)) return;
+    const gen = adminGen;
     const res = await checkAdmin(pw);
-    if (res === 'ok') showAdmin(true);
-    else if (res === 'bad') localStorage.removeItem(pwKey);
+    if (res === 'ok' && gen === adminGen) showAdmin(true);
 }
 
 function link(page, icon, label, sub, cls) {
