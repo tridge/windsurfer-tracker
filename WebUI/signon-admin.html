@@ -39,6 +39,10 @@
     .b-on { background: #f9e79f; color: #7d6608; }
     .b-off, .b-ashore { background: #d5f5e3; color: #186a3b; }
     .b-none { background: #e5e8eb; color: #566573; }
+    .role-signon { background: #d5f5e3; color: #186a3b; }
+    .role-signoff { background: #fdebd0; color: #7e5109; }
+    .role-upcoming { background: #d6eaf8; color: #1b4f72; }
+    .role-archived, .role-finished { background: #e5e8eb; color: #566573; }
     .b-withdrawn { background: #e8daef; color: #5b2c6f; }
     .b-late, .b-flag { background: #fadbd8; color: #922b21; }
     .counts { display: flex; gap: 10px; flex-wrap: wrap; margin: 6px 0 10px; }
@@ -131,8 +135,37 @@ async function render() {
 
 // ---------------- sessions ----------------
 
-function shareUrl(s) {
-    return new URL(EventId.href('signon.html'), location.href).href + `#s=${s.sid}&code=${s.code}`;
+const ROLE = { signon: 'Sign-on session', signoff: 'Sign-off only', upcoming: 'Upcoming', archived: 'Archived',
+               finished: 'Finished (staff sign-off only)' };
+
+// the event's one sign-on link and code, used for every session (and printed on the poster)
+function linkCard() {
+    const out = h('div');
+    const copy = h('button', { class: 'small secondary', onclick: async () => {
+        try { await navigator.clipboard.writeText(info.link); copy.textContent = 'Copied'; } catch (e) { copy.textContent = 'Copy failed'; }
+    } }, 'Copy link');
+    const change = once(async () => {
+        const code = window.prompt('New sign-on code: 4 to 8 digits, or leave blank for a random one.\n' +
+                                   'Printed posters and links already shared will stop working.', '');
+        if (code === null) return;
+        const r = await call('/code', { code });
+        if (!r.ok) return out.replaceChildren(msg('err', r.data.error || 'Error'));
+        sessionsView(`Sign-on code changed to ${r.data.code}.`);
+    });
+    const poster = once(async () => {
+        const r = await fetch(`${API}/poster.pdf`, { headers: { 'X-Admin-Password': password }, cache: 'no-store' });
+        if (!r.ok) return out.replaceChildren(msg('err', 'Poster download failed'));
+        const a = h('a', { href: URL.createObjectURL(await r.blob()), download: 'signon-poster.pdf' });
+        document.body.appendChild(a); a.click(); a.remove();
+    });
+    return h('div', { class: 'card' }, h('h2', {}, 'Sign-on link'),
+        h('div', { class: 'muted' }, 'One link and code for every session: put the poster on the clubhouse wall and share the ' +
+                                     'link. It always goes to the session taking sign-ons. The code is on the poster, so it ' +
+                                     'only keeps out people who have never seen it.'),
+        h('div', { class: 'row' }, 'Code ', h('span', { class: 'code' }, info.code),
+          h('button', { class: 'small secondary', onclick: change }, 'Change code'),
+          h('button', { class: 'small', onclick: poster }, 'Download poster (PDF)')),
+        h('div', { class: 'row' }, h('span', { class: 'share' }, info.link), copy), out);
 }
 
 async function sessionsView(note) {
@@ -150,13 +183,15 @@ async function sessionsView(note) {
     const period = h('select', {}, ['AM', 'PM', 'other'].map(p => h('option', { value: p, selected: p === sugPeriod }, p)));
     const opens = h('input', { type: 'time' }), closes = h('input', { type: 'time' }), due = h('input', { type: 'time' });
     const label = h('input', { placeholder: 'Label (optional)', maxlength: 60 });
-    const codeIn = h('input', { placeholder: 'Code (optional, 4-8 digits)', inputmode: 'numeric', maxlength: 8, size: 22,
-                                title: 'Leave blank for a random 4-digit code' });
     const warn = h('div');
+    // one session takes sign-ons at a time: the newest that has opened
+    const current = (info.sessions || []).find(x => x.role === 'signon' && x.phase === 'open');
     const check = () => {
         const past = date.value < SignonUtil.todayIn(tz) ||
             (date.value === SignonUtil.todayIn(tz) && closes.value && closes.value <= SignonUtil.nowHHMMIn(tz));
-        warn.replaceChildren(past ? msg('warn', 'Sign-on for this session would already be closed (only sign-off would work).') : '');
+        warn.replaceChildren(past ? msg('warn', 'Sign-on for this session would already be closed (only sign-off would work).') : '',
+            current ? msg('info', `When this session opens it takes over sign-on from ${current.label} ` +
+                                  '(sailors still out from it can still sign off).') : '');
     };
     const setDefaults = () => { const x = d[period.value] || d.AM; [opens.value, closes.value, due.value] = x; check(); };
     period.onchange = setDefaults;
@@ -165,8 +200,7 @@ async function sessionsView(note) {
     const out = h('div');
     const create = async () => {
         const r = await call('/sessions/create', { local_date: date.value, period: period.value, opens: opens.value,
-                                                   closes: closes.value, due: due.value, label: label.value,
-                                                   code: codeIn.value });
+                                                   closes: closes.value, due: due.value, label: label.value });
         if (!r.ok) return out.replaceChildren(msg('err', r.data.error || 'Error'));
         sessionsView(`Created ${r.data.label}.`);
     };
@@ -175,8 +209,9 @@ async function sessionsView(note) {
         info.enabled ? '' : msg('warn', 'Sign-on is switched OFF for this event, so sailors can\'t use it yet. ' +
                                         'Switch it on in the event settings on the Manage page.'),
         note ? msg('ok', note) : '',
+        linkCard(),
         h('div', { class: 'card' }, h('h2', {}, 'New session'),
-          h('div', { class: 'row' }, date, period, label, codeIn),
+          h('div', { class: 'row' }, date, period, label),
           h('div', { class: 'row' }, 'Sign-on opens', opens, 'closes', closes, 'due ashore', due,
             h('span', { class: 'muted' }, `(${tz})`)),
           warn, h('div', { class: 'row' }, h('button', { onclick: once(create) }, 'Create session')), out),
@@ -192,26 +227,18 @@ function sessionCard(s) {
         if (!r.ok) return out.replaceChildren(msg('err', r.data.error || 'Error'));
         sessionsView();
     };
-    const copy = h('button', { class: 'small secondary', onclick: async () => {
-        try { await navigator.clipboard.writeText(shareUrl(s)); copy.textContent = 'Copied'; } catch (e) { copy.textContent = 'Copy failed'; }
-    } }, 'Copy link');
     const reason = h('input', { placeholder: 'Reason (needed if sailors are still out)', size: 34 });
     return h('div', { class: 'card' },
         h('div', { class: 'row', style: 'justify-content:space-between' },
-          h('h2', { style: 'margin:0' }, `${s.label}`, ' ', h('span', { class: 'muted' }, `${SignonUtil.fmtDay(s.local_date)} · ${s.phase}`)),
+          h('h2', { style: 'margin:0' }, `${s.label}`, ' ', h('span', { class: 'muted' }, SignonUtil.fmtDay(s.local_date)), ' ',
+            h('span', { class: `badge role-${s.role}` }, s.role === 'signon' ? (s.phase === 'open' ? 'Taking sign-ons' : 'Sign-on closed, sign-off open')
+                                                                             : ROLE[s.role] || s.role)),
           h('button', { onclick: () => { boardSid = s.sid; render(); } }, 'Open board')),
         h('div', { class: 'muted' }, `Sign-on ${s.opens_local}–${s.closes_local}, due ashore ${s.due_local} (${s.tz}). `,
           `On: ${c.on || 0}, off: ${(c.off || 0) + (c.ashore || 0)}, not signed on: ${c.none || 0}`),
         s.archived ? h('div', { class: 'row' }, msg('info', `Archived${s.archive_reason ? ': ' + s.archive_reason : ''}`),
                        h('button', { class: 'small secondary', onclick: once(() => act('unarchive')) }, 'Unarchive')) :
         h('div', {},
-          h('div', { class: 'row' }, 'Code ', h('span', { class: 'code' }, s.code),
-            h('button', { class: 'small secondary', onclick: once(() => {
-                const code = window.prompt('New code: 4 to 8 digits, or leave blank for a random one. ' +
-                                           'The old code and link stop working.', '');
-                if (code !== null) return act('update', { new_code: true, code });
-            }) }, 'New code')),
-          h('div', { class: 'row' }, h('span', { class: 'share' }, shareUrl(s)), copy),
           h('div', { class: 'row' }, reason,
             h('button', { class: 'small secondary', onclick: once(() => act('archive', { reason: reason.value })) }, 'Archive'),
             (c.on || c.off || c.ashore || c.withdrawn) ? '' :

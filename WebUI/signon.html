@@ -7,22 +7,18 @@
 <title>Sign On</title>
 <link rel="icon" href="favicon.svg">
 <script>
-// the session code comes in the address fragment (#s=<session>&code=<code>), which is
-// never sent to the server; keep it for this tab and take it out of the address bar
-// a kiosk link (#kiosk=<key>, for a shared tablet) is kept on the device
+// the event's sign-on code comes in the link (?code=, e.g. from the poster's QR code, or
+// #code=) and a kiosk key in #kiosk=; both are taken out of the address bar straight away
+// (before event-id.js rewrites the address), keeping anything else in it
 (function () {
-    const f = new URLSearchParams(location.hash.slice(1));
-    if (f.get('kiosk')) {
-        // kept in memory until the page knows its event, then stored for that event
-        window.signonKioskFromLink = f.get('kiosk');
-        history.replaceState(history.state, '', location.pathname + location.search);
-    }
-    if (f.get('code') || f.get('s')) {
-        try {
-            sessionStorage.setItem('signonLink', JSON.stringify({ s: f.get('s') || '', code: f.get('code') || '',
-                                                                  path: location.pathname }));
-        } catch (e) { /* storage off */ }
-        history.replaceState(history.state, '', location.pathname + location.search);
+    const q = new URLSearchParams(location.search), f = new URLSearchParams(location.hash.slice(1));
+    if (f.get('kiosk')) window.signonKioskFromLink = f.get('kiosk');
+    const code = (q.get('code') || f.get('code') || '').replace(/\D/g, '');
+    if (code) window.signonCodeFromLink = code;
+    if (q.has('code') || location.hash) {
+        q.delete('code');
+        const qs = q.toString();
+        history.replaceState(history.state, '', location.pathname + (qs ? '?' + qs : ''));
     }
 })();
 </script>
@@ -100,12 +96,15 @@ const { h, api, fmtTime, STATE_LABEL, sailOptions, foldSail } = SignonUtil;
 const API = `/api/event/${EVENT_ID}/signon`;
 const main = document.getElementById('main');
 
-let link = {};
-try { link = JSON.parse(sessionStorage.getItem('signonLink') || '{}'); } catch (e) { /* none */ }
-let sessions = [], session = null, code = '', roster = [], tz = 'Australia/Sydney';
-const codeKey = sid => `signonCode_${EVENT_ID}_${sid}`;
+let pageStatus = null, code = '', roster = [], tz = 'Australia/Sydney';
+// the event's code, kept on the phone (a wrong code asks again; "Forget code" clears it)
+const codeKey = `signonCode_${EVENT_ID}`;
+if (EVENT_ID && window.signonCodeFromLink) {
+    try { localStorage.setItem(codeKey, window.signonCodeFromLink); } catch (e) { /* */ }
+}
+code = (EVENT_ID && (window.signonCodeFromLink || localStorage.getItem(codeKey))) || '';
 const meKey = `signonMe_${EVENT_ID}`;
-const actedKey = sid => `signonActed_${EVENT_ID}_${sid}`;
+const actedKey = () => `signonActed_${EVENT_ID}_${pageStatus && pageStatus.signon ? pageStatus.signon.sid : 'none'}`;
 // kiosk: a shared tablet; no code, no "remember me", back to an empty search after each use
 const kioskKey = `signonKiosk_${EVENT_ID}`;
 if (EVENT_ID && window.signonKioskFromLink) {
@@ -168,68 +167,76 @@ async function loadSessions() {
     }
     if (!r.ok) return show(msg('err', r.data.error || 'Sign-on is not available.'));
     tz = r.data.timezone || tz;
-    sessions = r.data.sessions || [];
-    if (!sessions.length) return show(msg('warn', 'No sign-on session is open now.'),
-                                      h('button', { class: 'btn secondary', onclick: loadSessions }, 'Check again'));
-    session = (!kiosk && sessions.find(s => s.sid === link.s)) || sessions.find(s => s.phase === 'open')
-        || [...sessions].reverse().find(s => s.phase === 'closed') || sessions[0];
-    code = (link.s === session.sid && link.code) || sessionStorage.getItem(codeKey(session.sid)) || '';
-    pickSession();
-}
-
-function sessionLine() {
-    const s = session;
-    const when = s.phase === 'open' ? `sign-on open until ${s.closes_local}`
-        : s.phase === 'closed' ? 'sign-on closed, sign off when ashore'
-        : `sign-on opens at ${s.opens_local}`;
-    const el = document.getElementById('sessionLine');
-    el.replaceChildren();
-    if (sessions.length > 1) {
-        const sel = h('select', { 'aria-label': 'Session', onchange: () => {
-            session = sessions.find(x => x.sid === sel.value);
-            code = sessionStorage.getItem(codeKey(session.sid)) || (link.s === session.sid ? link.code : '');
-            pickSession();
-        } }, sessions.map(x => h('option', { value: x.sid, selected: x.sid === session.sid }, x.label)));
-        el.append(sel, h('div', { style: 'margin-top:6px' }, when));
-    } else {
-        el.append(`${s.label}: ${when}`);
-    }
-}
-
-function pickSession() {
+    pageStatus = r.data;
     sessionLine();
+    if (!pageStatus.signon && !pageStatus.signoff.length) {
+        const n = pageStatus.next;
+        return show(msg('warn', n ? `Sign-on for ${n.label} opens at ${n.opens_local}.` : 'No sign-on session is open now.'),
+                    h('button', { class: 'btn secondary', onclick: loadSessions }, 'Check again'));
+    }
     if (code || kiosk) return loadRoster();
     askCode();
+}
+
+// the session taking sign-ons, and older ones still taking sign-offs
+function sessionLine() {
+    const s = pageStatus.signon, el = document.getElementById('sessionLine');
+    const parts = [];
+    if (s) parts.push(`${s.label}: ` + (s.open ? `sign-on open until ${s.closes_local}` : 'sign-on closed, sign off when ashore'));
+    else if (pageStatus.next) parts.push(`Next: ${pageStatus.next.label}, sign-on opens at ${pageStatus.next.opens_local}`);
+    if (pageStatus.signoff.length) parts.push(`Sign off still open for ${pageStatus.signoff.map(x => x.label).join(', ')}`);
+    el.replaceChildren(...parts.map(t => h('div', {}, t)));
 }
 
 function askCode(error) {
     const inp = h('input', { inputmode: 'numeric', autocomplete: 'one-time-code', maxlength: 8, pattern: '[0-9]*',
                              placeholder: 'Sign-on code', 'aria-label': 'Sign-on code' });
-    const go = () => { code = inp.value.replace(/\D/g, ''); if (code.length >= 4) loadRoster(); };
+    const go = () => {
+        code = inp.value.replace(/\D/g, '');
+        if (code.length < 4) return;
+        try { localStorage.setItem(codeKey, code); } catch (e) { /* */ }
+        loadRoster();
+    };
     inp.addEventListener('keydown', e => { if (e.key === 'Enter') go(); });
     show(error ? msg('err', error) : null,
-         h('div', { class: 'card stack' }, h('div', {}, 'Enter the sign-on code from the event message.'), inp,
+         h('div', { class: 'card stack' }, h('div', {}, 'Enter the sign-on code (on the sign-on poster or in the event message).'), inp,
            h('button', { class: 'btn', onclick: go }, 'Continue')));
     inp.focus();
 }
 
+function forgetCode() {
+    code = '';
+    try { localStorage.removeItem(codeKey); } catch (e) { /* */ }
+    askCode();
+}
+
+// a refused code (403) asks again; too many tries (429) just says so, keeping the code
+function refused(r) {
+    if (r.status === 403 && kiosk) { kioskRevoked(); return true; }
+    if (r.status === 403 && /code/i.test(r.data.error || '')) {
+        code = '';
+        try { localStorage.removeItem(codeKey); } catch (e) { /* */ }
+        askCode('Wrong code, check the sign-on poster or the event message.');
+        return true;
+    }
+    if (r.status === 429) { show(msg('err', r.data.error || 'Too many tries, wait a few minutes.')); return true; }
+    return false;
+}
+
 async function loadRoster() {
     show(msg('info', 'Loading sailors…'));
-    // a reply for a session or screen the sailor has since left is dropped
-    const gen = viewGen, sid = session.sid, sentCode = code;
+    // a reply for a screen the sailor has since left is dropped
+    const gen = viewGen, sentCode = code;
     let r;
     try {
-        r = await api(`${API}/s/${encodeURIComponent(sid)}/roster`, { headers: auth() });
+        r = await api(`${API}/roster`, { headers: auth() });
     } catch (e) {
         if (gen !== viewGen) return;
         return show(msg('err', 'No connection.'), h('button', { class: 'btn', onclick: loadRoster }, 'Try again'));
     }
-    if (gen !== viewGen || sid !== session.sid || sentCode !== code) return;
-    if (r.status === 403 && kiosk) return kioskRevoked();
-    if (r.status === 403) { sessionStorage.removeItem(codeKey(session.sid)); code = ''; return askCode('Wrong code, check the event message.'); }
+    if (gen !== viewGen || sentCode !== code) return;
+    if (refused(r)) return;
     if (!r.ok) return show(msg('err', r.data.error || 'Sign-on not available.'));
-    try { sessionStorage.setItem(codeKey(session.sid), code); } catch (e) { /* */ }
-    session = { ...session, ...r.data.session };
     roster = r.data.sailors || [];
     searchView();
 }
@@ -248,7 +255,8 @@ function searchView(q = '') {
     const render = () => {
         const list = roster.filter(s => SignonUtil.matches(s, inp.value)).slice(0, 30);
         results.replaceChildren(...list.map(s => h('button', { class: 'row', onclick: () => select(s, inp.value) },
-            h('span', {}, s.name), h('span', { class: 'sail' }, sailOptions(s).slice(0, 3).join(', ')))));
+            h('span', {}, s.name), h('span', { class: 'sail' }, sailOptions(s).slice(0, 3).join(', '),
+                                     s.out_from ? h('div', { style: 'font-size:13px' }, `out from ${s.out_from}`) : ''))));
         if (inp.value.trim() && !list.length)
             results.append(msg('warn', 'No match. Try part of your first or last name, or your sail number. ' +
                                        'Not on the list? Tap New sailor.'));
@@ -262,7 +270,9 @@ function searchView(q = '') {
                       h('button', { class: 'forget', onclick: () => { localStorage.removeItem(meKey); searchView(inp.value); } },
                         'Forget')) : null,
          inp, results,
-         session.phase === 'open' ? h('button', { class: 'btn secondary newbtn', onclick: () => newSailorView(inp.value) }, 'New sailor') : null);
+         pageStatus.signon && pageStatus.signon.open
+             ? h('button', { class: 'btn secondary newbtn', onclick: () => newSailorView(inp.value) }, 'New sailor') : null,
+         kiosk ? null : h('button', { class: 'forget', style: 'margin-top:10px', onclick: forgetCode }, 'Forget code'));
     render();
     inp.focus();
 }
@@ -289,7 +299,7 @@ function newSailorView(q, error, existing) {
         status.replaceChildren(msg('info', 'Sending…'));
         let r;
         try {
-            r = await api(`${API}/s/${encodeURIComponent(session.sid)}/register`, { method: 'POST', headers: auth(), body });
+            r = await api(`${API}/register`, { method: 'POST', headers: auth(), body });
         } catch (e) {
             if (gen !== viewGen) return;
             add.disabled = false;
@@ -297,11 +307,8 @@ function newSailorView(q, error, existing) {
         }
         if (gen !== viewGen) return;
         add.disabled = false;
-        if (r.status === 403 && kiosk && /kiosk/.test(r.data.error || '')) return kioskRevoked();
-        if (r.status === 403 && !kiosk && /code/i.test(r.data.error || '')) {
-            sessionStorage.removeItem(codeKey(session.sid)); code = '';
-            return askCode('The sign-on code has changed, check the event message.');
-        }
+        if ((r.status === 403 && (kiosk ? /kiosk/ : /code/i).test(r.data.error || '')) || r.status === 429 && /code/i.test(r.data.error || ''))
+            return refused(r);
         if (r.status === 409 && r.data.existing) {
             // someone of that name is on the list already: offer them first
             return status.replaceChildren(h('div', { class: 'stack' }, msg('warn', `${r.data.error}. Is this you?`),
@@ -326,7 +333,7 @@ function newSailorView(q, error, existing) {
 }
 
 function actedFor() {
-    try { return JSON.parse(localStorage.getItem(actedKey(session.sid)) || '[]'); } catch (e) { return []; }
+    try { return JSON.parse(localStorage.getItem(actedKey()) || '[]'); } catch (e) { return []; }
 }
 
 async function select(sailor, q) {
@@ -375,25 +382,34 @@ async function cardView(sailor, q) {
          h('button', { class: 'btn secondary', onclick: () => searchView(q) }, 'Back'));
     let r;
     try {
-        r = await api(`${API}/s/${encodeURIComponent(session.sid)}/sailor/${encodeURIComponent(sailor.id)}`,
-                      { headers: auth() });
+        r = await api(`${API}/sailor/${encodeURIComponent(sailor.id)}`, { headers: auth() });
     } catch (e) { r = null; }
+    if (r && !r.ok && refused(r)) return;
     const st = r && r.ok ? r.data : null;
-    stateEl.textContent = st ? `${STATE_LABEL[st.state] || st.state}${st.ts ? ' at ' + fmtTime(st.ts, session.tz || tz) : ''}`
-                             : 'Couldn\'t check your status (no connection).';
-    if (st && st.withdrawn && st.state !== 'on') {
+    const sTz = (pageStatus.signon && pageStatus.signon.tz) || tz;
+    const still = st ? st.still_on : [];
+    stateEl.replaceChildren(!st ? 'Couldn\'t check your status (no connection).'
+        : `${STATE_LABEL[st.state] || st.state}${st.ts ? ' at ' + fmtTime(st.ts, sTz) : ''}`,
+        ...still.map(x => h('div', { style: 'color:#b9770e;font-weight:600' },
+                            `Still signed on from ${x.label} (since ${fmtTime(x.ts, sTz)})`)));
+    if (st && st.withdrawn && st.state !== 'on' && !still.length) {
         status.append(msg('warn', 'You are marked as withdrawn. See the race office.'));
         return;
     }
-    canOn = session.phase === 'open' && !(st && st.state === 'on');
+    const out = st && (st.state === 'on' || still.length);
+    canOn = !!(st && st.signon_open && st.state !== 'on' && !st.withdrawn);
     if (!canOn) picker.el.remove();
     picker.draw();
-    offBtn.disabled = session.phase === 'upcoming' || (st && ['off', 'ashore'].includes(st.state));
+    // signing off: if on anywhere, or (as before) from the sign-on session's list without signing on
+    offBtn.disabled = !st || !(out || (pageStatus.signon && st.on_list && !['off', 'ashore', 'withdrawn'].includes(st.state)));
     // the expected action is the big one
-    (st && st.state === 'on' ? offBtn : onBtn).parentNode.prepend(st && st.state === 'on' ? offBtn : onBtn);
-    if (session.phase === 'upcoming') status.append(msg('info', `Sign-on opens at ${session.opens_local}.`));
-    else if (session.phase === 'closed' && !(st && st.state === 'on'))
-        status.append(msg('info', `Sign-on closed at ${session.closes_local}. Late? See the race office.`));
+    (out ? offBtn : onBtn).parentNode.prepend(out ? offBtn : onBtn);
+    const s = pageStatus.signon;
+    if (st && !st.signon_open && !out) {
+        status.append(msg('info', !s ? (pageStatus.next ? `Sign-on opens at ${pageStatus.next.opens_local}.` : 'No sign-on session open now.')
+            : !st.on_list ? 'Not on this session\'s list, see the race office.'
+            : `Sign-on closed at ${s.closes_local}. Late? See the race office.`));
+    }
 }
 
 async function submit(sailor, action, status, buttons, q, sail) {
@@ -408,7 +424,7 @@ async function submit(sailor, action, status, buttons, q, sail) {
         status.replaceChildren(msg('info', 'Sending…'));
         let r;
         try {
-            r = await api(`${API}/s/${encodeURIComponent(session.sid)}/action`, {
+            r = await api(`${API}/action`, {
                 method: 'POST', headers: auth(),
                 body: { sailor_id: sailor.id, action, request_id: requestId, device: device(),
                         sail_number: action === 'on' ? sail : undefined } });
@@ -427,8 +443,7 @@ async function submit(sailor, action, status, buttons, q, sail) {
         if (gen !== viewGen) return;
         pendingAction = false;
         if (!r.ok) {
-            if (r.status === 403 && kiosk) return kioskRevoked();
-            if (r.status === 403) { sessionStorage.removeItem(codeKey(session.sid)); code = ''; return askCode('The sign-on code has changed, check the event message.'); }
+            if ((r.status === 403 && (kiosk || /code/i.test(r.data.error || ''))) || r.status === 429) return refused(r);
             status.replaceChildren(msg('err', r.data.error || 'Not accepted.'));
             buttons.forEach(b => { b.disabled = false; });
             return;
@@ -440,7 +455,7 @@ async function submit(sailor, action, status, buttons, q, sail) {
         if (!kiosk) {
             const acted = actedFor().filter(x => x.id !== sailor.id);
             acted.push({ id: sailor.id, name: sailor.name });
-            try { localStorage.setItem(actedKey(session.sid), JSON.stringify(acted)); } catch (e) { /* */ }
+            try { localStorage.setItem(actedKey(), JSON.stringify(acted)); } catch (e) { /* */ }
         }
         doneView(sailor, r.data);
     };
@@ -458,7 +473,8 @@ function doneView(sailor, res) {
            h('div', { class: 'tick' }, '✓'),
            h('div', { class: 'big' }, on ? 'Signed ON' : 'Signed OFF'),
            h('div', { class: 'who' }, sailor.name, ' ', h('span', { class: 'sail' }, res.sail_number || '')),
-           h('div', { class: 'meta' }, `${session.label} at ${fmtTime(res.ts, session.tz || tz)}`,
+           h('div', { class: 'meta' }, `${(res.sessions || []).map(x => x.label).join(', ')} at ` +
+                                       fmtTime(res.ts, (pageStatus.signon && pageStatus.signon.tz) || tz),
              res.late ? ' (late)' : '', h('br'), 'Receipt ', h('span', { class: 'receipt' }, res.receipt)),
            kiosk ? null : h('label', { class: 'check' }, cb, 'Remember me on this phone')),
          h('button', { class: 'btn secondary', onclick: () => searchView('') }, kiosk ? 'Next person' : 'Done'));

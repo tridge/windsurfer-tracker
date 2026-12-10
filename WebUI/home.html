@@ -170,15 +170,14 @@ async function init() {
         nav.appendChild(a);
         try {
             const r = await SignonUtil.api(`/api/event/${EVENT_ID}/signon`);
-            const sessions = (r.data.sessions || []).filter(s => s.phase !== 'archived');
-            const sub = a.querySelector('.sub');
-            if (!r.ok || !sessions.length) {
+            // the session taking sign-ons, older ones still taking sign-offs, or the next one
+            const st = r.data || {}, s = st.signon, sub = a.querySelector('.sub');
+            if (!r.ok || (!s && !(st.signoff || []).length)) {
                 a.classList.add('disabled');
-                sub.textContent = r.ok ? 'No sign-on session open now' : 'Sign-on not available';
+                sub.textContent = !r.ok ? 'Sign-on not available'
+                    : st.next ? `${st.next.label}: opens ${st.next.opens_local}` : 'No sign-on session open now';
             } else {
-                const s = sessions.find(x => x.phase === 'open') || sessions[0];
-                sub.textContent = s.phase === 'open' ? `${s.label}: open until ${s.closes_local}`
-                    : s.phase === 'upcoming' ? `${s.label}: opens ${s.opens_local}` : `${s.label}: sign off`;
+                sub.textContent = s && s.open ? `${s.label}: open until ${s.closes_local}` : 'Sign off when ashore';
             }
         } catch (e) {
             a.querySelector('.sub').textContent = 'No connection, tap to try';
