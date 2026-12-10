@@ -221,10 +221,70 @@ def validate_course(course) -> str | None:
     return None
 
 
-def private_bin_path(data_dir: Path, eid: int) -> Path:
-    """Recycle bin for an event: outside the public web tree, <static>/../private/<eid>/
+def private_event_dir(data_dir: Path, eid: int) -> Path:
+    """An event's private files: outside the public web tree, <static>/../private/<eid>/
     (resolved first, so a relative static dir such as "." still lands outside it)."""
-    return data_dir.resolve().parent.parent / "private" / str(eid) / "deleted_courses.json"
+    return data_dir.resolve().parent.parent / "private" / str(eid)
+
+
+def private_bin_path(data_dir: Path, eid: int) -> Path:
+    """Recycle bin for an event, in its private dir."""
+    return private_event_dir(data_dir, eid) / "deleted_courses.json"
+
+
+# registration data (contact details), and any copy or temp file of it
+REGISTRATION_FILE_RE = re.compile(r'^registrations.*\.(jsonl|tmp)', re.IGNORECASE)
+
+
+def _private_dir(d: Path) -> Path:
+    d.mkdir(parents=True, exist_ok=True)
+    os.chmod(d, 0o700)
+    return d
+
+
+def registrations_file(tracker, name: str = 'registrations.jsonl') -> Path:
+    """A registrations file (contact details) for the tracker's event, in its private dir."""
+    return _private_dir(private_event_dir(tracker.data_dir, tracker.eid)) / name
+
+
+def migrate_public_registrations(data_dir: Path, eid: int) -> list[str]:
+    """Move registration files left in an event's (public) data dir by an earlier
+    version into its private dir. Each is first made unreadable to other users, then
+    copied to a new private file and only then removed; one that clashes with an
+    existing private file is kept beside it as <name>.legacy-<unique>. Returns the
+    names still left in the public dir (after logging why)."""
+    import tempfile
+    try:
+        names = sorted(f.name for f in data_dir.iterdir() if f.is_file() and REGISTRATION_FILE_RE.match(f.name))
+    except FileNotFoundError:
+        return []
+    left = []
+    for name in names:
+        src = data_dir / name
+        try:
+            os.chmod(src, 0o600)
+            priv = _private_dir(private_event_dir(data_dir, eid))
+            fd, tmp = tempfile.mkstemp(dir=str(priv), prefix=f".{name}.")
+            try:
+                with os.fdopen(fd, 'wb') as f, open(src, 'rb') as inp:
+                    shutil.copyfileobj(inp, f)
+                    f.flush()
+                    os.fsync(f.fileno())
+                dst = priv / name
+                if dst.exists():
+                    fd2, legacy = tempfile.mkstemp(dir=str(priv), prefix=f"{name}.legacy-")
+                    os.close(fd2)
+                    dst = Path(legacy)
+                os.replace(tmp, dst)
+            except BaseException:
+                Path(tmp).unlink(missing_ok=True)
+                raise
+            src.unlink()
+            log(f"[EVENT {eid}] Moved {name} out of the public data dir to private/{eid}/{dst.name}")
+        except Exception as e:
+            left.append(name)
+            log(f"[EVENT {eid}] ERROR: {name} is still in the public data dir {data_dir}: {e}")
+    return left
 
 
 def normalize_bin(entries) -> tuple[list[dict], bool]:
@@ -3254,6 +3314,11 @@ class AdminHTTPHandler(BaseHTTPRequestHandler):
                     self._send_json({"error": "Not found"}, 404)
                     return
 
+            # private files that an earlier version left in event dirs are never served
+            if REGISTRATION_FILE_RE.match(filepath.name):
+                self._send_json({"error": "Not found"}, 404)
+                return
+
             if filepath.exists() and filepath.is_file():
                 # Determine content type
                 ext = filepath.suffix.lower()
@@ -3603,7 +3668,7 @@ class AdminHTTPHandler(BaseHTTPRequestHandler):
             if not tracker:
                 self._send_json({"registrations": []})
                 return
-            reg_file = tracker.data_dir / 'registrations.jsonl'
+            reg_file = registrations_file(tracker)
             registrations = []
             if reg_file.exists():
                 with open(reg_file, 'r') as f:
@@ -3635,7 +3700,7 @@ class AdminHTTPHandler(BaseHTTPRequestHandler):
             if not tracker:
                 self._send_json({"registrations": []})
                 return
-            reg_file = tracker.data_dir / 'registrations.jsonl'
+            reg_file = registrations_file(tracker)
             registrations = []
             if reg_file.exists():
                 with open(reg_file, 'r') as f:
@@ -4133,7 +4198,7 @@ class AdminHTTPHandler(BaseHTTPRequestHandler):
                 self._send_json({"error": "Could not get event tracker"}, 500)
                 return
 
-            reg_file = tracker.data_dir / 'registrations.jsonl'
+            reg_file = registrations_file(tracker)
             if not reg_file.exists():
                 self._send_json({"error": "Registration not found"}, 404)
                 return
@@ -4886,7 +4951,7 @@ class AdminHTTPHandler(BaseHTTPRequestHandler):
             origin = self.headers.get('Origin', '')
             page_url = origin  # fallback; may be empty
 
-        reg_file = tracker.data_dir / 'registrations.jsonl'
+        reg_file = registrations_file(tracker)
 
         # Build new entry from submitted data
         new_entry = {
@@ -5004,7 +5069,7 @@ class AdminHTTPHandler(BaseHTTPRequestHandler):
             self._send_json({"error": "Could not get event tracker"}, 500)
             return
 
-        reg_file = tracker.data_dir / 'registrations.jsonl'
+        reg_file = registrations_file(tracker)
         if not reg_file.exists():
             self._send_json({"error": "Registration not found"}, 404)
             return
@@ -5241,7 +5306,7 @@ class AdminHTTPHandler(BaseHTTPRequestHandler):
             if not tracker:
                 self._send_json({"error": "Could not get event tracker"}, 500)
                 return
-            reg_file = tracker.data_dir / 'registrations.jsonl'
+            reg_file = registrations_file(tracker)
             if not reg_file.exists():
                 self._send_json({"error": "No registrations found"}, 404)
                 return
@@ -5264,7 +5329,7 @@ class AdminHTTPHandler(BaseHTTPRequestHandler):
                     entries.append(entry)
             if removed_entries:
                 # Append to deleted log
-                deleted_file = tracker.data_dir / 'registrations_deleted.jsonl'
+                deleted_file = registrations_file(tracker, 'registrations_deleted.jsonl')
                 with open(deleted_file, 'a') as f:
                     for entry in removed_entries:
                         f.write(json.dumps(entry) + '\n')
@@ -6544,6 +6609,12 @@ def run_server(port: int, http_port: int | None = None,
                 migrate_public_bin_files(_dd, private_bin_path(_dd, int(_eid)), int(_eid))
         except Exception as e:
             log(f"[EVENT {_eid}] Recycle bin migration failed: {e}")
+
+    # registration data left in the public event dirs by an earlier version moves out
+    # of the web tree: every event dir, configured or not
+    for _d in sorted(static_dir.iterdir()) if static_dir.is_dir() else []:
+        if _d.is_dir() and _d.name.isdigit():
+            migrate_public_registrations(_d, int(_d.name))
 
     # Update postfix virtual aliases from event admin_emails
     try:
