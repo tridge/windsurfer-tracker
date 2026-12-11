@@ -799,10 +799,17 @@
             }
             const attempt = ++loginGen;
 
-            // Test the password; the page only takes it on once the server accepts it
-            fetch(`${API_BASE}/api/manage/events`, {
-                headers: { 'X-Manager-Password': pw }
-            })
+            // Test the password; the page only takes it on once the server accepts it (the
+            // server briefly refuses every login from an address after a wrong one: 429, wait it out)
+            const test = async () => {
+                for (let i = 0; ; i++) {
+                    const r = await fetch(`${API_BASE}/api/manage/events`, { headers: { 'X-Manager-Password': pw } });
+                    if (r.status !== 429 || i >= 2) return r;
+                    if (attempt === loginGen) showLoginError('Checking… (a wrong try a moment ago: waiting a few seconds)');
+                    await new Promise(res => setTimeout(res, 5500));
+                }
+            };
+            test()
             .then(response => {
                 if (attempt !== loginGen) return;    // a newer attempt (e.g. typed during a restore) decides
                 if (response.ok) {
@@ -814,6 +821,7 @@
                     const tab = sessionStorage.getItem('manageTab');
                     showTab(Object.prototype.hasOwnProperty.call(TABS, tab) ? tab : 'events');
                 } else {
+                    if (response.status === 429) { showLoginError('Too many tries, wait a few seconds and try again'); return; }
                     sessionStorage.removeItem('managerPassword');
                     showLoginError(saved ? 'Please log in again' : 'Invalid manager password');
                 }

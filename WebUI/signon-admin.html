@@ -94,8 +94,14 @@ const once = fn => async ev => {
 const badge = (state) => h('span', { class: `badge b-${state}` }, STATE_LABEL[state] || state);
 
 async function call(path, body) {
-    const r = await api(API + path, { method: body === undefined ? 'GET' : 'POST',
-                                      headers: { 'X-Admin-Password': password }, body });
+    const req = () => api(API + path, { method: body === undefined ? 'GET' : 'POST',
+                                        headers: { 'X-Admin-Password': password }, body });
+    let r = await req();
+    // the server briefly refuses every login from an address after a wrong one: wait it out
+    for (let i = 0; i < 2 && r.status === 429; i++) {
+        await new Promise(res => setTimeout(res, 5500));
+        r = await req();
+    }
     if (r.status === 401) { password = ''; localStorage.removeItem(pwKey); login('Wrong password.'); throw new Error('unauthorized'); }
     return r;
 }

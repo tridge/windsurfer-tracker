@@ -3147,6 +3147,8 @@ class AdminHTTPHandler(BaseHTTPRequestHandler):
 
         if parts[:1] == ['admin']:
             # contact details are behind this: never with an empty event password
+            if self._auth_blocked():
+                return self._signon_send({"error": "Too many tries, wait a few seconds"}, 429)
             if not event.get('admin_password') or not self._check_event_admin_auth(eid):
                 self._signon_send({"error": "Unauthorized"}, 401)
                 return
@@ -3322,6 +3324,10 @@ class AdminHTTPHandler(BaseHTTPRequestHandler):
             return self._signon_send(r)
         return self._signon_send({"error": "Not found"}, 404)
 
+    def _auth_blocked(self) -> bool:
+        """In the brief block after a wrong admin/manager password from this address."""
+        return is_rate_limited(self._get_client_ip())
+
     def _check_manager_auth(self) -> bool:
         """Check manager password from header with rate limiting."""
         client_ip = self._get_client_ip()
@@ -3461,7 +3467,11 @@ class AdminHTTPHandler(BaseHTTPRequestHandler):
             self._send_json({"events": _event_manager.get_public_events()})
 
         elif path == '/api/manage/events':
-            # Return full event list with details (manager only)
+            # Return full event list with details (manager only; the login check, so 429
+            # during the brief block after a wrong try)
+            if self._auth_blocked():
+                self._send_json({"error": "Too many tries, wait a few seconds"}, 429)
+                return
             if not self._check_manager_auth():
                 self._send_json({"error": "Unauthorized"}, 401)
                 return
@@ -3686,8 +3696,11 @@ class AdminHTTPHandler(BaseHTTPRequestHandler):
                 self._send_json({"courses": {}})
 
         elif subpath == '/auth/check':
-            # Check admin password for this event
-            if self._check_event_admin_auth(eid):
+            # Check admin password for this event (429 during the brief block after a
+            # wrong try, so a page can wait instead of calling a right password wrong)
+            if self._auth_blocked():
+                self._send_json({"authenticated": False, "error": "Too many tries, wait a few seconds"}, 429)
+            elif self._check_event_admin_auth(eid):
                 self._send_json({"authenticated": True})
             else:
                 self._send_json({"authenticated": False}, 401)
