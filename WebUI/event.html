@@ -2384,6 +2384,7 @@
                     updateOrderButtons();
                     updateCourseInfo();
                     updateCourseLengthDisplay();
+                    if (adminMode) updateNamedCourseButtons();
                     alert('Course deleted');
                 }
             } catch (e) {
@@ -2592,12 +2593,16 @@
 
         // the active-course selector: the saved courses, the live one selected (matched by
         // content), or a note when the live course isn't one of them
-        function updateNamedCourseButtons() {
+        function updateNamedCourseButtons(force = false) {
             const sel = document.getElementById('activeCourseSelect');
             if (!sel) return;
             const names = Object.keys(savedCourses).sort();
             const live = courseData && courseData.start ? courseSig(courseData) : null;
             const current = live ? names.find(n => courseSig(savedCourses[n]) === live) : null;
+            // rebuilt only when what it shows changes, and not while it is open (that closes it)
+            const key = JSON.stringify([names.map(n => [n, courseSig(savedCourses[n])]), live]);
+            if (!force && (sel.dataset.key === key || document.activeElement === sel)) return;
+            sel.dataset.key = key;
             sel.innerHTML = '';
             const opt = (value, text, selected, disabled) => {
                 const o = document.createElement('option');
@@ -2613,9 +2618,14 @@
         }
 
         async function setActiveCourse(name) {
+            if (!confirm(`Make "${name}" the active course?`)) return updateNamedCourseButtons(true);
+            // the saved course as it is now (it may have been edited on the Courses page since)
+            await loadSavedCourses();
             const course = savedCourses[name];
-            if (!course) return;
-            if (!confirm(`Make "${name}" the active course?`)) return updateNamedCourseButtons();
+            if (!course) {
+                alert(`The course "${name}" no longer exists`);
+                return updateNamedCourseButtons(true);
+            }
             try {
                 const response = await fetch(`${EVENT_API}/admin/course`, {
                     method: 'POST',
@@ -2631,7 +2641,7 @@
                 alert('Error setting the course: ' + e.message);
             }
             await loadCourse();
-            updateNamedCourseButtons();
+            updateNamedCourseButtons(true);
         }
 
         function clearCourseDisplay() {
@@ -4784,7 +4794,9 @@
         loadCourse();     // Load course
         setInterval(fetchPositions, 3000);   // Poll positions every 3 seconds
         setInterval(loadTrackData, 10000);   // Incremental track update every 10 seconds (uses Range requests)
-        setInterval(loadCourse, 30000);      // Check for course updates every 30 seconds
+        setInterval(() => { loadCourse(); if (adminMode) loadSavedCourses(); }, 30000);   // course (and saved courses) updates
+        // back from the Courses page (restored from the browser's cache): courses may have changed
+        window.addEventListener('pageshow', e => { if (e.persisted) { loadCourse(); if (adminMode) loadSavedCourses(); } });
     </script>
 </body>
 </html>
