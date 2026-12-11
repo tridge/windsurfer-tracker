@@ -370,8 +370,10 @@ async function cardView(sailor, q) {
     const offBtn = h('button', { class: 'btn off', disabled: true }, 'Sign Off');
     const status = h('div');
     let canOn = false;
-    const picker = sailPicker(sailor, () => { onBtn.disabled = !canOn || !foldSail(picker.value()); });
+    // (picking a sail while a tap is being sent must not enable Sign On again)
+    const picker = sailPicker(sailor, () => { onBtn.disabled = !canOn || !foldSail(picker.value()) || !!onBtn.dataset.sending; });
     onBtn.onclick = () => {
+        if (onBtn.dataset.sending) return;
         if (!foldSail(picker.value())) return status.replaceChildren(msg('err', 'Enter your sail number.'));
         submit(sailor, 'on', status, [onBtn, offBtn], q, picker.value());
     };
@@ -420,7 +422,7 @@ async function cardView(sailor, q) {
 async function submit(sailor, action, status, buttons, q, sail) {
     const requestId = SignonUtil.randomId(12);
     const gen = viewGen;
-    buttons.forEach(b => { b.disabled = true; });
+    buttons.forEach(b => { b.disabled = true; b.dataset.sending = '1'; });
     const started = Date.now();
     const attempt = async () => {
         if (gen !== viewGen) return;
@@ -450,7 +452,7 @@ async function submit(sailor, action, status, buttons, q, sail) {
         if (!r.ok) {
             if ((r.status === 403 && (kiosk || /code/i.test(r.data.error || ''))) || r.status === 429) return refused(r);
             status.replaceChildren(msg('err', r.data.error || 'Not accepted.'));
-            buttons.forEach(b => { b.disabled = false; });
+            buttons.forEach(b => { b.disabled = false; delete b.dataset.sending; });
             return;
         }
         if (r.data.sail_number) {

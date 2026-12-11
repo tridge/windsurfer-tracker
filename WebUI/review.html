@@ -500,6 +500,9 @@
                         box.checked = false;
                         return;
                     }
+                    // wrong (changed?): forget it, so it isn't tried, and blocked, every time
+                    adminPassword = '';
+                    localStorage.removeItem(`adminPassword_${EVENT_ID}`);
                 }
                 // Prompt for password
                 const password = await PasswordPrompt.ask('Enter admin password:');
