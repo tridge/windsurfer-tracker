@@ -66,6 +66,7 @@
 </style>
 <script src="slugs.js"></script>
 <script src="js/event-id.js?v=479625f6"></script>
+<script src="js/password-prompt.js?v=9b779871"></script>
 <script src="js/signon-util.js?v=933cc359"></script>
 </head>
 <body>
@@ -109,6 +110,7 @@ async function call(path, body) {
 function login(error) {
     stopBoard();
     const inp = h('input', { type: 'password', placeholder: 'Event admin password', autocomplete: 'current-password' });
+    setTimeout(() => PasswordPrompt.addEye(inp), 0);    // once it is in the page
     const go = async () => { password = inp.value; localStorage.setItem(pwKey, password); start(); };
     inp.addEventListener('keydown', e => { if (e.key === 'Enter') go(); });
     main.replaceChildren(error ? msg('err', error) : '', h('div', { class: 'card row' }, inp, h('button', { onclick: go }, 'Log in')));

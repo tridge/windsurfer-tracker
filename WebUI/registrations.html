@@ -163,6 +163,7 @@
     </style>
     <script src="slugs.js"></script>
     <script src="js/event-id.js?v=479625f6"></script>
+    <script src="js/password-prompt.js?v=9b779871"></script>
 </head>
 <body>
 
@@ -385,7 +386,7 @@
 
     async function loadRegistrations() {
         if (!adminPassword) {
-            adminPassword = prompt('Enter admin password:');
+            adminPassword = await PasswordPrompt.ask('Enter admin password:');
             if (!adminPassword) {
                 document.getElementById('tableBody').innerHTML = `<tr><td colspan="${columns.length}" class="error">Admin password required</td></tr>`;
                 return;

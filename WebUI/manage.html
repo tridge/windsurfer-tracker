@@ -683,6 +683,7 @@
     </div>
 
     <script src="js/utils.js?v=1b6d5619"></script>
+    <script src="js/password-prompt.js?v=9b779871"></script>
     <script src="js/battery_cal.js?v=a78de02a"></script>
     <script>
         const API_BASE = window.location.origin;
@@ -2324,6 +2325,7 @@
         });
         // After a refresh, log straight back in with this tab's saved password
         if (sessionStorage.getItem('managerPassword')) login(sessionStorage.getItem('managerPassword'));
-    </script>
+        PasswordPrompt.addEye(document.getElementById('managerPassword'));
+</script>
 </body>
 </html>

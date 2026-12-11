@@ -566,6 +566,7 @@
     </style>
     <script src="slugs.js"></script>
     <script src="js/event-id.js?v=479625f6"></script>
+    <script src="js/password-prompt.js?v=9b779871"></script>
 </head>
 <body>
     <div id="sidebar">
@@ -1948,7 +1949,7 @@
                 if (courseData) displayCourse(courseData);
             } else {
                 if (!adminPassword) {
-                    adminPassword = prompt('Enter admin password:');
+                    adminPassword = await PasswordPrompt.ask('Enter admin password:');
                     if (!adminPassword) return;
                 }
                 const gen = ++adminGen;
