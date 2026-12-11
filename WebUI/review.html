@@ -6676,11 +6676,8 @@
                 alert('No data to export. Please select at least one user.');
                 return;
             }
-            // a GT06 without a display name is keyed by its tracker id (derived from the IMEI): not exported
-            let unnamed = 0;
             const tracks = data.map(({ userId, name, entries }) => {
-                const rawGt06 = name === userId && (/^G\d+$/.test(userId) || entries.some(e => e.ver === 'gt06'));
-                return { name: rawGt06 ? `Unnamed tracker ${++unnamed}` : name, division: getUserDivision(userId), entries };
+                return { name, division: getUserDivision(userId), entries };
             });
             const meta = {
                 event: (currentEventInfo && currentEventInfo.name) || null,
