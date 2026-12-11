@@ -477,21 +477,39 @@
         // Load per-event admin password
         adminPassword = localStorage.getItem(`adminPassword_${EVENT_ID}`) || '';
 
+        // a newer toggle makes an older one's (possibly slow: the server's brief block after a
+        // wrong password is waited out) answer stale
+        let adminGen = 0;
         async function toggleAdminMode(checked) {
+            const gen = ++adminGen;
+            const box = document.getElementById('admin-mode');
+            box.checked = checked;      // also when called from code
+            const stale = () => gen !== adminGen || !box.checked;
             if (checked) {
-                // Try cached password first
-                if (adminPassword && await PasswordPrompt.checkAdmin(`/api/event/${EVENT_ID}`, adminPassword) === 'ok') {
-                    isAdmin = true;
-                    updateRaceList();
-                    return;
+                // the saved password first: wrong -> ask; couldn't check -> say so (it is kept)
+                if (adminPassword) {
+                    const r = await PasswordPrompt.checkAdmin(`/api/event/${EVENT_ID}`, adminPassword);
+                    if (stale()) return;
+                    if (r === 'ok') {
+                        isAdmin = true;
+                        updateRaceList();
+                        return;
+                    }
+                    if (r === 'error') {
+                        alert('Couldn\'t check the password (no connection?), try again');
+                        box.checked = false;
+                        return;
+                    }
                 }
                 // Prompt for password
                 const password = await PasswordPrompt.ask('Enter admin password:');
+                if (stale()) return;
                 if (!password) {
-                    document.getElementById('admin-mode').checked = false;
+                    box.checked = false;
                     return;
                 }
                 const res = await PasswordPrompt.checkAdmin(`/api/event/${EVENT_ID}`, password);
+                if (stale()) return;
                 if (res === 'ok') {
                     isAdmin = true;
                     adminPassword = password;
@@ -501,10 +519,10 @@
                     alert('Invalid admin password');
                     adminPassword = '';
                     localStorage.removeItem(`adminPassword_${EVENT_ID}`);
-                    document.getElementById('admin-mode').checked = false;
+                    box.checked = false;
                 } else {
                     alert('Couldn\'t check the password (no connection?), try again');
-                    document.getElementById('admin-mode').checked = false;
+                    box.checked = false;
                 }
             } else {
                 // Just disable admin mode, keep password cached for re-enable
