@@ -194,8 +194,10 @@ async function sessionsView(note) {
     const check = () => {
         const past = date.value < SignonUtil.todayIn(tz) ||
             (date.value === SignonUtil.todayIn(tz) && closes.value && closes.value <= SignonUtil.nowHHMMIn(tz));
-        // only a session opening after the current one takes over (same day/time strings, event-local)
-        const later = current && `${date.value} ${opens.value}` > `${current.local_date} ${current.opens_local}`;
+        // only a session opening at or after the current one takes over (a tie goes to the newer);
+        // the local day/time strings compare only in the same timezone
+        const later = current && current.tz === tz &&
+            `${date.value} ${opens.value}` >= `${current.local_date} ${current.opens_local}`;
         warn.replaceChildren(past ? msg('warn', 'Sign-on for this session would already be closed (only sign-off would work).') : '',
             later ? msg('info', `When this session opens it takes over sign-on from ${current.label} ` +
                                 '(sailors still out from it can still sign off).') : '');

@@ -1173,10 +1173,14 @@ class SignonStore:
                 signon = self._public_session(cur, now) | {'open': cur['opens'] <= now < cur['closes']}
             nxt = c.execute("SELECT * FROM sessions WHERE archived IS NULL AND opens > ? ORDER BY opens LIMIT 1",
                             (now,)).fetchone()
+            # sessions with someone still out (their latest state on), in one query
+            out = {r['sid'] for r in c.execute(
+                "SELECT a.sid FROM actions a JOIN (SELECT sid, sailor_id, MAX(seq) seq FROM actions "
+                "GROUP BY sid, sailor_id) m ON a.seq = m.seq WHERE a.new_state='on'")}
             older = [self._public_session(r, now) for r in c.execute(
                 "SELECT * FROM sessions WHERE archived IS NULL AND opens <= ? ORDER BY opens", (now,))
                 if self._role(r, cur, now) == 'signoff' and
-                (now <= r['due'] + self.SIGNOFF_HOURS * 3600 or self._counts(c, r['sid'])['on'])]
+                (now <= r['due'] + self.SIGNOFF_HOURS * 3600 or r['sid'] in out)]
             return {'signon': signon,
                     'next': self._public_session(nxt, now) if nxt and nxt['opens'] - 24 * 3600 <= now else None,
                     'signoff': older}
