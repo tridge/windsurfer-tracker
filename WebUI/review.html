@@ -455,7 +455,7 @@
     <script src="js/map-utils.js?v=4c62e6e7"></script>
     <script src="js/course-order.js?v=50c17b67"></script>
     <script src="js/zip.js?v=3ef60fa5"></script>
-    <script src="js/export.js?v=9e531521"></script>
+    <script src="js/export.js?v=f5f21f02"></script>
     <script src="js/battery_cal.js?v=a78de02a"></script>
     <script src="js/wind-graph.js?v=af09b227"></script>
     <script src="js/flatpickr/flatpickr.min.js?v=1eeab1cb"></script>
@@ -6676,9 +6676,11 @@
                 alert('No data to export. Please select at least one user.');
                 return;
             }
+            // a GT06 without a display name is keyed by its tracker id (derived from the IMEI): not exported
+            let unnamed = 0;
             const tracks = data.map(({ userId, name, entries }) => {
-                const last = entries[entries.length - 1];
-                return { name, role: last.role || null, division: getUserDivision(userId), entries };
+                const rawGt06 = name === userId && (/^G\d+$/.test(userId) || entries.some(e => e.ver === 'gt06'));
+                return { name: rawGt06 ? `Unnamed tracker ${++unnamed}` : name, division: getUserDivision(userId), entries };
             });
             const meta = {
                 event: (currentEventInfo && currentEventInfo.name) || null,
@@ -6824,7 +6826,7 @@
             }
         }));
         // search, reload and exports act at once: close the menu behind them
-        ['search-btn', 'reload-tiles-btn', 'export-fit', 'export-gpx', 'export-csv', 'export-geojson'].forEach(id =>
+        ['search-btn', 'reload-tiles-btn', 'export-fit', 'export-gpx', 'export-csv', 'export-geojson', 'export-jsonl'].forEach(id =>
             document.getElementById(id).addEventListener('click', closeMoreMenu));
 
         // one speed button on a phone: 1x -> 5x -> 20x

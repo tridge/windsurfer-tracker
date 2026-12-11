@@ -11,8 +11,9 @@
  * @param {string} filename - Download filename
  * @param {string} mimeType - MIME type for the file
  */
+// content: a string, bytes, or an array of string chunks (for very large files)
 function downloadFile(content, filename, mimeType) {
-    const blob = new Blob([content], { type: mimeType });
+    const blob = new Blob(Array.isArray(content) ? content : [content], { type: mimeType });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
@@ -545,34 +546,44 @@ function generateFIT(entries) {
 
 // Fields copied to the JSONL export. An allowlist, so device identifiers in the logs
 // (id: tracker id, did: device id / GT06 IMEI) and app/phone details never go out.
-const JSONL_FIELDS = ['lat', 'lon', 'spd', 'hdg', 'hac', 'nsats', 'bat', 'sig', 'hr', 'ast'];
+const JSONL_FIELDS = ['role', 'lat', 'lon', 'spd', 'hdg', 'hac', 'nsats', 'bat', 'bat_v', 'sig', 'hr', 'ast',
+                      'recv_ts', 'batch_ts'];
 
 /**
- * Generate JSON Lines: one header line ({"type": "meta", ...}) then one line per fix
- * @param {Array} tracks - Array of {name, role, division, entries}
+ * Generate JSON Lines: one header line ({"type": "meta", ...}) then one line per fix in time order
+ * @param {Array} tracks - Array of {name, division, entries}, entries in time order
  * @param {object} meta - extra header fields (event, timezone, start, end ...)
- * @returns {string}
+ * @returns {Array<string>} chunks of the file, for downloadFile (a single string could be too big)
  */
 function generateJSONL(tracks, meta) {
-    const lines = [JSON.stringify(Object.assign({
+    const chunks = [JSON.stringify(Object.assign({
         type: 'meta', format: 'windsurfer-tracker-jsonl', version: 1,
         exported: new Date().toISOString(),
-        units: { ts: 'unix seconds', spd: 'knots', hdg: 'degrees true', hac: 'metres', bat: 'percent' },
+        units: { ts: 'unix seconds', recv_ts: 'unix seconds (server receive time)',
+                 batch_ts: 'unix seconds (batch send time)', spd: 'knots', hdg: 'degrees true',
+                 hac: 'metres', bat: 'percent', bat_v: 'volts' },
         sailors: tracks.map(t => t.name),
-    }, meta))];
-    const rows = [];
-    for (const { name, role, division, entries } of tracks) {
-        for (const e of entries) {
-            const r = { ts: e.ts, time: new Date(e.ts * 1000).toISOString(), name };
-            if (role) r.role = role;
-            if (division) r.division = division;
-            for (const k of JSONL_FIELDS) {
-                if (e[k] !== undefined && e[k] !== null) r[k] = e[k];
-            }
-            rows.push(r);
+    }, meta)) + '\n'];
+    // merge the tracks (each already in time order) by time
+    const at = tracks.map(() => 0);
+    let buf = [];
+    for (;;) {
+        let best = -1;
+        for (let t = 0; t < tracks.length; t++) {
+            const e = tracks[t].entries[at[t]];
+            if (e && (best < 0 || e.ts < tracks[best].entries[at[best]].ts)) best = t;
         }
+        if (best < 0) break;
+        const { name, division, entries } = tracks[best];
+        const e = entries[at[best]++];
+        const r = { ts: e.ts, time: new Date(e.ts * 1000).toISOString(), name };
+        if (division) r.division = division;
+        for (const k of JSONL_FIELDS) {
+            if (e[k] !== undefined && e[k] !== null) r[k] = e[k];
+        }
+        buf.push(JSON.stringify(r));
+        if (buf.length >= 10000) { chunks.push(buf.join('\n') + '\n'); buf = []; }
     }
-    rows.sort((a, b) => a.ts - b.ts);
-    for (const r of rows) lines.push(JSON.stringify(r));
-    return lines.join('\n') + '\n';
+    if (buf.length) chunks.push(buf.join('\n') + '\n');
+    return chunks;
 }
