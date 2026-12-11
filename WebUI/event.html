@@ -1330,15 +1330,6 @@
                 <span>Results</span>
             </a>
         </div>
-        <div class="menu-item" id="menuExportCourse" onclick="exportCourse()" style="display:none">
-            <span>📤</span>
-            <span>Export Course</span>
-        </div>
-        <div class="menu-item" id="menuImportCourse" onclick="document.getElementById('importCourseInput').click()" style="display:none">
-            <span>📥</span>
-            <span>Import Course</span>
-        </div>
-        <input type="file" id="importCourseInput" accept=".json" style="display:none" onchange="importCourse(event)">
         <div class="menu-item" onclick="showAbout()">
             <span>ℹ️</span>
             <span>About</span>
@@ -2183,8 +2174,6 @@
                 document.getElementById('adminBtn').classList.remove('active');
                 document.getElementById('adminPanel').classList.remove('visible');
                 document.getElementById('menuAdmin').classList.remove('active');
-                document.getElementById('menuExportCourse').style.display = 'none';
-                document.getElementById('menuImportCourse').style.display = 'none';
                 document.getElementById('finishBtn').style.display = 'none';
                 closeTrackerSearch();
                 document.getElementById('trackerSearchBtn').style.display = 'none';
@@ -2212,8 +2201,6 @@
                     sessionStorage.removeItem(`adminOff_${EVENT_ID}`);
                     document.getElementById('adminBtn').classList.add('active');
                     document.getElementById('menuAdmin').classList.add('active');
-                    document.getElementById('menuExportCourse').style.display = '';
-                    document.getElementById('menuImportCourse').style.display = '';
                     document.getElementById('finishBtn').style.display = 'flex';
                 document.getElementById('trackerSearchBtn').style.display = '';
                     document.getElementById('adminMenuBtn').style.display = 'flex';
@@ -2390,66 +2377,6 @@
             } catch (e) {
                 alert('Error deleting course: ' + e.message);
             }
-        }
-
-        function exportCourse() {
-            if (!courseData || !courseData.start) {
-                alert('No course to export');
-                return;
-            }
-            // Create a clean copy without server timestamps
-            const exportData = JSON.parse(JSON.stringify(courseData));
-            ['saved', 'updated', 'updated_iso'].forEach(k => delete exportData[k]);
-            const defaultName = `course-${EVENT_ID}.json`;
-            const filename = prompt('Save course as:', defaultName);
-            if (!filename) return;
-            const blob = new Blob([JSON.stringify(exportData, null, 2)], { type: 'application/json' });
-            const url = URL.createObjectURL(blob);
-            const a = document.createElement('a');
-            a.href = url;
-            a.download = filename;
-            document.body.appendChild(a);
-            a.click();
-            document.body.removeChild(a);
-            URL.revokeObjectURL(url);
-        }
-
-        async function importCourse(event) {
-            const file = event.target.files[0];
-            if (!file) return;
-
-            try {
-                const text = await file.text();
-                const imported = JSON.parse(text);
-
-                try {
-                    CourseOrder.checkCourse(imported);
-                } catch (err) {
-                    alert('Invalid course file: ' + err.message);
-                    return;
-                }
-
-                // Save to server
-                const response = await fetch(`${EVENT_API}/admin/course`, {
-                    method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json',
-                        'X-Admin-Password': adminPassword
-                    },
-                    body: JSON.stringify(imported)
-                });
-                const data = await response.json();
-                if (data.success) {
-                    await loadCourse();
-                    alert('Course imported');
-                } else {
-                    alert('Error: ' + (data.error || 'Unknown error'));
-                }
-            } catch (e) {
-                alert('Error importing course: ' + e.message);
-            }
-            // Reset file input so same file can be selected again
-            event.target.value = '';
         }
 
         function updateCourseInfo() {
