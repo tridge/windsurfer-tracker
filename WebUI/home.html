@@ -47,7 +47,7 @@
 </style>
 <script src="slugs.js"></script>
 <script src="js/event-id.js?v=479625f6"></script>
-<script src="js/password-prompt.js?v=9b779871"></script>
+<script src="js/password-prompt.js?v=9782a6ef"></script>
 <script src="js/signon-util.js?v=933cc359"></script>
 </head>
 <body>
@@ -86,18 +86,8 @@ document.getElementById('menuAbout').onclick = () => { menu.classList.remove('op
 document.getElementById('aboutClose').onclick = () => document.getElementById('about').classList.remove('open');
 document.getElementById('about').onclick = e => { if (e.target.id === 'about') e.target.classList.remove('open'); };
 
-// the server briefly refuses every login from an address after a wrong one (429): wait it out
-async function checkAdmin(pw) {
-    for (let i = 0; i < 3; i++) {
-        let r;
-        try {
-            r = await fetch(`/api/event/${EVENT_ID}/auth/check`, { headers: { 'X-Admin-Password': pw }, cache: 'no-store' });
-        } catch (e) { return 'error'; }
-        if (r.status !== 429) return r.ok ? 'ok' : r.status === 401 || r.status === 403 ? 'bad' : 'error';
-        await new Promise(res => setTimeout(res, 5500));
-    }
-    return 'error';
-}
+// 'ok', 'bad' (wrong) or 'error' (couldn't tell); a brief block after a wrong try is waited out
+const checkAdmin = pw => PasswordPrompt.checkAdmin(`/api/event/${EVENT_ID}`, pw);
 
 function showAdmin(on) {
     adminOn = on;

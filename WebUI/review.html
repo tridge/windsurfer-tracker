@@ -12,7 +12,7 @@
     <link rel="stylesheet" href="js/flatpickr/flatpickr.min.css?v=1b34a425" />
     <script src="slugs.js"></script>
     <script src="js/event-id.js?v=479625f6"></script>
-    <script src="js/password-prompt.js?v=9b779871"></script>
+    <script src="js/password-prompt.js?v=9782a6ef"></script>
 </head>
 <body>
     <!-- Event description modal -->
@@ -480,19 +480,10 @@
         async function toggleAdminMode(checked) {
             if (checked) {
                 // Try cached password first
-                if (adminPassword) {
-                    try {
-                        const response = await fetch(`/api/event/${EVENT_ID}/auth/check`, {
-                            headers: { 'X-Admin-Password': adminPassword }
-                        });
-                        if (response.ok) {
-                            isAdmin = true;
-                            updateRaceList();
-                            return;
-                        }
-                    } catch (e) {
-                        // Fall through to prompt
-                    }
+                if (adminPassword && await PasswordPrompt.checkAdmin(`/api/event/${EVENT_ID}`, adminPassword) === 'ok') {
+                    isAdmin = true;
+                    updateRaceList();
+                    return;
                 }
                 // Prompt for password
                 const password = await PasswordPrompt.ask('Enter admin password:');
@@ -500,23 +491,19 @@
                     document.getElementById('admin-mode').checked = false;
                     return;
                 }
-                try {
-                    const response = await fetch(`/api/event/${EVENT_ID}/auth/check`, {
-                        headers: { 'X-Admin-Password': password }
-                    });
-                    if (response.ok) {
-                        isAdmin = true;
-                        adminPassword = password;
-                        localStorage.setItem(`adminPassword_${EVENT_ID}`, password);
-                        updateRaceList();
-                    } else {
-                        alert('Invalid admin password');
-                        adminPassword = '';
-                        localStorage.removeItem(`adminPassword_${EVENT_ID}`);
-                        document.getElementById('admin-mode').checked = false;
-                    }
-                } catch (e) {
-                    alert('Connection error');
+                const res = await PasswordPrompt.checkAdmin(`/api/event/${EVENT_ID}`, password);
+                if (res === 'ok') {
+                    isAdmin = true;
+                    adminPassword = password;
+                    localStorage.setItem(`adminPassword_${EVENT_ID}`, password);
+                    updateRaceList();
+                } else if (res === 'bad') {
+                    alert('Invalid admin password');
+                    adminPassword = '';
+                    localStorage.removeItem(`adminPassword_${EVENT_ID}`);
+                    document.getElementById('admin-mode').checked = false;
+                } else {
+                    alert('Couldn\'t check the password (no connection?), try again');
                     document.getElementById('admin-mode').checked = false;
                 }
             } else {

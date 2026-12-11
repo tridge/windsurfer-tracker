@@ -468,6 +468,7 @@
     </style>
     <script src="slugs.js"></script>
     <script src="js/event-id.js?v=479625f6"></script>
+    <script src="js/password-prompt.js?v=9782a6ef"></script>
 </head>
 <body>
 
@@ -631,20 +632,16 @@ async function doAuth() {
     const pw = document.getElementById('authPassword').value;
     if (!pw) return;
     adminPassword = pw;
-    try {
-        const r = await fetch(`${EVENT_API}/auth/check`, { headers: { 'X-Admin-Password': pw } });
-        const d = await r.json();
-        if (d.authenticated) {
-            if (API_IS_OURS) localStorage.setItem(`adminPassword_${EVENT_ID}`, pw);
-            document.getElementById('authScreen').style.display = 'none';
-            document.getElementById('mainUI').style.display = '';
-            init();
-        } else {
-            document.getElementById('authError').textContent = 'Invalid password';
-            adminPassword = '';
-        }
-    } catch(e) {
-        document.getElementById('authError').textContent = 'Connection error';
+    const res = await PasswordPrompt.checkAdmin(EVENT_API, pw);
+    if (res === 'ok') {
+        if (API_IS_OURS) localStorage.setItem(`adminPassword_${EVENT_ID}`, pw);
+        document.getElementById('authScreen').style.display = 'none';
+        document.getElementById('mainUI').style.display = '';
+        init();
+    } else {
+        document.getElementById('authError').textContent = res === 'bad' ? 'Invalid password'
+            : 'Couldn\'t check the password (no connection?), try again';
+        adminPassword = '';
     }
 }
 
@@ -656,19 +653,15 @@ if (adminPassword && inIframe) {
     document.getElementById('mainUI').style.display = '';
     init();
 } else if (adminPassword) {
-    fetch(`${EVENT_API}/auth/check`, { headers: { 'X-Admin-Password': adminPassword } })
-        .then(r => r.json())
-        .then(d => {
-            if (d.authenticated) {
-                document.getElementById('mainUI').style.display = '';
-                init();
-            } else {
-                adminPassword = '';
-                document.getElementById('authScreen').style.display = '';
-            }
-        }).catch(() => {
+    PasswordPrompt.checkAdmin(EVENT_API, adminPassword).then(res => {
+        if (res === 'ok') {
+            document.getElementById('mainUI').style.display = '';
+            init();
+        } else {
+            adminPassword = '';
             document.getElementById('authScreen').style.display = '';
-        });
+        }
+    });
 } else {
     document.getElementById('authScreen').style.display = '';
 }

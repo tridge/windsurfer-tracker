@@ -2,9 +2,12 @@
 // text box that capitalises the first letter and offers spelling fixes, so a correct
 // password gets changed; this box turns those off (and shows what is typed).
 const PasswordPrompt = (() => {
+    let open = null;     // the dialog showing (one at a time: a second ask() gets the same answer)
+
     // resolves to the text entered, or null if cancelled
     function ask(message) {
-        return new Promise(resolve => {
+        if (open) return open;
+        open = new Promise(resolve => {
             const overlay = document.createElement('div');
             overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.45);z-index:100000;display:flex;' +
                 'align-items:center;justify-content:center;padding:16px;font-family:-apple-system,BlinkMacSystemFont,' +
@@ -45,25 +48,62 @@ const PasswordPrompt = (() => {
             const done = value => {
                 overlay.remove();
                 document.removeEventListener('keydown', onKey, true);
+                open = null;
                 resolve(value);
             };
+            // the dialog keeps the keyboard: Escape and Tab stay in it, Enter (not mid-IME) is OK
             const onKey = e => {
-                if (e.key === 'Escape') { e.preventDefault(); done(null); }
-                else if (e.key === 'Enter' && document.activeElement === input) { e.preventDefault(); done(input.value); }
+                if (e.key === 'Escape') {
+                    e.preventDefault(); e.stopImmediatePropagation(); done(null);
+                } else if (e.key === 'Enter' && document.activeElement === input && !e.isComposing && e.keyCode !== 229) {
+                    e.preventDefault(); e.stopImmediatePropagation(); done(input.value);
+                } else if (e.key === 'Tab') {
+                    const stops = [input, cancel, ok];
+                    const i = stops.indexOf(document.activeElement);
+                    e.preventDefault(); e.stopImmediatePropagation();
+                    stops[(i + (e.shiftKey ? stops.length - 1 : 1) + stops.length) % stops.length].focus();
+                }
             };
             cancel.onclick = () => done(null);
             ok.onclick = () => done(input.value);
-            overlay.addEventListener('click', e => { if (e.target === overlay) done(null); });
+            // closed by a click on the background only (not a text selection ending there)
+            let downOnOverlay = false;
+            overlay.addEventListener('mousedown', e => { downOnOverlay = e.target === overlay; });
+            overlay.addEventListener('click', e => { if (e.target === overlay && downOnOverlay) done(null); downOnOverlay = false; });
             document.addEventListener('keydown', onKey, true);
             document.body.appendChild(overlay);
             input.focus();
         });
+        return open;
+    }
+
+    // a fetch with an admin password: the server briefly refuses every login from an address
+    // after a wrong one (429), so that is waited out rather than taken as a wrong password
+    async function fetchAuth(url, opts) {
+        let r;
+        for (let i = 0; i < 3; i++) {
+            r = await fetch(url, { cache: 'no-store', ...opts });
+            if (r.status !== 429) return r;
+            if (i < 2) await new Promise(res => setTimeout(res, 5500));
+        }
+        return r;
+    }
+
+    // an event admin password: 'ok', 'bad' (wrong: forget it), or 'error' (couldn't tell: keep it)
+    async function checkAdmin(eventApi, pw) {
+        try {
+            const r = await fetchAuth(`${eventApi}/auth/check`, { headers: { 'X-Admin-Password': pw } });
+            return r.ok ? 'ok' : r.status === 401 || r.status === 403 ? 'bad' : 'error';
+        } catch (e) {
+            return 'error';
+        }
     }
 
     // an eye button at the right of a password field, to show or hide what is typed
     function addEye(input) {
         if (!input || input.dataset.eye) return;
         input.dataset.eye = '1';
+        const hadFocus = document.activeElement === input;     // moving it into the wrapper drops focus
         for (const [k, v] of Object.entries({ autocapitalize: 'none', autocorrect: 'off', spellcheck: 'false' })) {
             input.setAttribute(k, v);
         }
@@ -97,7 +137,8 @@ const PasswordPrompt = (() => {
             input.focus();
         };
         wrap.appendChild(eye);
+        if (hadFocus) input.focus();
     }
 
-    return { ask, addEye };
+    return { ask, addEye, fetchAuth, checkAdmin };
 })();

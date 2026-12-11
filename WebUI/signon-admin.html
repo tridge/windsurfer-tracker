@@ -66,7 +66,7 @@
 </style>
 <script src="slugs.js"></script>
 <script src="js/event-id.js?v=479625f6"></script>
-<script src="js/password-prompt.js?v=9b779871"></script>
+<script src="js/password-prompt.js?v=9782a6ef"></script>
 <script src="js/signon-util.js?v=933cc359"></script>
 </head>
 <body>
@@ -160,7 +160,7 @@ function linkCard() {
         sessionsView(`Sign-on code changed to ${r.data.code}.`);
     });
     const poster = once(async () => {
-        const r = await fetch(`${API}/poster.pdf`, { headers: { 'X-Admin-Password': password }, cache: 'no-store' });
+        const r = await PasswordPrompt.fetchAuth(`${API}/poster.pdf`, { headers: { 'X-Admin-Password': password }, cache: 'no-store' });
         if (!r.ok) return out.replaceChildren(msg('err', 'Poster download failed'));
         const a = h('a', { href: URL.createObjectURL(await r.blob()), download: 'signon-poster.pdf' });
         document.body.appendChild(a); a.click(); a.remove();
@@ -366,7 +366,7 @@ async function board() {
             : `Updated ${new Date(lastBoardOk).toLocaleTimeString()}`);
     };
     const exportCsv = async () => {
-        const r = await fetch(`${API}/s/${sid}/export.csv`, { headers: { 'X-Admin-Password': password }, cache: 'no-store' });
+        const r = await PasswordPrompt.fetchAuth(`${API}/s/${sid}/export.csv`, { headers: { 'X-Admin-Password': password }, cache: 'no-store' });
         if (!r.ok) return window.alert('Export failed');
         const a = h('a', { href: URL.createObjectURL(await r.blob()), download: `signon-${sid}.csv` });
         document.body.appendChild(a); a.click(); a.remove();
@@ -512,7 +512,8 @@ async function sailors(note) {
                         nameInput: newName }, importBox);
     };
     const template = async () => {
-        const t = await fetch(`${API}/template.csv`, { headers: { 'X-Admin-Password': password } });
+        const t = await PasswordPrompt.fetchAuth(`${API}/template.csv`, { headers: { 'X-Admin-Password': password } });
+        if (!t.ok) return window.alert('Template download failed, try again');
         const a = h('a', { href: URL.createObjectURL(await t.blob()), download: 'sailors-template.csv' });
         document.body.appendChild(a); a.click(); a.remove();
     };

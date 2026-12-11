@@ -3973,7 +3973,11 @@ class AdminHTTPHandler(BaseHTTPRequestHandler):
             self._send_json({"registrations": registrations})
 
         elif subpath == '/registrations/full':
-            # Return all registrations with full details (admin only)
+            # Return all registrations with full details (admin only; 429 during the brief
+            # block after a wrong password)
+            if self._auth_blocked():
+                self._send_json({"error": "Too many tries, wait a few seconds"}, 429)
+                return
             if not self._check_event_admin_auth(eid):
                 self._send_json({"error": "Unauthorized"}, 401)
                 return
@@ -6391,6 +6395,9 @@ class AdminHTTPHandler(BaseHTTPRequestHandler):
                 content_length = int(self.headers.get('Content-Length', 0))
                 body = self.rfile.read(content_length).decode('utf-8')
                 updates = json.loads(body)
+                if not isinstance(updates, dict):
+                    self._send_json({"error": "Expected a JSON object"}, 400)
+                    return
 
                 if _event_manager.update_event(eid, updates):
                     self._send_json({"success": True, "eid": eid})

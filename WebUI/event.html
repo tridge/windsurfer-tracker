@@ -1157,7 +1157,7 @@
     </style>
     <script src="slugs.js"></script>
     <script src="js/event-id.js?v=479625f6"></script>
-    <script src="js/password-prompt.js?v=9b779871"></script>
+    <script src="js/password-prompt.js?v=9782a6ef"></script>
 </head>
 <body>
     <div id="map"></div>
@@ -2129,17 +2129,9 @@
         let movingPreviewLines = [];  // Preview lines to adjacent points
 
         // Admin functions
+        // 'ok', 'bad' (wrong password) or 'error' (couldn't tell)
         async function checkAdminAuth() {
-            try {
-                const response = await fetch(`${EVENT_API}/auth/check`, {
-                    headers: { 'X-Admin-Password': adminPassword }
-                });
-                const data = await response.json();
-                return data.authenticated;
-            } catch (e) {
-                console.error('Auth check failed:', e);
-                return false;
-            }
+            return PasswordPrompt.checkAdmin(EVENT_API, adminPassword);
         }
 
         // Event info edit functions (overrides modal.js showEventModal)
@@ -2286,7 +2278,7 @@
                 const gen = ++adminGen;
                 const authenticated = await checkAdminAuth();
                 if (gen !== adminGen || adminMode) return;   // exited, or entered by a newer call, meanwhile
-                if (authenticated) {
+                if (authenticated === 'ok') {
                     adminMode = true;
                     if (API_IS_OURS) localStorage.setItem(`adminPassword_${EVENT_ID}`, adminPassword);
                     sessionStorage.removeItem(`adminOff_${EVENT_ID}`);
@@ -2317,10 +2309,13 @@
                     // Start simulator status polling
                     updateSimStatus();
                     simPollInterval = setInterval(updateSimStatus, 5000);
-                } else {
+                } else if (authenticated === 'bad') {
                     adminPassword = '';
                     localStorage.removeItem(`adminPassword_${EVENT_ID}`);
                     alert('Invalid password');
+                } else {
+                    adminPassword = API_IS_OURS ? (localStorage.getItem(`adminPassword_${EVENT_ID}`) || '') : '';
+                    alert('Couldn\'t check the password (no connection?), try again');
                 }
             }
         }
@@ -5273,7 +5268,7 @@
         // Auto-restore admin mode if password was previously saved, unless admin was switched off
         // in this tab
         if (adminPassword && !sessionStorage.getItem(`adminOff_${EVENT_ID}`)) {
-            checkAdminAuth().then(ok => {
+            checkAdminAuth().then(r => { const ok = r === 'ok';
                 if (ok && !adminMode && !sessionStorage.getItem(`adminOff_${EVENT_ID}`)) toggleAdminMode();
             });
         }

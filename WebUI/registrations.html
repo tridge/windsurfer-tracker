@@ -163,7 +163,7 @@
     </style>
     <script src="slugs.js"></script>
     <script src="js/event-id.js?v=479625f6"></script>
-    <script src="js/password-prompt.js?v=9b779871"></script>
+    <script src="js/password-prompt.js?v=9782a6ef"></script>
 </head>
 <body>
 
@@ -394,9 +394,13 @@
         }
 
         try {
-            const resp = await fetch(`${EVENT_API}/registrations/full`, {
+            const resp = await PasswordPrompt.fetchAuth(`${EVENT_API}/registrations/full`, {
                 headers: { 'X-Admin-Password': adminPassword }
             });
+            if (resp.status === 429) {
+                document.getElementById('tableBody').innerHTML = `<tr><td colspan="${columns.length}" class="error">Too many tries, wait a few seconds. <a href="javascript:loadRegistrations()">Retry</a></td></tr>`;
+                return;
+            }
             if (resp.status === 401) {
                 adminPassword = '';
                 localStorage.removeItem(`adminPassword_${EVENT_ID}`);
