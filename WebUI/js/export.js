@@ -542,3 +542,37 @@ function generateFIT(entries) {
 
     return encoder.getFile();
 }
+
+// Fields copied to the JSONL export. An allowlist, so device identifiers in the logs
+// (id: tracker id, did: device id / GT06 IMEI) and app/phone details never go out.
+const JSONL_FIELDS = ['lat', 'lon', 'spd', 'hdg', 'hac', 'nsats', 'bat', 'sig', 'hr', 'ast'];
+
+/**
+ * Generate JSON Lines: one header line ({"type": "meta", ...}) then one line per fix
+ * @param {Array} tracks - Array of {name, role, division, entries}
+ * @param {object} meta - extra header fields (event, timezone, start, end ...)
+ * @returns {string}
+ */
+function generateJSONL(tracks, meta) {
+    const lines = [JSON.stringify(Object.assign({
+        type: 'meta', format: 'windsurfer-tracker-jsonl', version: 1,
+        exported: new Date().toISOString(),
+        units: { ts: 'unix seconds', spd: 'knots', hdg: 'degrees true', hac: 'metres', bat: 'percent' },
+        sailors: tracks.map(t => t.name),
+    }, meta))];
+    const rows = [];
+    for (const { name, role, division, entries } of tracks) {
+        for (const e of entries) {
+            const r = { ts: e.ts, time: new Date(e.ts * 1000).toISOString(), name };
+            if (role) r.role = role;
+            if (division) r.division = division;
+            for (const k of JSONL_FIELDS) {
+                if (e[k] !== undefined && e[k] !== null) r[k] = e[k];
+            }
+            rows.push(r);
+        }
+    }
+    rows.sort((a, b) => a.ts - b.ts);
+    for (const r of rows) lines.push(JSON.stringify(r));
+    return lines.join('\n') + '\n';
+}

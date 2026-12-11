@@ -87,6 +87,7 @@
                 <label><button id="export-gpx" class="export-format-btn">GPX (GPS Exchange)</button></label>
                 <label><button id="export-csv" class="export-format-btn">CSV (Spreadsheet)</button></label>
                 <label><button id="export-geojson" class="export-format-btn">GeoJSON (Mapping)</button></label>
+                <label><button id="export-jsonl" class="export-format-btn">JSONL (all track data)</button></label>
             </div>
         </div>
         <button id="search-btn" title="Search sailors and races">🔍</button>
@@ -454,7 +455,7 @@
     <script src="js/map-utils.js?v=4c62e6e7"></script>
     <script src="js/course-order.js?v=50c17b67"></script>
     <script src="js/zip.js?v=3ef60fa5"></script>
-    <script src="js/export.js?v=e0b59685"></script>
+    <script src="js/export.js?v=9e531521"></script>
     <script src="js/battery_cal.js?v=a78de02a"></script>
     <script src="js/wind-graph.js?v=af09b227"></script>
     <script src="js/flatpickr/flatpickr.min.js?v=1eeab1cb"></script>
@@ -6668,6 +6669,28 @@
             document.getElementById('export-dropdown-content').classList.remove('show');
         }
 
+        // Every public field of the selected boats in the chosen time range (see generateJSONL)
+        function exportToJSONL() {
+            const data = getFilteredExportData();
+            if (data.length === 0) {
+                alert('No data to export. Please select at least one user.');
+                return;
+            }
+            const tracks = data.map(({ userId, name, entries }) => {
+                const last = entries[entries.length - 1];
+                return { name, role: last.role || null, division: getUserDivision(userId), entries };
+            });
+            const meta = {
+                event: (currentEventInfo && currentEventInfo.name) || null,
+                timezone: eventTimezone || null,
+                start: new Date(rangeStartTime * 1000).toISOString(),
+                end: new Date(rangeEndTime * 1000).toISOString(),
+            };
+            if (selectedSublog && selectedSublog.name) meta.race = selectedSublog.name;
+            downloadFile(generateJSONL(tracks, meta), `${getLogExportBase()}.jsonl`, 'application/x-ndjson');
+            document.getElementById('export-dropdown-content').classList.remove('show');
+        }
+
         function exportToFIT() {
             const data = getFilteredExportData();
             if (data.length === 0) {
@@ -6703,6 +6726,7 @@
         document.getElementById('export-gpx').addEventListener('click', exportToGPX);
         document.getElementById('export-csv').addEventListener('click', exportToCSV);
         document.getElementById('export-geojson').addEventListener('click', exportToGeoJSON);
+        document.getElementById('export-jsonl').addEventListener('click', exportToJSONL);
 
         // event home (header button and event info)
         document.getElementById('live-link').href = EventId.href('home.html');
