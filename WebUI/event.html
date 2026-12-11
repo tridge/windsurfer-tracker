@@ -285,6 +285,9 @@
         .connection-ok { border-left: 4px solid #22c55e; }
         .connection-error { border-left: 4px solid #ef4444; }
         .connection-warning { border-left: 4px solid #f59e0b; }
+        .active-course { display: block; font-size: 13px; margin-bottom: 8px; }
+        .active-course select { display: block; width: 100%; margin-top: 4px; padding: 6px; font-size: 14px;
+                                border: 1px solid #ccc; border-radius: 6px; background: #fff; }
         
         /* Scale control styling */
         .custom-scale {
@@ -824,62 +827,6 @@
             border-radius: 4px;
         }
 
-        .courses-list {
-            margin-top: 8px;
-            max-height: 200px;
-            overflow-y: auto;
-            border: 1px solid #ddd;
-            border-radius: 4px;
-            background: #fff;
-        }
-        .courses-list-item {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            padding: 8px 10px;
-            cursor: pointer;
-            border-bottom: 1px solid #eee;
-            font-size: 13px;
-        }
-        .courses-list-item:last-child {
-            border-bottom: none;
-        }
-        .courses-list-item:hover {
-            background: #e0f0ff;
-        }
-        .courses-list-item .delete-btn {
-            background: none;
-            border: none;
-            color: #c00;
-            cursor: pointer;
-            font-size: 16px;
-            padding: 0 4px;
-            line-height: 1;
-        }
-        .courses-list-item .delete-btn:hover {
-            color: #f00;
-        }
-        .courses-list-item .update-btn {
-            background: none;
-            border: none;
-            color: #2563eb;
-            cursor: pointer;
-            font-size: 16px;
-            padding: 0 4px;
-            line-height: 1;
-        }
-        .courses-list-item .update-btn:hover {
-            color: #1d4ed8;
-        }
-        .courses-list-item .update-btn:disabled {
-            color: #aaa;
-            cursor: not-allowed;
-        }
-        .courses-list-item .item-actions {
-            display: flex;
-            align-items: center;
-            gap: 2px;
-        }
 
         /* User edit dialog */
         .edit-user-overlay {
@@ -1458,21 +1405,15 @@
         
         <div class="admin-section">
             <h4>Course</h4>
+            <!-- the active course is chosen here; courses are made and edited on the Courses page -->
+            <label class="active-course">Active course
+                <select id="activeCourseSelect" onchange="setActiveCourse(this.value)"></select>
+            </label>
             <div class="admin-btn-group">
-                <button class="admin-action-btn primary" id="btnDrawCourse" onclick="startDrawingCourse()">
-                    ✏️ Draw Course
-                </button>
-                <button class="admin-action-btn danger" id="btnDeleteCourse" onclick="deleteCourse()">
-                    🗑 Delete Course
-                </button>
-                <button class="admin-action-btn" id="btnNameCourse" onclick="nameCourse()" style="display:none">
-                    💾 Name Course
-                </button>
-                <button class="admin-action-btn" id="btnLoadCourse" onclick="toggleCoursesList()" style="display:none">
-                    📋 Courses ▾
-                </button>
+                <a class="admin-action-btn primary" id="editCoursesLink" href="courses.html" style="text-decoration:none;display:block;">
+                    ✏️ Create / edit courses
+                </a>
             </div>
-            <div class="courses-list" id="coursesList" style="display:none"></div>
             <div class="course-info" id="courseInfo">
                 No course set
             </div>
@@ -1520,9 +1461,6 @@
         <button onclick="cancelSetHome()">Cancel</button>
     </div>
 
-    <div class="drawing-mode-indicator" id="drawingIndicator">
-        🎯 Tap map: Start → Marks → Finish (long-press to save)
-    </div>
 
     <!-- User edit dialog -->
     <div class="edit-user-overlay" id="editUserOverlay" onclick="if(event.target===this)closeEditUser()">
@@ -2116,14 +2054,6 @@
         let courseData = null;
         let courseMarkers = [];       // Leaflet markers for course
         let courseLines = [];         // Leaflet polylines for course
-        let drawingMode = false;
-        let drawingPoints = [];       // Points being drawn
-        let drawingMarkers = [];      // Temporary markers while drawing
-        let drawingLine = null;       // Temporary line while drawing
-        let lastTapTime = 0;          // For double-tap detection on touch devices
-        let lastTapLatLng = null;     // Position of last tap
-        let longPressTimer = null;    // For long-press detection
-        let longPressStartPos = null; // Starting position of long press
         let movingMarkIndex = null;   // Index of mark being moved (null=none, -1=start, marks.length=finish)
         let movingPreviewMarker = null;  // Preview marker showing new position
         let movingPreviewLines = [];  // Preview lines to adjacent points
@@ -2195,7 +2125,6 @@
         function onHomeMapClick(e) { if (homeMarker) homeMarker.setLatLng(e.latlng); }
         function onHomeKey(e) { if (e.key === 'Escape') cancelSetHome(); }
         function startSetHome() {
-            if (drawingMode) { alert('Finish or cancel course drawing first'); return; }
             hideEditEventInfo();
             document.getElementById('eventModalOverlay').classList.remove('visible');
             if (homeMarker) return;
@@ -2261,7 +2190,6 @@
                 document.getElementById('trackerSearchBtn').style.display = 'none';
                 document.getElementById('adminMenuBtn').style.display = 'none';
                 document.getElementById('registrationSection').style.display = 'none';
-                cancelDrawing();
                 if (simPollInterval) { clearInterval(simPollInterval); simPollInterval = null; }
                 document.getElementById('simSpeedupWidget').style.display = 'none';
                 // Refresh course display to remove edit buttons from marks
@@ -2437,319 +2365,10 @@
             } catch (e) { /* ignore */ }
         }
 
-        // which course (A, B...) of the live course file is being drawn
-        let drawingSub = 'A';
-        let drawingSig = null;  // courseSig() of the live course when drawing started
-        const drawingMulti = () => CourseOrder.courseCount(courseData) > 1;
-
         // The live course without server timestamps, for spotting changes made
-        // (e.g. by another admin) while a draw, move or mark edit is in progress
+        // (e.g. by another admin) while a move or mark edit is in progress
         const courseSig = c => c ? JSON.stringify(c, (k, v) => ['saved', 'updated', 'updated_iso'].includes(k) ? undefined : v) : 'none';
 
-        function startDrawingCourse() {
-            cancelSetHome();
-            if (drawingMode) {
-                cancelDrawing();
-                return;
-            }
-            const letters = CourseOrder.subCourses(courseData).map(x => x.letter);
-            drawingSub = 'A';
-            if (letters.length > 1) {
-                const ans = prompt(`Which course are you drawing? (${letters.join(', ')})`, 'A');
-                if (ans === null) return;
-                drawingSub = ans.trim().toUpperCase();
-                if (!letters.includes(drawingSub)) {
-                    alert(`No course "${ans.trim()}": use ${letters.join(', ')}`);
-                    return;
-                }
-            }
-
-            drawingMode = true;
-            drawingSig = courseSig(courseData);
-            drawingPoints = [];
-            drawingMarkers = [];
-            lastTapTime = 0;
-            lastTapLatLng = null;
-            document.getElementById('btnDrawCourse').textContent = '❌ Cancel Drawing';
-            document.getElementById('drawingIndicator').classList.add('visible');
-
-            // Collapse panels to maximize map visibility
-            document.getElementById('adminPanel').classList.remove('visible');
-            document.getElementById('menuPanel').classList.remove('visible');
-            // Collapse the tracking list panel
-            panelCollapsed = true;
-            document.getElementById('panelContent').classList.add('collapsed');
-            document.getElementById('panelToggle').textContent = '▶';
-
-            map.on('click', onDrawingClick);
-            map.on('dblclick', onDrawingComplete);
-
-            // Long-press support for touch and mouse
-            const container = map.getContainer();
-            container.addEventListener('touchstart', onDrawingTouchStart, { passive: false });
-            container.addEventListener('touchend', onDrawingTouchEnd);
-            container.addEventListener('touchmove', onDrawingTouchMove);
-            container.addEventListener('mousedown', onDrawingMouseDown);
-            container.addEventListener('mouseup', onDrawingMouseUp);
-            container.addEventListener('mousemove', onDrawingMouseMove);
-            container.style.cursor = 'crosshair';
-        }
-
-        function onDrawingTouchStart(e) {
-            if (!drawingMode || drawingPoints.length < 2) return;
-            longPressStartPos = { x: e.touches[0].clientX, y: e.touches[0].clientY };
-            longPressTimer = setTimeout(() => {
-                if (longPressTimer) {
-                    // Long press completed - finish drawing
-                    e.preventDefault();
-                    onDrawingComplete(null, true);
-                }
-            }, 600);
-        }
-
-        function onDrawingTouchMove(e) {
-            if (!longPressTimer || !longPressStartPos) return;
-            const dx = e.touches[0].clientX - longPressStartPos.x;
-            const dy = e.touches[0].clientY - longPressStartPos.y;
-            if (Math.sqrt(dx*dx + dy*dy) > 20) {
-                // Moved too much, cancel long press
-                clearTimeout(longPressTimer);
-                longPressTimer = null;
-            }
-        }
-
-        function onDrawingTouchEnd(e) {
-            if (longPressTimer) {
-                clearTimeout(longPressTimer);
-                longPressTimer = null;
-            }
-        }
-
-        function onDrawingMouseDown(e) {
-            if (!drawingMode || drawingPoints.length < 2) return;
-            if (e.button !== 0) return; // Left click only
-            longPressStartPos = { x: e.clientX, y: e.clientY };
-            longPressTimer = setTimeout(() => {
-                if (longPressTimer) {
-                    // Long press completed - finish drawing
-                    onDrawingComplete(null, true);
-                }
-            }, 600);
-        }
-
-        function onDrawingMouseMove(e) {
-            if (!longPressTimer || !longPressStartPos) return;
-            const dx = e.clientX - longPressStartPos.x;
-            const dy = e.clientY - longPressStartPos.y;
-            if (Math.sqrt(dx*dx + dy*dy) > 10) {
-                // Moved too much, cancel long press
-                clearTimeout(longPressTimer);
-                longPressTimer = null;
-            }
-        }
-
-        function onDrawingMouseUp(e) {
-            if (longPressTimer) {
-                clearTimeout(longPressTimer);
-                longPressTimer = null;
-            }
-        }
-
-        function cancelDrawing() {
-            drawingMode = false;
-            drawingPoints = [];
-            document.getElementById('btnDrawCourse').textContent = '✏️ Draw Course';
-            document.getElementById('drawingIndicator').classList.remove('visible');
-
-            // Remove temporary markers and line
-            drawingMarkers.forEach(m => map.removeLayer(m));
-            drawingMarkers = [];
-            if (drawingLine) {
-                map.removeLayer(drawingLine);
-                drawingLine = null;
-            }
-
-            map.off('click', onDrawingClick);
-            map.off('dblclick', onDrawingComplete);
-            const container = map.getContainer();
-            container.removeEventListener('touchstart', onDrawingTouchStart);
-            container.removeEventListener('touchend', onDrawingTouchEnd);
-            container.removeEventListener('touchmove', onDrawingTouchMove);
-            container.removeEventListener('mousedown', onDrawingMouseDown);
-            container.removeEventListener('mouseup', onDrawingMouseUp);
-            container.removeEventListener('mousemove', onDrawingMouseMove);
-            container.style.cursor = '';
-            if (longPressTimer) {
-                clearTimeout(longPressTimer);
-                longPressTimer = null;
-            }
-        }
-
-        function onDrawingClick(e) {
-            // Double-tap detection for touch devices (dblclick doesn't work on iOS Safari)
-            const now = Date.now();
-            const isTouchDevice = 'ontouchstart' in window;
-            if (isTouchDevice && lastTapLatLng && drawingPoints.length >= 2) {
-                const timeDiff = now - lastTapTime;
-                const dist = map.distance(e.latlng, lastTapLatLng);
-                if (timeDiff < 400 && dist < 50) {
-                    // Double-tap detected - complete drawing
-                    lastTapTime = 0;
-                    lastTapLatLng = null;
-                    onDrawingComplete(e, true);  // true = from double-tap, no extra point to remove
-                    return;
-                }
-            }
-            lastTapTime = now;
-            lastTapLatLng = e.latlng;
-
-            const point = { lat: e.latlng.lat, lon: e.latlng.lng };
-            drawingPoints.push(point);
-
-            // Determine marker type
-            const multi = drawingMulti();
-            const color = CourseOrder.COURSE_COLORS[drawingSub.charCodeAt(0) - 65];
-            const icon = drawingPoints.length === 1 ? createStartIcon(null, multi ? drawingSub : null)
-                : createMarkIcon(CourseOrder.markName(drawingSub, drawingPoints.length - 1, multi), multi ? color : undefined);
-            
-            const marker = L.marker([point.lat, point.lon], { icon, draggable: true }).addTo(map);
-            marker.on('drag', () => updateDrawingLine());
-            marker.on('dragend', () => {
-                const idx = drawingMarkers.indexOf(marker);
-                if (idx >= 0) {
-                    const pos = marker.getLatLng();
-                    drawingPoints[idx] = { lat: pos.lat, lon: pos.lng };
-                }
-            });
-            drawingMarkers.push(marker);
-            
-            updateDrawingLine();
-        }
-        
-        function onDrawingComplete(e, fromDoubleTap = false) {
-            if (e && e.originalEvent) e.originalEvent.preventDefault();
-
-            // Double-click fires click first, so remove the duplicate point added by click
-            // But double-tap detection catches it before adding, so skip removal in that case
-            if (!fromDoubleTap && drawingPoints.length > 0) {
-                drawingPoints.pop();
-                const extraMarker = drawingMarkers.pop();
-                if (extraMarker) map.removeLayer(extraMarker);
-                updateDrawingLine();
-            }
-
-            if (drawingPoints.length < 2) {
-                alert('Need at least a start and finish point');
-                return;
-            }
-
-            // Replace last marker with finish icon
-            const lastMarker = drawingMarkers[drawingMarkers.length - 1];
-            lastMarker.setIcon(createFinishIcon(null, drawingMulti() ? drawingSub : null,
-                                                CourseOrder.COURSE_COLORS[drawingSub.charCodeAt(0) - 65]));
-
-            // Done drawing
-            drawingMode = false;
-            document.getElementById('btnDrawCourse').textContent = '✏️ Draw Course';
-            document.getElementById('drawingIndicator').classList.remove('visible');
-
-            map.off('click', onDrawingClick);
-            map.off('dblclick', onDrawingComplete);
-            const container = map.getContainer();
-            container.removeEventListener('touchstart', onDrawingTouchStart);
-            container.removeEventListener('touchend', onDrawingTouchEnd);
-            container.removeEventListener('touchmove', onDrawingTouchMove);
-            container.removeEventListener('mousedown', onDrawingMouseDown);
-            container.removeEventListener('mouseup', onDrawingMouseUp);
-            container.removeEventListener('mousemove', onDrawingMouseMove);
-            container.style.cursor = '';
-            if (longPressTimer) {
-                clearTimeout(longPressTimer);
-                longPressTimer = null;
-            }
-
-            updateCourseInfo();
-
-            // Auto-save the course
-            saveCourse();
-        }
-        
-        function updateDrawingLine() {
-            const latlngs = drawingMarkers.map(m => m.getLatLng());
-            
-            if (drawingLine) {
-                drawingLine.setLatLngs(latlngs);
-            } else if (latlngs.length >= 2) {
-                drawingLine = L.polyline(latlngs, {
-                    color: CourseOrder.COURSE_COLORS[drawingSub.charCodeAt(0) - 65],
-                    weight: 3,
-                    dashArray: '10, 10'
-                }).addTo(map);
-            }
-        }
-        
-        async function saveCourse() {
-            if (drawingPoints.length < 2) return;
-            if (courseSig(courseData) !== drawingSig) {
-                drawingMarkers.forEach(m => map.removeLayer(m));
-                drawingMarkers = [];
-                if (drawingLine) { map.removeLayer(drawingLine); drawingLine = null; }
-                drawingPoints = [];
-                updateCourseInfo();
-                alert('The course was changed while you were drawing; drawing not saved');
-                return;
-            }
-            
-            const drawn = {
-                start: drawingPoints[0],
-                marks: drawingPoints.slice(1, -1),
-                finish: drawingPoints[drawingPoints.length - 1]
-            };
-            // a redraw keeps the course's mark orders while they still fit its marks
-            const oldSub = courseData ? CourseOrder.subCourse(courseData, drawingSub) : null;
-            if (oldSub && oldSub.order && CourseOrder.keys({ ...oldSub, marks: drawn.marks })) drawn.order = oldSub.order;
-            // with several courses only the one drawn is replaced
-            let course = drawn;
-            if (drawingMulti()) {
-                if (drawingSub === 'A') {
-                    course = { ...drawn, extraCourses: JSON.parse(JSON.stringify(courseData.extraCourses)) };
-                } else {
-                    course = JSON.parse(JSON.stringify(courseData));
-                    course.extraCourses[drawingSub.charCodeAt(0) - 66] = drawn;
-                }
-            }
-
-            try {
-                const response = await fetch(`${EVENT_API}/admin/course`, {
-                    method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json',
-                        'X-Admin-Password': adminPassword
-                    },
-                    body: JSON.stringify(course)
-                });
-                const data = await response.json();
-                if (data.success) {
-                    // Clear drawing state - remove markers from map first
-                    drawingMarkers.forEach(m => map.removeLayer(m));
-                    drawingMarkers = [];
-                    if (drawingLine) {
-                        map.removeLayer(drawingLine);
-                        drawingLine = null;
-                    }
-                    drawingPoints = [];
-
-                    // Reload course
-                    await loadCourse();
-                    alert('Course saved');
-                } else {
-                    alert('Error: ' + (data.error || 'Unknown error'));
-                }
-            } catch (e) {
-                alert('Error saving course: ' + e.message);
-            }
-        }
-        
         async function deleteCourse() {
             if (!confirm('Delete the course?')) return;
             
@@ -2834,9 +2453,7 @@
 
         function updateCourseInfo() {
             const info = document.getElementById('courseInfo');
-            if (drawingPoints.length > 0) {
-                info.textContent = `Drawing: ${drawingPoints.length} points (long-press to save)`;
-            } else if (courseData && courseData.start) {
+            if (courseData && courseData.start) {
                 const markCount = courseData.marks ? courseData.marks.length : 0;
                 const n = CourseOrder.courseCount(courseData);
                 info.textContent = n > 1 ? `${n} courses set (${CourseOrder.subCourses(courseData).map(x => x.letter).join(', ')})`
@@ -2973,124 +2590,32 @@
             updateNamedCourseButtons();
         }
 
+        // the active-course selector: the saved courses, the live one selected (matched by
+        // content), or a note when the live course isn't one of them
         function updateNamedCourseButtons() {
-            const nameBtn = document.getElementById('btnNameCourse');
-            const loadBtn = document.getElementById('btnLoadCourse');
-            if (nameBtn) nameBtn.style.display = (courseData && courseData.start) ? '' : 'none';
-            if (loadBtn) loadBtn.style.display = Object.keys(savedCourses).length > 0 ? '' : 'none';
-        }
-
-        async function nameCourse() {
-            if (!courseData || !courseData.start) return;
-            // the course as it is now: a refresh while we wait mustn't change what gets saved
-            const body = JSON.stringify(courseData);
-            const name = prompt('Course name:');
-            if (!name) return;
-            try {
-                // create only; an existing course of that name is replaced only if confirmed,
-                // and then kept in the deleted courses list
-                const post = query => fetch(`${EVENT_API}/admin/courses/${encodeURIComponent(name)}?${query}`, {
-                    method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json',
-                        'X-Admin-Password': adminPassword
-                    },
-                    body
-                });
-                let response = await post('create=1');
-                if (response.status === 409) {
-                    if (!confirm(`A course named "${name}" already exists. Replace it? (The old one is kept in the deleted courses list.)`)) return;
-                    response = await post('replace=1');
-                }
-                const data = await response.json();
-                if (data.success) {
-                    await loadSavedCourses();
-                } else {
-                    alert('Error: ' + (data.error || 'Unknown error'));
-                }
-            } catch (e) {
-                alert('Error saving named course: ' + e.message);
-            }
-        }
-
-        function toggleCoursesList() {
-            const list = document.getElementById('coursesList');
-            if (list.style.display === 'none') {
-                renderCoursesList();
-                list.style.display = '';
-            } else {
-                list.style.display = 'none';
-            }
-        }
-
-        function renderCoursesList() {
-            const list = document.getElementById('coursesList');
-            list.innerHTML = '';
-            const haveCurrent = !!(courseData && courseData.start);
-            for (const name of Object.keys(savedCourses).sort()) {
-                const item = document.createElement('div');
-                item.className = 'courses-list-item';
-                const label = document.createElement('span');
+            const sel = document.getElementById('activeCourseSelect');
+            if (!sel) return;
+            const names = Object.keys(savedCourses).sort();
+            const live = courseData && courseData.start ? courseSig(courseData) : null;
+            const current = live ? names.find(n => courseSig(savedCourses[n]) === live) : null;
+            sel.innerHTML = '';
+            const opt = (value, text, selected, disabled) => {
+                const o = document.createElement('option');
+                o.value = value; o.textContent = text; o.selected = !!selected; o.disabled = !!disabled;
+                sel.appendChild(o);
+            };
+            if (!current) opt('', live ? '(current course, not a saved one)' : '— no course —', true, true);
+            for (const name of names) {
                 const len = calculateCourseLength(savedCourses[name]);
-                label.textContent = len > 0 ? `${name} (${len.toFixed(1)}km / ${(len / 1.852).toFixed(1)}nm)` : name;
-                label.onclick = () => loadNamedCourse(name);
-
-                const actions = document.createElement('span');
-                actions.className = 'item-actions';
-
-                const upd = document.createElement('button');
-                upd.className = 'update-btn';
-                upd.textContent = '💾';
-                upd.title = haveCurrent
-                    ? `Update "${name}" with the current course`
-                    : 'No current course to save';
-                upd.disabled = !haveCurrent;
-                upd.onclick = (e) => { e.stopPropagation(); updateNamedCourse(name); };
-
-                const del = document.createElement('button');
-                del.className = 'delete-btn';
-                del.textContent = '✕';
-                del.title = 'Delete';
-                del.onclick = (e) => { e.stopPropagation(); deleteNamedCourse(name); };
-
-                actions.appendChild(upd);
-                actions.appendChild(del);
-                item.appendChild(label);
-                item.appendChild(actions);
-                list.appendChild(item);
+                opt(name, len > 0 ? `${name} (${len.toFixed(1)}km / ${(len / 1.852).toFixed(1)}nm)` : name, name === current);
             }
+            if (!names.length) opt('', 'No saved courses: create them on the Courses page', false, true);
         }
 
-        async function updateNamedCourse(name) {
-            if (!courseData || !courseData.start) {
-                alert('No current course to save');
-                return;
-            }
-            if (!confirm(`Overwrite saved course "${name}" with the current course?`)) return;
-            try {
-                const response = await fetch(`${EVENT_API}/admin/courses/${encodeURIComponent(name)}?replace=1`, {  // old version to the bin
-                    method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json',
-                        'X-Admin-Password': adminPassword
-                    },
-                    body: JSON.stringify(courseData)
-                });
-                const data = await response.json();
-                if (data.success) {
-                    await loadSavedCourses();
-                    renderCoursesList();
-                } else {
-                    alert('Error: ' + (data.error || 'Unknown error'));
-                }
-            } catch (e) {
-                alert('Error updating course: ' + e.message);
-            }
-        }
-
-        async function loadNamedCourse(name) {
+        async function setActiveCourse(name) {
             const course = savedCourses[name];
             if (!course) return;
+            if (!confirm(`Make "${name}" the active course?`)) return updateNamedCourseButtons();
             try {
                 const response = await fetch(`${EVENT_API}/admin/course`, {
                     method: 'POST',
@@ -3101,33 +2626,12 @@
                     body: JSON.stringify(course)
                 });
                 const data = await response.json();
-                if (data.success) {
-                    await loadCourse();
-                    document.getElementById('coursesList').style.display = 'none';
-                    updateNamedCourseButtons();
-                } else {
-                    alert('Error: ' + (data.error || 'Unknown error'));
-                }
+                if (!data.success) alert('Error: ' + (data.error || 'Unknown error'));
             } catch (e) {
-                alert('Error loading course: ' + e.message);
+                alert('Error setting the course: ' + e.message);
             }
-        }
-
-        async function deleteNamedCourse(name) {
-            if (!confirm(`Permanently delete saved course "${name}"?\n\nThis cannot be undone.`)) return;
-            try {
-                const response = await fetch(`${EVENT_API}/admin/courses/${encodeURIComponent(name)}`, {
-                    method: 'DELETE',
-                    headers: { 'X-Admin-Password': adminPassword }
-                });
-                const data = await response.json();
-                if (data.success) {
-                    await loadSavedCourses();
-                    renderCoursesList();
-                }
-            } catch (e) {
-                alert('Error deleting course: ' + e.message);
-            }
+            await loadCourse();
+            updateNamedCourseButtons();
         }
 
         function clearCourseDisplay() {
@@ -5215,6 +4719,7 @@
         // event home
         document.getElementById('connectionStatus').href = EventId.href('home.html');
         document.getElementById('eventModalHome').href = EventId.href('home.html');
+        document.getElementById('editCoursesLink').href = EventId.href('courses.html');
         // Update review link to include event ID
         const reviewLink = document.querySelector('#menuReview a');
         if (reviewLink) {
