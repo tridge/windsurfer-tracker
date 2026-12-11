@@ -394,6 +394,8 @@ async function cardView(sailor, q) {
                             `Still signed on from ${x.label} (since ${fmtTime(x.ts, sTz)})`)));
     if (st && st.withdrawn && st.state !== 'on' && !still.length) {
         status.append(msg('warn', 'You are marked as withdrawn. See the race office.'));
+        picker.el.remove();
+        onBtn.style.display = offBtn.style.display = 'none';    // neither applies
         return;
     }
     const out = st && (st.state === 'on' || still.length);
