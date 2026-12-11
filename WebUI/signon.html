@@ -402,8 +402,11 @@ async function cardView(sailor, q) {
     picker.draw();
     // signing off: if on anywhere, or (as before) from the sign-on session's list without signing on
     offBtn.disabled = !st || !(out || (pageStatus.signon && st.on_list && !['off', 'ashore', 'withdrawn'].includes(st.state)));
-    // the expected action is the big one
+    // the expected action is the big one; one that doesn't apply isn't shown (a faded Sign On
+    // under Sign Off looked like an offer to sign on again)
     (out ? offBtn : onBtn).parentNode.prepend(out ? offBtn : onBtn);
+    if (!canOn) onBtn.style.display = 'none';
+    if (offBtn.disabled) offBtn.style.display = 'none';
     const s = pageStatus.signon;
     if (st && !st.signon_open && !out) {
         status.append(msg('info', !s ? (pageStatus.next ? `Sign-on opens at ${pageStatus.next.opens_local}.` : 'No sign-on session open now.')
