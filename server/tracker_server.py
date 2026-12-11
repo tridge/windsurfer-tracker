@@ -1233,7 +1233,9 @@ class EventManager:
                     except Exception:
                         pass
                 raise
-            log(f"[EVENTS] Updated event {eid}: {updates}")
+            # passwords never go in the log
+            log(f"[EVENTS] Updated event {eid}: " +
+                str({k: ('<hidden>' if 'password' in k else v) for k, v in updates.items()}))
             # Update postfix virtual aliases if admin_emails changed
             if 'admin_emails' in updates or 'name' in updates:
                 try:
