@@ -148,7 +148,7 @@ const ROLE = { signon: 'Sign-on session', signoff: 'Sign-off only', upcoming: 'U
 // the event's one sign-on link and code, used for every session (and printed on the poster)
 function linkCard() {
     const out = h('div');
-    const copy = h('button', { class: 'small secondary', onclick: async () => {
+    const copy = h('button', { class: 'small', onclick: async () => {
         try { await navigator.clipboard.writeText(info.link); copy.textContent = 'Copied'; } catch (e) { copy.textContent = 'Copy failed'; }
     } }, 'Copy link');
     const change = once(async () => {
