@@ -964,12 +964,17 @@ def _setting_bool(v, override=False):
     return v
 
 
+_TIMEZONES = None
+
+
 def _setting_timezone(v, override=False):
-    if not isinstance(v, str) or not v or len(v) > 64:
-        raise ValueError("unknown timezone")
-    try:
-        ZoneInfo(v)
-    except Exception:
+    """an IANA timezone (not zoneinfo's extras such as Factory or posix/..., which browsers reject)"""
+    global _TIMEZONES
+    if _TIMEZONES is None:
+        import zoneinfo
+        _TIMEZONES = {z for z in zoneinfo.available_timezones()
+                      if z != 'Factory' and not z.startswith(('posix/', 'right/'))} | {'UTC'}
+    if not isinstance(v, str) or v not in _TIMEZONES:
         raise ValueError("unknown timezone")
     return v
 
@@ -984,9 +989,9 @@ def _coord(v, limit):
 
 def _setting_home(v, override=False):
     """{"lat": .., "lon": ..}: both numbers, or both null (no home)"""
-    if not isinstance(v, dict) or set(v) - {'lat', 'lon'}:
+    if not isinstance(v, dict) or set(v) != {'lat', 'lon'}:
         raise ValueError('must be {"lat": .., "lon": ..}')
-    lat, lon = _coord(v.get('lat'), 90), _coord(v.get('lon'), 180)
+    lat, lon = _coord(v['lat'], 90), _coord(v['lon'], 180)
     if (lat is None) != (lon is None):
         raise ValueError("needs both latitude and longitude, or neither")
     return {'lat': lat, 'lon': lon}
@@ -1055,14 +1060,18 @@ def check_manager_settings(updates: dict) -> dict:
     """A manager create/update's event settings checked and in their stored form (raises
     ValueError naming the field); other fields are passed through"""
     out = dict(updates)
+    if 'admin_overrides' in out:
+        raise ValueError("admin_overrides: use clear_admin_overrides")
     for key, (default, check) in EVENT_SETTINGS.items():
         if key == 'home':
-            for k, limit in (('home_lat', 90), ('home_lon', 180)):
-                if k in out:
-                    try:
-                        out[k] = _coord(out[k], limit)
-                    except ValueError as e:
-                        raise ValueError(f"{k}: {e}")
+            if 'home_lat' in out or 'home_lon' in out:
+                if 'home_lat' not in out or 'home_lon' not in out:
+                    raise ValueError("home_lat and home_lon go together")
+                try:
+                    h = _setting_home({'lat': out['home_lat'], 'lon': out['home_lon']})
+                except ValueError as e:
+                    raise ValueError(f"home location: {e}")
+                out['home_lat'], out['home_lon'] = h['lat'], h['lon']
             continue
         if key in out:
             if key in ('description', 'home_location') and out[key] is None:
@@ -1241,6 +1250,8 @@ class EventManager:
         raw = _base_setting_raw(event, key)
         if raw is _MISSING:
             return copy.deepcopy(default)
+        if key in ('description', 'home_location') and isinstance(raw, str):
+            return raw.strip()      # stored before the length limits: kept
         if key == 'tracker_password':
             # lenient: a stored password is never dropped (an empty list lets any tracker in)
             if isinstance(raw, str):
@@ -2825,24 +2836,36 @@ def record_failed_auth(ip: str, sailor_id: str = "__admin__"):
     _failed_auth_times[(ip, sailor_id)] = time.time()
 
 
+_timezone_apply_lock = threading.Lock()
+
+
 def apply_event_timezone(eid: int, tz: str):
-    """An event's timezone changed: its track log follows (new trackers read it at start)"""
-    with _event_trackers_lock:
-        tracker = _event_trackers.get(eid)
-    if tracker:
-        tracker.daily_logger.set_timezone(tz)
+    """An event's timezone changed: its track log follows. One at a time, with the event's
+    timezone as it is now (not as passed), so two changes close together can't end up applied
+    in the wrong order."""
+    with _timezone_apply_lock:
+        event = _event_manager.get_event(eid)
+        if not event:
+            return
+        with _event_trackers_lock:
+            tracker = _event_trackers.get(eid)
+        if tracker and str(tracker.daily_logger.tz) != event['timezone']:
+            tracker.daily_logger.set_timezone(event['timezone'])
 
 
 def get_event_tracker(eid: int) -> EventTracker | None:
     """Get or create an EventTracker for the given event ID."""
     global _event_trackers
 
-    event = _event_manager.get_event(eid)
-    if not event:
+    if not _event_manager.get_event(eid):
         return None
 
     with _event_trackers_lock:
         if eid not in _event_trackers:
+            # read inside the lock: a timezone change applied meanwhile finds this tracker
+            event = _event_manager.get_event(eid)
+            if not event:
+                return None
             data_dir = _event_manager.get_event_data_dir(eid)
             _event_trackers[eid] = EventTracker(eid, data_dir, event)
         return _event_trackers[eid]
@@ -4687,23 +4710,19 @@ class AdminHTTPHandler(BaseHTTPRequestHandler):
 
         elif subpath == '/admin/home':
             # Set the event's home map location (event admin): one of the Event Settings
-            try:
-                content_length = int(self.headers.get('Content-Length', 0))
-                data = json.loads(self.rfile.read(content_length).decode('utf-8'))
-                lat = float(data.get('lat'))
-                lon = float(data.get('lon'))
-                if not (math.isfinite(lat) and math.isfinite(lon)
-                        and -90 <= lat <= 90 and -180 <= lon <= 180):
-                    raise ValueError
-            except json.JSONDecodeError:
-                self._send_json({"error": "Invalid JSON"}, 400)
+            data = self._read_json_object(4096)
+            if data is None:
                 return
-            except (TypeError, ValueError, AttributeError):
+            lat, lon = data.get('lat'), data.get('lon')
+            if lat is None or lon is None:
                 self._send_json({"error": "lat/lon required"}, 400)
                 return
             try:
                 view = _event_manager.update_admin_settings(eid, {'home': {'lat': lat, 'lon': lon}}, [])
-            except (ValueError, RuntimeError) as e:
+            except ValueError as e:
+                self._send_json({"error": str(e)}, 400)
+                return
+            except RuntimeError as e:
                 self._send_json({"error": str(e)}, 500)
                 return
             if view:
