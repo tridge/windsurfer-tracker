@@ -952,7 +952,7 @@ def _setting_str(maxlen):
         if not isinstance(v, str):
             raise ValueError("must be text")
         v = v.strip()
-        if len(v) > maxlen:
+        if override and len(v) > maxlen:     # the event admin's (the manager's aren't limited)
             raise ValueError(f"at most {maxlen} characters")
         return v
     return check
@@ -973,7 +973,7 @@ def _setting_timezone(v, override=False):
     if _TIMEZONES is None:
         import zoneinfo
         _TIMEZONES = {z for z in zoneinfo.available_timezones()
-                      if z != 'Factory' and not z.startswith(('posix/', 'right/'))} | {'UTC'}
+                      if z not in ('Factory', 'localtime') and not z.startswith(('posix/', 'right/'))} | {'UTC'}
     if not isinstance(v, str) or v not in _TIMEZONES:
         raise ValueError("unknown timezone")
     return v
@@ -1250,8 +1250,6 @@ class EventManager:
         raw = _base_setting_raw(event, key)
         if raw is _MISSING:
             return copy.deepcopy(default)
-        if key in ('description', 'home_location') and isinstance(raw, str):
-            return raw.strip()      # stored before the length limits: kept
         if key == 'tracker_password':
             # lenient: a stored password is never dropped (an empty list lets any tracker in)
             if isinstance(raw, str):
