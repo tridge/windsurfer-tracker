@@ -513,13 +513,15 @@ const Picker = (() => {
     const $ = id => document.getElementById(id);
     let leafletLoad = null, googleLoad = null, map = null, marker = null, base = null, baseGoogle = false;
     const scripts = new Map();      // src -> its load (a failed one is forgotten, so tried again)
-    function script(src) {
+    // ready(): whether what the script provides is there once it has loaded
+    function script(src, ready) {
         if (scripts.has(src)) return scripts.get(src);
         const p = new Promise((resolve, reject) => {
             const js = document.createElement('script');
             js.src = src;
-            js.onload = () => resolve();
-            js.onerror = () => { js.remove(); scripts.delete(src); reject(new Error(src)); };
+            const fail = () => { js.remove(); scripts.delete(src); reject(new Error(src)); };
+            js.onload = () => (!ready || ready()) ? resolve() : fail();
+            js.onerror = fail;
             document.head.appendChild(js);
         });
         scripts.set(src, p);
@@ -533,7 +535,7 @@ const Picker = (() => {
             css.href = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';
             document.head.appendChild(css);
             try {
-                await script('https://unpkg.com/leaflet@1.9.4/dist/leaflet.js');
+                await script('https://unpkg.com/leaflet@1.9.4/dist/leaflet.js', () => !!(window.L && L.map));
             } catch (e) {
                 css.remove();
                 leafletLoad = null;
@@ -544,17 +546,23 @@ const Picker = (() => {
     }
     const googleReady = () => !!(window.google && window.google.maps && window.google.maps.Map && L.gridLayer.googleMutant);
     // Google's maps when the site has a key (config.js), as on the other map pages: true when
-    // Google hybrid can be used. A site without a key stays on OpenStreetMap; a load that
-    // failed (or wasn't ready in time) is tried again on the next open.
+    // Google hybrid can be used. A site without config.js or a key stays on OpenStreetMap for
+    // this visit; a Google load that failed (or wasn't ready in time) is tried again on the
+    // next open.
     function loadGoogle() {
         if (googleLoad) return googleLoad;
         googleLoad = (async () => {
             try {
                 await script('config.js');
-                const key = window.GMAPS_API_KEY;
-                if (!key || key === 'YOUR_API_KEY_HERE') return false;
+            } catch (e) {
+                return false;       // no config.js: no key (kept for this visit)
+            }
+            const key = window.GMAPS_API_KEY;
+            if (!key || key === 'YOUR_API_KEY_HERE') return false;
+            try {
                 await script('https://maps.googleapis.com/maps/api/js?key=' + encodeURIComponent(key) + '&loading=async');
-                await script('https://unpkg.com/leaflet.gridlayer.googlemutant@0.14.1/dist/Leaflet.GoogleMutant.js');
+                await script('https://unpkg.com/leaflet.gridlayer.googlemutant@0.14.1/dist/Leaflet.GoogleMutant.js',
+                             () => !!L.gridLayer.googleMutant);
                 for (let i = 0; i < 50 && !googleReady(); i++) await new Promise(r => setTimeout(r, 100));
                 if (googleReady()) return true;
             } catch (e) { /* tried again next time */ }
@@ -564,14 +572,26 @@ const Picker = (() => {
         return googleLoad;
     }
     // the map's tiles: Google hybrid, else OpenStreetMap
+    // (the old one stays until the new one is on the map; Google failing leaves OpenStreetMap)
     function setBase(google) {
         if (base && baseGoogle === google) return;
+        let layer;
+        try {
+            layer = google ? L.gridLayer.googleMutant({ type: 'hybrid', maxZoom: 21 })
+                : L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                      maxZoom: 19, attribution: '&copy; OpenStreetMap contributors' });
+            layer.addTo(map);
+        } catch (e) {
+            if (layer && map.hasLayer(layer)) map.removeLayer(layer);
+            if (google) {
+                googleLoad = null;          // tried again next time
+                if (!base) setBase(false);
+            }
+            return;
+        }
         if (base) map.removeLayer(base);
-        base = google ? L.gridLayer.googleMutant({ type: 'hybrid', maxZoom: 21 })
-            : L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-                  maxZoom: 19, attribution: '&copy; OpenStreetMap contributors' });
+        base = layer;
         baseGoogle = google;
-        base.addTo(map);
     }
     function start() {
         const lat = parseFloat($('sLat').value), lon = parseFloat($('sLon').value);
