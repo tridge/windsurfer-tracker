@@ -655,31 +655,9 @@ const CourseOrder = (() => {
         return `${km < 1 ? Math.round(km * 1000) + ' m' : km.toFixed(2) + ' km'} / ${(km / 1.852).toFixed(2)} nm`;
     }
 
-    // Chrome sometimes leaves part of the map's line layer unpainted after a zoom (the line
-    // data is all there; a repaint shows it), so the layer is repainted once a zoom or resize
-    // has settled
-    function repaintAfterZoom(map) {
-        if (map._courseRepaint) return;
-        map._courseRepaint = true;
-        let timer = null;
-        const repaint = () => {
-            for (const svg of map.getPanes().overlayPane.querySelectorAll('svg')) {
-                svg.style.display = 'none';
-                svg.getBoundingClientRect();    // forces the change through before showing it again
-                svg.style.display = '';
-            }
-        };
-        map.on('zoomend resize', () => {
-            clearTimeout(timer);
-            requestAnimationFrame(() => requestAnimationFrame(repaint));
-            timer = setTimeout(repaint, 400);
-        });
-    }
-
     // Draw the ordered route: legs offset to the rounding side, arcs around each mark
     // in the rounding direction, direction arrows, and optional leg labels
-    function draw(map, course, opts, add) {
-        repaintAfterZoom(map);
+    function draw(map, course, opts, add, renderer) {
         const seq = sequence(course);
         if (seq.length < 2) return;
         // multi-course: B3, SB, FB (as on the icons)
@@ -857,7 +835,7 @@ const CourseOrder = (() => {
             route.push(legs[i].to);
         }
         const lineStyle = { color: opts.color || '#ff6600', weight: 3, opacity: opts.opacity || 0.85, interactive: false,
-                            routePiece: true };  // marks the route's own pieces (vs. alternative arcs)
+                            routePiece: true, renderer };  // marks the route's own pieces (vs. alternative arcs)
         let at = 0;
         const piece = (a, b, extra) => {
             if (b > a) add(L.polyline(route.slice(a, b + 1).map(p => map.layerPointToLatLng(p)), { ...lineStyle, ...extra }));
@@ -880,7 +858,7 @@ const CourseOrder = (() => {
                 pts.push(map.layerPointToLatLng(L.point(f.c.x + rr * Math.cos(ang), f.c.y + rr * Math.sin(ang))));
             }
             add(L.polyline(pts, { color: opts.color || '#ff6600', weight: 4, opacity: opts.opacity || 0.9,
-                                  dashArray: '9, 7', interactive: false }));
+                                  dashArray: '9, 7', interactive: false, renderer }));
             const end = f.a0 + alt, sg = Math.sign(alt);
             const deg = Math.atan2(Math.cos(end) * sg, -Math.sin(end) * sg) * 180 / Math.PI;
             add(L.marker(pts[pts.length - 1], {
@@ -1252,24 +1230,53 @@ const CourseOrder = (() => {
     // Layer that redraws itself on zoom (offsets and label placement are in pixels).
     // Built on first use so pages without Leaflet can still use the helpers.
     let ZoomLayer = null;
+    // Its lines go in an SVG of their own: Chrome sometimes leaves part of it unpainted after a
+    // zoom (the lines are all there; hiding and showing the SVG paints them), so it is
+    // repainted once a zoom or resize has settled. Other lines on the map aren't touched.
     const makeZoomLayer = () => L.LayerGroup.extend({
         initialize(drawFn) {
             L.LayerGroup.prototype.initialize.call(this);
             this._drawFn = drawFn;
+            this._svg = L.svg({ padding: 0.1 });
+            this._frame = this._timer = null;
         },
         onAdd(map) {
             L.LayerGroup.prototype.onAdd.call(this, map);
             map.on('zoomend', this._redraw, this);
+            map.on('resize', this._repaintSoon, this);
             this._redraw();
         },
         onRemove(map) {
             map.off('zoomend', this._redraw, this);
+            map.off('resize', this._repaintSoon, this);
+            this._cancelRepaint();
             L.LayerGroup.prototype.onRemove.call(this, map);
+            if (map.hasLayer(this._svg)) map.removeLayer(this._svg);
         },
         _redraw() {
             if (!this._map) return;
             this.clearLayers();
-            this._drawFn(this._map, l => this.addLayer(l));
+            this._drawFn(this._map, l => this.addLayer(l), this._svg);
+            this._repaintSoon();
+        },
+        _cancelRepaint() {
+            cancelAnimationFrame(this._frame);
+            clearTimeout(this._timer);
+            this._frame = this._timer = null;
+        },
+        // the frame after next, and again a little later
+        _repaintSoon() {
+            this._cancelRepaint();
+            this._frame = requestAnimationFrame(() => { this._frame = requestAnimationFrame(() => this._repaint()); });
+            this._timer = setTimeout(() => this._repaint(), 400);
+        },
+        _repaint() {
+            const el = this._map && this._svg._container;
+            if (!el || !el.isConnected) return;
+            const was = el.style.display;
+            el.style.display = 'none';
+            el.getBoundingClientRect();     // forces the change through before showing it again
+            el.style.display = was;
         }
     });
 
@@ -1282,7 +1289,7 @@ const CourseOrder = (() => {
         MAX_COURSES, COURSE_COLORS, letterOf, subCourses, subCourse, courseCount, plainCourse, removeCourse, markName,
         setLabelOptions: o => Object.assign(labelOpts, o),
         labelOptions: () => ({ ...labelOpts }),
-        routeLayer: (course, opts = {}) => zoomLayer((m, add) => draw(m, course, opts, add)),
+        routeLayer: (course, opts = {}) => zoomLayer((m, add, renderer) => draw(m, course, opts, add, renderer)),
         legLabelLayer: (pts, opts = {}) => zoomLayer((m, add) => drawLegLabels(m, pts, opts, add))
     };
 })();
