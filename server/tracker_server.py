@@ -943,6 +943,141 @@ RESERVED_SLUGS = {'api', 'app', 'beta', 'css', 'js', 'events', 'install', 'logs'
                   'index', 'www', 'admin', 'manage', 'images', 'img', 'fonts', 'assets'}
 
 
+# ---- event settings an event admin can override (home.html Event Settings) ----
+# The manager's values (manage.html) are the defaults; an event admin's values are kept apart
+# in the event's "admin_overrides" and win over them.
+
+def _setting_str(maxlen):
+    def check(v, override=False):
+        if not isinstance(v, str):
+            raise ValueError("must be text")
+        v = v.strip()
+        if len(v) > maxlen:
+            raise ValueError(f"at most {maxlen} characters")
+        return v
+    return check
+
+
+def _setting_bool(v, override=False):
+    if not isinstance(v, bool):
+        raise ValueError("must be true or false")
+    return v
+
+
+def _setting_timezone(v, override=False):
+    if not isinstance(v, str) or not v or len(v) > 64:
+        raise ValueError("unknown timezone")
+    try:
+        ZoneInfo(v)
+    except Exception:
+        raise ValueError("unknown timezone")
+    return v
+
+
+def _coord(v, limit):
+    if v is None:
+        return None
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) or abs(v) > limit:
+        raise ValueError("latitude/longitude out of range")
+    return round(float(v), 6)
+
+
+def _setting_home(v, override=False):
+    """{"lat": .., "lon": ..}: both numbers, or both null (no home)"""
+    if not isinstance(v, dict) or set(v) - {'lat', 'lon'}:
+        raise ValueError('must be {"lat": .., "lon": ..}')
+    lat, lon = _coord(v.get('lat'), 90), _coord(v.get('lon'), 180)
+    if (lat is None) != (lon is None):
+        raise ValueError("needs both latitude and longitude, or neither")
+    return {'lat': lat, 'lon': lon}
+
+
+def _setting_tracker_password(v, override=False):
+    """a list, or comma-separated text; an event admin can't leave it empty (that would let
+    any tracker in)"""
+    if isinstance(v, str):
+        v = v.split(',')
+    if not isinstance(v, list):
+        raise ValueError("must be a list")
+    out = []
+    for p in v:
+        if not isinstance(p, str):
+            raise ValueError("must be text")
+        p = p.strip()
+        if not p:
+            continue
+        if ',' in p or len(p) > 64:
+            raise ValueError("at most 64 characters each, no commas")
+        if p not in out:
+            out.append(p)
+    if len(out) > 10:
+        raise ValueError("at most 10")
+    if override and not out:
+        raise ValueError("is required")
+    return out
+
+
+# key -> (default, check). "home" is the home_lat/home_lon pair.
+EVENT_SETTINGS = {
+    'description': ("", _setting_str(4000)),
+    'timezone': ("Australia/Sydney", _setting_timezone),
+    'home_location': ("", _setting_str(200)),
+    'home': ({'lat': None, 'lon': None}, _setting_home),
+    'assist_enabled': (True, _setting_bool),
+    'enable_simulator': (False, _setting_bool),
+    'enable_signon': (False, _setting_bool),
+    'enable_sleep': (False, _setting_bool),
+    'finish_recorder': (True, _setting_bool),
+    'tracker_password': ([], _setting_tracker_password),
+}
+
+
+def _base_setting_raw(event: dict, key: str):
+    """The manager's stored value of a setting (MISSING if not set)"""
+    if key == 'home':
+        if event.get('home_lat') is None and event.get('home_lon') is None:
+            return _MISSING
+        return {'lat': event.get('home_lat'), 'lon': event.get('home_lon')}
+    return event.get(key, _MISSING)
+
+
+_MISSING = object()
+
+
+def _put_setting(d: dict, key: str, value):
+    if key == 'home':
+        d['home_lat'], d['home_lon'] = value['lat'], value['lon']
+    else:
+        d[key] = copy.deepcopy(value)
+
+
+def check_manager_settings(updates: dict) -> dict:
+    """A manager create/update's event settings checked and in their stored form (raises
+    ValueError naming the field); other fields are passed through"""
+    out = dict(updates)
+    for key, (default, check) in EVENT_SETTINGS.items():
+        if key == 'home':
+            for k, limit in (('home_lat', 90), ('home_lon', 180)):
+                if k in out:
+                    try:
+                        out[k] = _coord(out[k], limit)
+                    except ValueError as e:
+                        raise ValueError(f"{k}: {e}")
+            continue
+        if key in out:
+            if key in ('description', 'home_location') and out[key] is None:
+                out[key] = ""
+            try:
+                out[key] = check(out[key])
+            except ValueError as e:
+                raise ValueError(f"{key}: {e}")
+    return out
+
+
+# responses carrying event settings (tracker passwords): not cached, no referrer
+SETTINGS_HEADERS = {'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer'}
+
+
 class EventManager:
     """Manages multiple events with their configurations and passwords."""
 
@@ -953,6 +1088,9 @@ class EventManager:
         self.manager_password: str = ""
         self.next_eid: int = 1
         self._lock = threading.Lock()
+        self._bad_settings_logged = set()   # (eid, key, where) logged once
+        # called (eid, timezone) after an event's effective timezone changes
+        self.on_timezone_change = None
         self._load_events()
 
     def _load_events(self):
@@ -1090,10 +1228,136 @@ class EventManager:
         except Exception:
             pass
 
+    def _logged_once(self, eid, key, where) -> bool:
+        k = (eid, key, where)
+        if k in self._bad_settings_logged:
+            return True
+        self._bad_settings_logged.add(k)
+        return False
+
+    def _base_setting(self, eid: int, event: dict, key: str):
+        """The manager's value of a setting, or its default (also for an unusable stored one)"""
+        default, check = EVENT_SETTINGS[key]
+        raw = _base_setting_raw(event, key)
+        if raw is _MISSING:
+            return copy.deepcopy(default)
+        if key == 'tracker_password':
+            # lenient: a stored password is never dropped (an empty list lets any tracker in)
+            if isinstance(raw, str):
+                return [raw] if raw else []
+            if isinstance(raw, list):
+                return [p for p in raw if isinstance(p, str) and p]
+        try:
+            return check(raw)
+        except ValueError:
+            if not self._logged_once(eid, key, 'base'):
+                log(f"[EVENTS] Event {eid}: stored {key} is unusable, using the default")
+            return copy.deepcopy(default)
+
+    def _overrides(self, eid: int, event: dict) -> dict:
+        """The event admin's usable overrides (unknown keys and bad values left out)"""
+        out = {}
+        ov = event.get('admin_overrides')
+        if not isinstance(ov, dict):
+            return out
+        for key, value in ov.items():
+            if key not in EVENT_SETTINGS:
+                if not self._logged_once(eid, key, 'unknown'):
+                    log(f"[EVENTS] Event {eid}: ignoring admin override of {key!r}")
+                continue
+            try:
+                out[key] = EVENT_SETTINGS[key][1](value, override=True)
+            except ValueError:
+                if not self._logged_once(eid, key, 'override'):
+                    log(f"[EVENTS] Event {eid}: admin override of {key} is unusable, ignored")
+        return out
+
+    def _effective(self, eid: int, event: dict) -> dict:
+        """The event as used: the manager's settings with the event admin's overrides on top.
+        A copy, without admin_overrides. Call with the lock held."""
+        eff = {k: v for k, v in event.items() if k != 'admin_overrides'}
+        eff['sleep_schedule'] = copy.deepcopy(event.get('sleep_schedule'))
+        ov = self._overrides(eid, event)
+        for key in EVENT_SETTINGS:
+            _put_setting(eff, key, ov[key] if key in ov else self._base_setting(eid, event, key))
+        return eff
+
+    def admin_settings(self, eid: int) -> dict | None:
+        """Event Settings for the event admin: the values used, the manager's, and which are
+        the event admin's"""
+        with self._lock:
+            event = self.events.get(eid)
+            if event is None:
+                return None
+            return self._settings_view(eid, event)
+
+    def _settings_view(self, eid: int, event: dict) -> dict:
+        ov = self._overrides(eid, event)
+        defaults = {k: self._base_setting(eid, event, k) for k in EVENT_SETTINGS}
+        return {"name": event.get("name", f"Event {eid}"),
+                "settings": {k: copy.deepcopy(ov.get(k, defaults[k])) for k in EVENT_SETTINGS},
+                "defaults": defaults,
+                "overridden": sorted(ov)}
+
+    def update_admin_settings(self, eid: int, set_: dict, reset: list) -> dict | None:
+        """An event admin's change: set_ overrides settings, reset ones go back to the
+        manager's. All or nothing. Returns the new settings view (None: no such event);
+        raises ValueError for a bad request, RuntimeError if it couldn't be saved."""
+        if not isinstance(set_, dict) or not isinstance(reset, list):
+            raise ValueError("set must be an object and reset a list")
+        cleaned = {}
+        for key, value in set_.items():
+            if key not in EVENT_SETTINGS:
+                raise ValueError(f"{key} can't be changed here")
+            try:
+                cleaned[key] = EVENT_SETTINGS[key][1](value, override=True)
+            except ValueError as e:
+                raise ValueError(f"{key}: {e}")
+        for key in reset:
+            if not isinstance(key, str) or key not in EVENT_SETTINGS:
+                raise ValueError(f"{key} can't be changed here")
+            if key in cleaned:
+                raise ValueError(f"{key} both set and reset")
+        with self._lock:
+            event = self.events.get(eid)
+            if event is None:
+                return None
+            old_tz = self._effective(eid, event)['timezone']
+            before = copy.deepcopy(event)
+            try:
+                ov = event.get('admin_overrides')
+                ov = dict(ov) if isinstance(ov, dict) else {}
+                ov.update(cleaned)
+                for key in reset:
+                    ov.pop(key, None)
+                event['admin_overrides'] = ov
+                event['updated'] = time.time()
+                event['updated_iso'] = datetime.now().isoformat()
+                self._save_events(strict=True)
+            except Exception:
+                event.clear()
+                event.update(before)
+                raise
+            new_tz = self._effective(eid, event)['timezone']
+            view = self._settings_view(eid, event)
+        log(f"[EVENTS] Event {eid} admin settings: set {sorted(cleaned)} reset {sorted(set(reset))}")
+        if new_tz != old_tz:
+            self._timezone_changed(eid, new_tz)
+        return view
+
+    def _timezone_changed(self, eid: int, tz: str):
+        """(without the lock held)"""
+        if self.on_timezone_change:
+            try:
+                self.on_timezone_change(eid, tz)
+            except Exception as e:
+                log(f"[EVENTS] Event {eid}: applying timezone {tz}: {e}")
+
     def get_event(self, eid: int) -> dict | None:
         """Get event by ID."""
         with self._lock:
-            return self.events.get(eid)
+            event = self.events.get(eid)
+            return self._effective(eid, event) if event is not None else None
 
     def list_events(self) -> list[int]:
         """Get list of all event IDs."""
@@ -1104,8 +1368,9 @@ class EventManager:
         """Get list of active (non-archived) events without passwords."""
         with self._lock:
             result = []
-            for eid, event in self.events.items():
-                if not event.get('archived', False):
+            for eid, raw in self.events.items():
+                if not raw.get('archived', False):
+                    event = self._effective(eid, raw)
                     result.append({
                         "eid": eid,
                         "name": event.get("name", f"Event {eid}"),
@@ -1118,6 +1383,7 @@ class EventManager:
                         "enable_simulator": event.get("enable_simulator", False),
                         "enable_sleep": event.get("enable_sleep", False),
                         "enable_signon": event.get("enable_signon") is True,
+                        "finish_recorder": event.get("finish_recorder") is not False,
                         "priority": event.get("priority", 0),
                         "slug": event.get("slug") or None,
                     })
@@ -1130,10 +1396,12 @@ class EventManager:
         with self._lock:
             result = []
             for eid, event in self.events.items():
-                result.append({
-                    "eid": eid,
-                    **event
-                })
+                ov = self._overrides(eid, event)
+                if 'tracker_password' in ov:
+                    ov['tracker_password'] = True
+                item = {"eid": eid, **copy.deepcopy(event), "admin_overrides": ov}
+                item.setdefault('finish_recorder', True)
+                result.append(item)
             # Sort by eid
             result.sort(key=lambda e: e.get("eid", 0))
             return result
@@ -1146,7 +1414,12 @@ class EventManager:
         """Create new event, return event ID: all of it (with its slug, its data directory
         and the extra update_event fields) or none of it. Raises ValueError for a slug or
         extra field that can't be used, RuntimeError if it couldn't be saved."""
-        extra = extra or {}
+        extra = check_manager_settings(extra or {})
+        f = check_manager_settings({'description': description, 'timezone': timezone,
+                                    'home_location': home_location, 'home_lat': home_lat,
+                                    'home_lon': home_lon, 'tracker_password': tracker_password})
+        description, timezone, home_location = f['description'], f['timezone'], f['home_location']
+        home_lat, home_lon, tracker_password = f['home_lat'], f['home_lon'], f['tracker_password']
         has_sched = 'sleep_schedule' in extra
         cleaned_sched = clean_sleep_schedule(extra['sleep_schedule']) if has_sched and extra['sleep_schedule'] else None
         # Normalize tracker_password to list
@@ -1173,6 +1446,7 @@ class EventManager:
                 "priority": 0,  # Higher priority sorts first on the main page
                 "enable_simulator": False,  # Show "Start Simulator" in the admin panel
                 "enable_sleep": False,  # Show "All SLEEP" in the admin panel
+                "finish_recorder": True,  # Finish Recorder and Results on live tracking
                 "created": time.time(),
                 "created_iso": datetime.now().isoformat()
             }
@@ -1209,9 +1483,15 @@ class EventManager:
         has_sched = 'sleep_schedule' in updates
         if has_sched and updates['sleep_schedule']:
             cleaned_sched = clean_sleep_schedule(updates['sleep_schedule'])
+        updates = check_manager_settings(updates)
+        if 'clear_admin_overrides' in updates:
+            c = updates['clear_admin_overrides']
+            if c is not None and not (isinstance(c, list) and all(isinstance(k, str) and k in EVENT_SETTINGS for k in c)):
+                raise ValueError("clear_admin_overrides: null or a list of settings")
         with self._lock:
             if eid not in self.events:
                 return False
+            old_tz = self._effective(eid, self.events[eid])['timezone']
             if 'slug' in updates:
                 slug = updates['slug'] if updates['slug'] is not None else ''
                 if isinstance(slug, str):
@@ -1233,9 +1513,13 @@ class EventManager:
                     except Exception:
                         pass
                 raise
+            new_tz = self._effective(eid, self.events[eid])['timezone']
             # passwords never go in the log
             log(f"[EVENTS] Updated event {eid}: " +
                 str({k: ('<hidden>' if 'password' in k else v) for k, v in updates.items()}))
+        if new_tz != old_tz:
+            self._timezone_changed(eid, new_tz)
+        with self._lock:
             # Update postfix virtual aliases if admin_emails changed
             if 'admin_emails' in updates or 'name' in updates:
                 try:
@@ -1253,7 +1537,7 @@ class EventManager:
         allowed_fields = ['name', 'description', 'archived', 'assist_enabled',
                           'idle_interval', 'admin_emails', 'enable_simulator', 'enable_sleep',
                           'enable_signon', 'admin_password', 'tracker_password', 'timezone',
-                          'home_location', 'home_lat', 'home_lon', 'priority']
+                          'home_location', 'home_lat', 'home_lon', 'priority', 'finish_recorder']
         for field in allowed_fields:
             if field in updates:
                 event[field] = updates[field]
@@ -1271,6 +1555,14 @@ class EventManager:
                 event['priority'] = 0
         if 'enable_signon' in updates:
             event['enable_signon'] = updates['enable_signon'] is True
+        # the manager clears the event admin's changes: all (null) or the listed settings
+        if 'clear_admin_overrides' in updates:
+            c = updates['clear_admin_overrides']
+            ov = event.get('admin_overrides')
+            ov = dict(ov) if isinstance(ov, dict) else {}
+            for k in (list(ov) if c is None else c):
+                ov.pop(k, None)
+            event['admin_overrides'] = ov
         # Per-event night-sleep override (None falls back to global default).
         if has_sched:
             event['sleep_schedule'] = cleaned_sched
@@ -1474,6 +1766,17 @@ class DailyLogger:
             self.log_fh = open(log_path, 'a')
             log(f"Cleared track log: {log_path}")
 
+    def set_timezone(self, tz_name: str):
+        """The event's timezone changed: later entries go in the new local date's file"""
+        tz = ZoneInfo(tz_name)
+        with self._write_lock:
+            self.tz = tz
+            if self.log_fh:
+                self.log_fh.close()
+            self.log_fh = None
+            self.current_date = None
+        log(f"Log timezone now {tz_name}")
+
     def merge_entries(self, date_str: str, new_entries: list[dict]):
         """Merge new entries into a JSONL log file, sorted by timestamp.
 
@@ -1484,10 +1787,9 @@ class DailyLogger:
         import tempfile
 
         log_file = self.log_dir / f"{date_str}.jsonl"
-        today_str = self._get_today_in_tz().strftime('%Y_%m_%d')
-        is_today = (date_str == today_str)
 
         with self._write_lock:
+            is_today = (date_str == self._get_today_in_tz().strftime('%Y_%m_%d'))
             # If merging into today's file, close the append handle first
             if is_today and self.log_fh:
                 self.log_fh.flush()
@@ -2523,6 +2825,14 @@ def record_failed_auth(ip: str, sailor_id: str = "__admin__"):
     _failed_auth_times[(ip, sailor_id)] = time.time()
 
 
+def apply_event_timezone(eid: int, tz: str):
+    """An event's timezone changed: its track log follows (new trackers read it at start)"""
+    with _event_trackers_lock:
+        tracker = _event_trackers.get(eid)
+    if tracker:
+        tracker.daily_logger.set_timezone(tz)
+
+
 def get_event_tracker(eid: int) -> EventTracker | None:
     """Get or create an EventTracker for the given event ID."""
     global _event_trackers
@@ -3356,8 +3666,10 @@ class AdminHTTPHandler(BaseHTTPRequestHandler):
             log(f"[HTTP] Event {eid} not found")
             return False
 
+        if not event.get('admin_password'):
+            return False        # an event without an admin password has no admin
         password = self.headers.get('X-Admin-Password', '')
-        if password != event.get('admin_password', ''):
+        if password != event['admin_password']:
             record_failed_auth(client_ip)
             log(f"[HTTP] Event {eid} admin auth failed from {client_ip}")
             return False
@@ -3704,6 +4016,17 @@ class AdminHTTPHandler(BaseHTTPRequestHandler):
                 self._send_json({"authenticated": True})
             else:
                 self._send_json({"authenticated": False}, 401)
+
+        elif subpath == '/admin/settings':
+            # Event Settings (home.html): the settings used, the manager's, the event admin's
+            if self._auth_blocked():
+                self._send_json({"error": "Too many tries, wait a few seconds"}, 429)
+            elif not self._check_event_admin_auth(eid):
+                self._send_json({"error": "Unauthorized"}, 401)
+            else:
+                view = _event_manager.admin_settings(eid)
+                self._send_json(view if view else {"error": "Event not found"}, 200 if view else 404,
+                                extra_headers=SETTINGS_HEADERS)
 
         elif subpath == '/users':
             # Return user overrides for this event (admin only)
@@ -4236,6 +4559,9 @@ class AdminHTTPHandler(BaseHTTPRequestHandler):
             return
 
         # Admin endpoints require per-event admin auth
+        if subpath == '/admin/settings' and self._auth_blocked():
+            self._send_json({"error": "Too many tries, wait a few seconds"}, 429)
+            return
         if not self._check_event_admin_auth(eid):
             self._send_json({"error": "Unauthorized"}, 401)
             return
@@ -4343,8 +4669,24 @@ class AdminHTTPHandler(BaseHTTPRequestHandler):
             except Exception as e:
                 self._send_json({"error": str(e)}, 500)
 
+        elif subpath == '/admin/settings':
+            # Event Settings (home.html): {"set": {key: value}, "reset": [key]}
+            data = self._read_json_object(64 * 1024)
+            if data is None:
+                return
+            try:
+                view = _event_manager.update_admin_settings(eid, data.get('set', {}), data.get('reset', []))
+            except ValueError as e:
+                self._send_json({"error": str(e)}, 400)
+                return
+            except RuntimeError as e:
+                self._send_json({"error": str(e)}, 500)
+                return
+            self._send_json(view if view else {"error": "Event not found"}, 200 if view else 404,
+                            extra_headers=SETTINGS_HEADERS)
+
         elif subpath == '/admin/home':
-            # Set the event's home map location (event admin)
+            # Set the event's home map location (event admin): one of the Event Settings
             try:
                 content_length = int(self.headers.get('Content-Length', 0))
                 data = json.loads(self.rfile.read(content_length).decode('utf-8'))
@@ -4356,12 +4698,17 @@ class AdminHTTPHandler(BaseHTTPRequestHandler):
             except json.JSONDecodeError:
                 self._send_json({"error": "Invalid JSON"}, 400)
                 return
-            except (TypeError, ValueError):
+            except (TypeError, ValueError, AttributeError):
                 self._send_json({"error": "lat/lon required"}, 400)
                 return
-            lat, lon = round(lat, 6), round(lon, 6)
-            if _event_manager.update_event(eid, {'home_lat': lat, 'home_lon': lon}):
-                self._send_json({"success": True, "home_lat": lat, "home_lon": lon})
+            try:
+                view = _event_manager.update_admin_settings(eid, {'home': {'lat': lat, 'lon': lon}}, [])
+            except (ValueError, RuntimeError) as e:
+                self._send_json({"error": str(e)}, 500)
+                return
+            if view:
+                h = view['settings']['home']
+                self._send_json({"success": True, "home_lat": h['lat'], "home_lon": h['lon']})
             else:
                 self._send_json({"error": f"Event {eid} not found"}, 404)
 
@@ -6375,6 +6722,8 @@ class AdminHTTPHandler(BaseHTTPRequestHandler):
             extra['enable_sleep'] = data['enable_sleep']
         if data.get('enable_signon') is not None:
             extra['enable_signon'] = data['enable_signon']
+        if data.get('finish_recorder') is not None:
+            extra['finish_recorder'] = data['finish_recorder']
         if 'sleep_schedule' in data:
             extra['sleep_schedule'] = data['sleep_schedule']
         return extra
@@ -6807,6 +7156,7 @@ def run_midnight_clearer(event_manager: EventManager, check_interval: int = 60):
 
     # Track which date we last cleared for each event (to avoid multiple clears)
     last_cleared_date: dict[int, date] = {}
+    last_tz: dict[int, str] = {}
 
     while True:
         try:
@@ -6824,6 +7174,11 @@ def run_midnight_clearer(event_manager: EventManager, check_interval: int = 60):
                 # Get current date in event's timezone
                 now_in_tz = datetime.now(tz)
                 today_in_tz = now_in_tz.date()
+
+                # the timezone was changed: its next midnight clears, not the change
+                if eid in last_tz and last_tz[eid] != tz_name:
+                    last_cleared_date[eid] = today_in_tz
+                last_tz[eid] = tz_name
 
                 # Check if we've already cleared for today
                 if eid in last_cleared_date and last_cleared_date[eid] >= today_in_tz:
@@ -6891,6 +7246,7 @@ def run_server(port: int, http_port: int | None = None,
 
     _event_manager = EventManager(events_file, static_dir)
     _event_manager.manager_password = manager_password
+    _event_manager.on_timezone_change = apply_event_timezone
     _static_dir = static_dir
     _gt06_user_defaults = load_gt06_user_defaults()
 
