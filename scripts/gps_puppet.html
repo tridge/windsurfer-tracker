@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GPS puppet</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="/wmm.js"></script>
+<style>
+    html, body { margin: 0; height: 100%; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
+    #map { position: absolute; inset: 0; }
+    .panel { position: absolute; top: 10px; right: 10px; z-index: 1000; background: rgba(255,255,255,0.95);
+             border-radius: 10px; padding: 10px 12px; font-size: 14px; width: 250px; box-shadow: 0 2px 10px rgba(0,0,0,0.3); }
+    .panel h1 { font-size: 16px; margin: 0 0 6px; }
+    .panel .row { display: flex; align-items: center; gap: 6px; margin: 6px 0; }
+    .panel .row > label { flex: 1; }
+    .panel select, .panel input[type=number] { font-size: 14px; width: 100%; box-sizing: border-box; }
+    .panel .read { font-family: ui-monospace, monospace; font-size: 13px; line-height: 1.5; }
+    .panel small { color: #555; display: block; margin-top: 6px; line-height: 1.35; }
+    .panel button { font-size: 14px; padding: 4px 10px; }
+    .boat { width: 44px; height: 44px; }
+    .boat svg { width: 44px; height: 44px; filter: drop-shadow(0 1px 2px rgba(0,0,0,0.6)); }
+    .knob { width: 22px; height: 22px; border-radius: 50%; background: #f1c40f; border: 2px solid #7d6608;
+            box-sizing: border-box; cursor: grab; box-shadow: 0 1px 3px rgba(0,0,0,0.5); }
+    .target { font-size: 22px; line-height: 26px; text-align: center; }
+    .mk { background: #e67e22; color: #fff; border: 2px solid #fff; border-radius: 50%; width: 26px; height: 26px;
+          box-sizing: border-box; font: bold 13px/22px sans-serif; text-align: center; }
+    .mk.s { background: #27ae60; } .mk.f { background: #2e86c1; }
+</style>
+</head>
+<body>
+<div id="map"></div>
+<div class="panel">
+    <h1>GPS puppet</h1>
+    <div class="read" id="read">no position yet: click the map</div>
+    <div class="row"><label for="ev">Event</label><select id="ev"><option value="">—</option></select></div>
+    <div class="row"><label for="mode">Dragging the boat</label>
+        <select id="mode"><option value="drag">moves it</option><option value="sail">sails there</option></select></div>
+    <div class="row"><label for="kn">Sailing speed (kn)</label><input type="number" id="kn" min="0.5" max="40" step="0.5" value="5" style="width:70px"></div>
+    <div class="row"><label><input type="checkbox" id="follow"> Heading follows course</label></div>
+    <div class="row"><button id="stop">Stop</button><button id="centre">Centre</button></div>
+    <small>Drag the boat to move it (or click the map). Drag the yellow knob, or use ← → (Shift: 1°), to turn
+        the phone: that is its compass heading. The puppet Chrome gets this position and heading.</small>
+</div>
+<script>
+const map = L.map('map', { zoomControl: true }).setView([-37.99, 145.06], 15);
+L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+    maxZoom: 20, maxNativeZoom: 19, attribution: 'Imagery &copy; Esri' }).addTo(map);
+L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', {
+    maxZoom: 20, maxNativeZoom: 19 }).addTo(map);
+
+const $ = id => document.getElementById(id);
+const saved = JSON.parse(localStorage.getItem('puppet') || 'null');
+let pos = saved ? L.latLng(saved.lat, saved.lon) : null;
+let heading = saved ? saved.heading : 0;       // true heading of the phone's top edge
+let target = null;                              // sailing to
+let last = null, speed = 0, cog = null;         // from the movement
+
+const boatIcon = () => L.divIcon({ className: 'boat', iconSize: [44, 44], iconAnchor: [22, 22],
+    html: `<svg viewBox="-22 -22 44 44" style="transform:rotate(${heading}deg)"><path d="M0,-19 L9,14 L0,8 L-9,14 Z" fill="#e74c3c" stroke="#fff" stroke-width="2"/></svg>` });
+let boat = null, knob = null, targetMarker = null;
+const KNOB_PX = 70;
+
+function knobLatLng() {
+    const p = map.latLngToContainerPoint(pos), r = heading * Math.PI / 180;
+    return map.containerPointToLatLng(L.point(p.x + KNOB_PX * Math.sin(r), p.y - KNOB_PX * Math.cos(r)));
+}
+function place() {
+    if (!pos) return;
+    if (!boat) {
+        boat = L.marker(pos, { icon: boatIcon(), draggable: true, zIndexOffset: 1000 }).addTo(map);
+        boat.on('drag', e => {
+            if ($('mode').value === 'drag') { target = null; moveTo(e.target.getLatLng()); }
+        });
+        boat.on('dragend', e => {
+            if ($('mode').value === 'sail') { setTarget(e.target.getLatLng()); boat.setLatLng(pos); }
+        });
+        knob = L.marker(knobLatLng(), { icon: L.divIcon({ className: 'knob', iconSize: [22, 22], iconAnchor: [11, 11] }),
+                                        draggable: true, zIndexOffset: 1100 }).addTo(map);
+        knob.on('drag', e => {
+            const a = map.latLngToContainerPoint(pos), b = map.latLngToContainerPoint(e.target.getLatLng());
+            setHeading(Math.atan2(b.x - a.x, a.y - b.y) * 180 / Math.PI);
+        });
+        knob.on('dragend', () => knob.setLatLng(knobLatLng()));
+    }
+    boat.setLatLng(pos);
+    boat.setIcon(boatIcon());
+    if (!knob.dragging || !knob.dragging._draggable || !knob.dragging._draggable._moving) knob.setLatLng(knobLatLng());
+}
+map.on('zoomend moveend', () => { if (knob) knob.setLatLng(knobLatLng()); });
+
+function setHeading(h) {
+    heading = ((h % 360) + 360) % 360;
+    place();
+    send();
+}
+function moveTo(ll) {
+    const now = Date.now();
+    if (last && now > last.t) {
+        const d = map.distance(last.ll, ll), dt = (now - last.t) / 1000;
+        if (dt > 0.05) {
+            const v = d / dt;
+            speed = speed * 0.6 + v * 0.4;
+            if (d > 0.3) cog = bearing(last.ll, ll);
+            last = { ll, t: now };
+        }
+    } else {
+        last = { ll, t: now };
+    }
+    pos = ll;
+    if ($('follow').checked && cog !== null && speed > 0.3) heading = cog;
+    place();
+    send();
+}
+function bearing(a, b) {
+    const r = Math.PI / 180, y = Math.sin((b.lng - a.lng) * r) * Math.cos(b.lat * r);
+    const x = Math.cos(a.lat * r) * Math.sin(b.lat * r) - Math.sin(a.lat * r) * Math.cos(b.lat * r) * Math.cos((b.lng - a.lng) * r);
+    return ((Math.atan2(y, x) / r) + 360) % 360;
+}
+function setTarget(ll) {
+    target = ll;
+    if (!targetMarker) targetMarker = L.marker(ll, { icon: L.divIcon({ className: 'target', html: '🎯', iconSize: [26, 26], iconAnchor: [13, 13] }), interactive: false }).addTo(map);
+    targetMarker.setLatLng(ll);
+}
+function stop() {
+    target = null;
+    if (targetMarker) { map.removeLayer(targetMarker); targetMarker = null; }
+    speed = 0; cog = null; last = null;
+    send();
+}
+
+// sailing to the target, and the speed decaying when nothing moves
+setInterval(() => {
+    if (!pos) return;
+    if (target) {
+        const step = (parseFloat($('kn').value) || 5) * 0.5144 * 0.2;     // m per 200 ms
+        const d = map.distance(pos, target);
+        const b = bearing(pos, target);
+        if (d <= step) { const t = target; stop(); pos = t; place(); send(); return; }
+        const r = Math.PI / 180, f = step / d;
+        speed = step / 0.2; cog = b;
+        pos = L.latLng(pos.lat + (target.lat - pos.lat) * f, pos.lng + (target.lng - pos.lng) * f);
+        last = { ll: pos, t: Date.now() };
+        if ($('follow').checked) heading = cog;
+        place();
+        send();
+    } else if (last && Date.now() - last.t > 600) {
+        speed *= 0.5;
+        if (speed < 0.05) speed = 0;
+        send();
+    }
+}, 200);
+
+let sending = false, pending = false;
+async function send() {
+    if (!pos) return;
+    const decl = typeof wmmDeclination === 'function' ? wmmDeclination(pos.lat, pos.lng) : 0;
+    const mag = ((heading - decl) % 360 + 360) % 360;
+    $('read').innerHTML = `${pos.lat.toFixed(6)}, ${pos.lng.toFixed(6)}<br>heading ${heading.toFixed(0)}°T / ${mag.toFixed(0)}°M` +
+        ` (decl ${decl.toFixed(1)}°)<br>speed ${(speed / 0.5144).toFixed(1)} kn` + (cog !== null && speed > 0.2 ? `, course ${cog.toFixed(0)}°T` : '');
+    localStorage.setItem('puppet', JSON.stringify({ lat: pos.lat, lon: pos.lng, heading }));
+    if (sending) { pending = true; return; }
+    sending = true;
+    try {
+        await fetch('/state', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ lat: pos.lat, lon: pos.lng, heading, mag, speed, cog: speed > 0.2 ? cog : null }) });
+    } catch (e) { /* the puppet server stopped */ }
+    sending = false;
+    if (pending) { pending = false; send(); }
+}
+
+map.on('click', e => {
+    if (!pos || $('mode').value === 'drag') { target = null; last = null; moveTo(e.latlng); speed = 0; send(); }
+    else setTarget(e.latlng);
+});
+document.addEventListener('keydown', e => {
+    if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+    const step = e.shiftKey ? 1 : 5;
+    if (e.key === 'ArrowLeft') { setHeading(heading - step); e.preventDefault(); }
+    else if (e.key === 'ArrowRight') { setHeading(heading + step); e.preventDefault(); }
+});
+$('stop').onclick = stop;
+$('centre').onclick = () => { if (pos) map.panTo(pos); };
+
+// events and their courses, through the puppet server (the tracker's static files don't allow
+// other sites to read them)
+let courseLayer = L.layerGroup().addTo(map);
+async function showEvent(eid, jump) {
+    courseLayer.clearLayers();
+    const ev = events.find(e => e.eid === eid);
+    if (!ev) return;
+    if (jump) {
+        if (ev.home_lat != null) map.setView([ev.home_lat, ev.home_lon], 15);
+    }
+    try {
+        const c = await (await fetch(`/proxy/${eid}/course.json`)).json();
+        const pts = [];
+        const walk = (o, name) => {
+            if (!o || typeof o !== 'object') return;
+            if (typeof o.lat === 'number' && typeof o.lon === 'number') { pts.push({ ...o, name }); return; }
+            for (const [k, v] of Object.entries(o)) {
+                if (Array.isArray(v)) v.forEach((x, i) => walk(x, k === 'marks' ? String(i + 1) : k));
+                else if (v && typeof v === 'object') walk(v, k);
+            }
+        };
+        walk(c, '');
+        for (const p of pts) {
+            if (p.name === 'pin' || p.name === 'mid') continue;
+            const cls = p.name === 'start' ? 's' : p.name === 'finish' ? 'f' : '';
+            const label = p.name === 'start' ? 'S' : p.name === 'finish' ? 'F' : p.name;
+            L.marker([p.lat, p.lon], { icon: L.divIcon({ className: '', html: `<div class="mk ${cls}">${label}</div>`,
+                iconSize: [26, 26], iconAnchor: [13, 13] }), interactive: false }).addTo(courseLayer);
+        }
+        if (jump && pts.length && ev.home_lat == null) map.fitBounds(pts.map(p => [p.lat, p.lon]), { padding: [40, 40] });
+    } catch (e) { /* no course */ }
+}
+let events = [];
+(async () => {
+    const cfg = await (await fetch('/config')).json();
+    try {
+        events = (await (await fetch('/proxy/api/events')).json()).events || [];
+    } catch (e) { events = []; }
+    for (const e of events) $('ev').appendChild(new Option(e.name, e.eid));
+    $('ev').onchange = () => { localStorage.setItem('puppetEid', $('ev').value); showEvent(parseInt($('ev').value), true); };
+    const eid = cfg.eid || parseInt(localStorage.getItem('puppetEid') || '');
+    if (eid && events.some(e => e.eid === eid)) {
+        $('ev').value = eid;
+        showEvent(eid, !pos);
+    }
+    if (pos) { map.setView(pos, 16); place(); send(); }
+})();
+// the course can be changed while demonstrating (e.g. a mark laid): refreshed every 10 s
+setInterval(() => { const eid = parseInt($('ev').value); if (eid) showEvent(eid, false); }, 10000);
+</script>
+</body>
+</html>
