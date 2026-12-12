@@ -128,8 +128,7 @@
     <div class="fg" data-key="home"><span class="lbl">Home location (default map view)</span>
         <div class="row"><input type="number" id="sLat" step="any" placeholder="Latitude" aria-label="Latitude">
             <input type="number" id="sLon" step="any" placeholder="Longitude" aria-label="Longitude"></div>
-        <div class="row"><button type="button" class="btn2" id="sPick">🗺️ Pick on map</button>
-            <button type="button" class="btn2" id="sTzHome">Use timezone default</button></div>
+        <div class="row"><button type="button" class="btn2" id="sPick">🗺️ Pick on map</button></div>
         <small>Leave both blank for no home location.</small></div>
     <div class="fg" data-key="assist_enabled"><label class="check"><input type="checkbox" id="sAssist"><span>Assist button
         <small>Shows the assist (help) button in the tracker apps, from their next report. Turning it off doesn't clear an assist already raised.</small></span></label></div>
@@ -489,15 +488,6 @@ const Settings = (() => {
     $('settings').addEventListener('click', e => {
         if (e.target === $('settings') && $('settings').dataset.down) close(false);
     });
-    $('sTzHome').onclick = () => {
-        const loc = Timezones.locations[$('sTz').value];
-        if (!loc) return error('No default location for this timezone');
-        $('sHomeName').value = loc.name;
-        $('sLat').value = loc.lat;
-        $('sLon').value = loc.lon;
-        edited('home');
-        edited('home_location');
-    };
     $('sPick').onclick = () => Picker.open();
     // Escape closes the map picker first, then the dialog; Tab stays in whichever is open
     document.addEventListener('keydown', e => {
