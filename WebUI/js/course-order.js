@@ -655,9 +655,31 @@ const CourseOrder = (() => {
         return `${km < 1 ? Math.round(km * 1000) + ' m' : km.toFixed(2) + ' km'} / ${(km / 1.852).toFixed(2)} nm`;
     }
 
+    // Chrome sometimes leaves part of the map's line layer unpainted after a zoom (the line
+    // data is all there; a repaint shows it), so the layer is repainted once a zoom or resize
+    // has settled
+    function repaintAfterZoom(map) {
+        if (map._courseRepaint) return;
+        map._courseRepaint = true;
+        let timer = null;
+        const repaint = () => {
+            for (const svg of map.getPanes().overlayPane.querySelectorAll('svg')) {
+                svg.style.display = 'none';
+                svg.getBoundingClientRect();    // forces the change through before showing it again
+                svg.style.display = '';
+            }
+        };
+        map.on('zoomend resize', () => {
+            clearTimeout(timer);
+            requestAnimationFrame(() => requestAnimationFrame(repaint));
+            timer = setTimeout(repaint, 400);
+        });
+    }
+
     // Draw the ordered route: legs offset to the rounding side, arcs around each mark
     // in the rounding direction, direction arrows, and optional leg labels
     function draw(map, course, opts, add) {
+        repaintAfterZoom(map);
         const seq = sequence(course);
         if (seq.length < 2) return;
         // multi-course: B3, SB, FB (as on the icons)
