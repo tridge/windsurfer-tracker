@@ -1237,10 +1237,16 @@ const CourseOrder = (() => {
         initialize(drawFn) {
             L.LayerGroup.prototype.initialize.call(this);
             this._drawFn = drawFn;
-            this._svg = L.svg({ padding: 0.1 });
+            this._svg = L.svg({ padding: 0.1, pane: 'courseRoutes' });
             this._frame = this._timer = null;
         },
         onAdd(map) {
+            // routes go under the map's other lines (tracks, edit previews), above the tiles
+            if (!map.getPane('courseRoutes')) {
+                const pane = map.createPane('courseRoutes');
+                pane.style.zIndex = 390;            // overlayPane is 400
+                pane.style.pointerEvents = 'none';
+            }
             L.LayerGroup.prototype.onAdd.call(this, map);
             map.on('zoomend', this._redraw, this);
             map.on('resize', this._repaintSoon, this);
