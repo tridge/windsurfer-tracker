@@ -2035,12 +2035,13 @@
             } catch (e) {
                 console.error('Failed to fetch event info:', e);
             }
-            const first = !eventInfoTried;
+            const firstTry = !eventInfoTried;
             eventInfoTried = true;
             if (!event || !event.name) {
-                if (first) applyEventFlags();       // nothing known: Results as before
+                if (firstTry) applyEventFlags();    // nothing known: Results as before
                 return;
             }
+            const first = !currentEventInfo;
             const sleepWas = currentEventInfo ? !!currentEventInfo.enable_sleep : null;
             currentEventInfo = event;
             document.title = `${event.name} - Windsurfer Tracker`;

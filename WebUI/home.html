@@ -288,6 +288,7 @@ const Settings = (() => {
                      enable_sleep: 'sSleep', finish_recorder: 'sFinish' };
     let view = null;            // the server's {name, settings, defaults, overridden}
     let resets = new Set();     // settings going back to the manager's on Save
+    let touched = new Set();    // settings edited in the form (only these are checked and sent)
     let gen = 0, saving = false;
     Timezones.fill($('sTz'));
 
@@ -344,19 +345,25 @@ const Settings = (() => {
     function reset(key) {
         put(key, view.defaults[key]);
         resets.add(key);
+        touched.delete(key);
         tags();
     }
     // a field changed by hand is a new value, not a reset
+    function edited(key) {
+        touched.add(key);
+        if (resets.delete(key)) tags();
+    }
     for (const key of KEYS) {
-        document.querySelector(`#settings .fg[data-key="${key}"]`).addEventListener('input', e => {
-            if (e.target.closest('.ov-tag')) return;
-            if (resets.delete(key)) tags();
-        });
+        const fg = document.querySelector(`#settings .fg[data-key="${key}"]`);
+        for (const type of ['input', 'change']) {
+            fg.addEventListener(type, e => { if (!e.target.closest('.ov-tag, button')) edited(key); });
+        }
     }
 
     function load(v) {
         view = v;
         resets = new Set();
+        touched = new Set();
         $('sName').value = v.name;
         for (const key of KEYS) put(key, v.settings[key]);
         tags();
@@ -364,8 +371,7 @@ const Settings = (() => {
     // what Save would send: {set, reset}
     function changes() {
         const set = {};
-        for (const key of KEYS) {
-            if (resets.has(key)) continue;
+        for (const key of touched) {
             const v = get(key);
             if (!same(v, view.settings[key])) set[key] = v;
         }
@@ -393,13 +399,17 @@ const Settings = (() => {
         const pw = localStorage.getItem(pwKey) || '';
         const opts = { method, headers: { 'X-Admin-Password': pw } };
         if (body) { opts.headers['Content-Type'] = 'application/json'; opts.body = JSON.stringify(body); }
-        const slow = setTimeout(() => $('sNote').textContent = 'Waiting after a wrong password…', 1500);
+        const slow = setTimeout(() => {
+            $('sNote').textContent = 'Waiting after a wrong password…';
+            $('sNote').style.display = '';
+        }, 1500);
         try {
             const r = await PasswordPrompt.fetchAuth(`/api/event/${EVENT_ID}/admin/settings`, opts);
             const data = await r.json().catch(() => ({}));
             return { status: r.status, data };
         } finally {
             clearTimeout(slow);
+            if (view) $('sNote').style.display = 'none';
         }
     }
 
@@ -433,12 +443,14 @@ const Settings = (() => {
 
     function close(force) {
         if (!$('settings').classList.contains('open')) return;
+        if (saving && !force) return;
         if (!force && dirty() && !window.confirm('Discard your changes?')) return;
         Picker.close();
         gen++;
         view = null;
+        saving = false;
         $('settings').classList.remove('open');
-        if (opener && !force) opener.focus();
+        if (opener && document.body.contains(opener)) opener.focus();
     }
 
     async function save(e) {
@@ -452,14 +464,14 @@ const Settings = (() => {
             `Change the timezone to ${newTz}?\n\nThis changes which day's log new positions go into, sign-on ` +
             'session times, when the live map is cleared at midnight, and when night idle starts and ends for GT06 units.')) return;
         saving = true;
-        $('sSave').disabled = true;
+        for (const id of ['sSave', 'sCancel', 'sClose']) $(id).disabled = true;
         error('');
         const g = gen;
         let r;
         try { r = await request('POST', c); } catch (err) { r = { status: 0, data: {} }; }
         saving = false;
+        for (const id of ['sSave', 'sCancel', 'sClose']) $(id).disabled = false;
         if (g !== gen) return;
-        $('sSave').disabled = false;
         if (r.status === 401) { close(true); return adminLost(); }
         if (r.status !== 200) {
             return error(r.status === 429 ? 'Too many tries, wait a few seconds and save again'
@@ -467,7 +479,6 @@ const Settings = (() => {
         }
         load(r.data);
         close(true);
-        if (opener) opener.focus();
         refreshEventInfo();
     }
 
@@ -484,8 +495,8 @@ const Settings = (() => {
         $('sHomeName').value = loc.name;
         $('sLat').value = loc.lat;
         $('sLon').value = loc.lon;
-        for (const k of ['home', 'home_location']) resets.delete(k);
-        tags();
+        edited('home');
+        edited('home_location');
     };
     $('sPick').onclick = () => Picker.open();
     // Escape closes the map picker first, then the dialog; Tab stays in whichever is open
