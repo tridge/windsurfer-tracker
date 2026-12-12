@@ -1324,7 +1324,7 @@
             <span>⚙️</span>
             <span>Admin</span>
         </div>
-        <div class="menu-item" id="menuResults">
+        <div class="menu-item" id="menuResults" style="display:none">
             <a href="results.html">
                 <span>🏆</span>
                 <span>Results</span>
@@ -2005,41 +2005,61 @@
         let currentEventInfo = null;
         WindGraph.attach('menuWindGraph', DATA_BASE, { tz: () => currentEventInfo?.timezone });
 
-        // Show/hide optional admin controls based on per-event flags (default off)
-        function applyAdminFeatureFlags() {
+        // Finish Recorder and Results: on unless the event turns them off
+        const finishEnabled = () => !currentEventInfo || currentEventInfo.finish_recorder !== false;
+        let eventInfoTried = false;     // the event's settings asked for at least once
+
+        // Everything the event's settings show or hide, in one place: the simulator and sleep
+        // controls (default off), the Finish Recorder button (admin) and the Results menu item
+        function applyEventFlags() {
             const sim = document.getElementById('simSection');
             if (sim) sim.style.display = (currentEventInfo && currentEventInfo.enable_simulator) ? '' : 'none';
             const sleepBtn = document.getElementById('sleepAllBtn');
             if (sleepBtn) sleepBtn.style.display = (currentEventInfo && currentEventInfo.enable_sleep) ? '' : 'none';
+            document.getElementById('finishBtn').style.display = (adminMode && finishEnabled()) ? 'flex' : 'none';
+            // Results waits for the settings (no flash of it when the event has it off)
+            document.getElementById('menuResults').style.display = (eventInfoTried && finishEnabled()) ? '' : 'none';
         }
-        applyAdminFeatureFlags();  // hide by default until/unless an event enables them
+        applyEventFlags();  // hide by default until/unless an event enables them
 
-        // Fetch event name and update page title + banner
-        (async function() {
+        // The event's name and settings: at start, and every minute so a change made in Event
+        // Settings shows without a reload. A failed fetch keeps what is known.
+        async function loadEventMetadata() {
+            let event = null;
             try {
-                const response = await fetch(`${API_BASE}/api/events`);
+                const response = await fetch(`${API_BASE}/api/events`, { cache: 'no-store' });
                 if (response.ok) {
                     const data = await response.json();
-                    const event = data.events.find(e => e.eid === EVENT_ID);
-                    if (event && event.name) {
-                        currentEventInfo = event;
-                        document.title = `${event.name} - Windsurfer Tracker`;
-                        document.getElementById('eventBannerName').textContent = event.name;
-                        document.getElementById('eventBanner').style.display = 'block';
-                        positionOrderButtons();
-                        applyAdminFeatureFlags();
-
-                        // Center map on event home location if available, unless the course or
-                        // sailors have already set the view (or the user has moved it)
-                        if (event.home_lat && event.home_lon && !map._autoFitted && !map._userPanned) {
-                            map.setView([event.home_lat, event.home_lon], 13);
-                        }
-                    }
+                    event = (data.events || []).find(e => e.eid === EVENT_ID) || null;
                 }
             } catch (e) {
-                console.error('Failed to fetch event name:', e);
+                console.error('Failed to fetch event info:', e);
             }
-        })();
+            const first = !eventInfoTried;
+            eventInfoTried = true;
+            if (!event || !event.name) {
+                if (first) applyEventFlags();       // nothing known: Results as before
+                return;
+            }
+            const sleepWas = currentEventInfo ? !!currentEventInfo.enable_sleep : null;
+            currentEventInfo = event;
+            document.title = `${event.name} - Windsurfer Tracker`;
+            document.getElementById('eventBannerName').textContent = event.name;
+            if (first) {
+                document.getElementById('eventBanner').style.display = 'block';
+                positionOrderButtons();
+                // Center map on event home location if available, unless the course or
+                // sailors have already set the view (or the user has moved it)
+                if (event.home_lat != null && event.home_lon != null && !map._autoFitted && !map._userPanned) {
+                    map.setView([event.home_lat, event.home_lon], 13);
+                }
+            }
+            // an open tracker panel has (or lacks) a SLEEP button for the old setting
+            if (sleepWas !== null && sleepWas !== !!event.enable_sleep) closeTrackerInfo();
+            applyEventFlags();
+        }
+        loadEventMetadata();
+        setInterval(loadEventMetadata, 60000);
 
         // Course state
         let courseData = null;
@@ -2201,7 +2221,7 @@
                     sessionStorage.removeItem(`adminOff_${EVENT_ID}`);
                     document.getElementById('adminBtn').classList.add('active');
                     document.getElementById('menuAdmin').classList.add('active');
-                    document.getElementById('finishBtn').style.display = 'flex';
+                    document.getElementById('finishBtn').style.display = finishEnabled() ? 'flex' : 'none';
                     document.getElementById('trackerSearchBtn').style.display = '';
                     document.getElementById('adminMenuBtn').style.display = 'flex';
                     document.getElementById('showAccuracyToggle').checked = showAccuracyCircles;
@@ -4681,6 +4701,7 @@
 
         let finishWindow = null;
         function openFinishOverlay() {
+            if (!finishEnabled()) return;
             const overlay = document.getElementById('finishOverlay');
             const iframe = document.getElementById('finishIframe');
             // Load iframe once, then just show/hide
@@ -4694,7 +4715,7 @@
             document.getElementById('finishOverlay').classList.remove('visible');
             // Ensure admin UI stays visible after returning from finish view
             if (adminMode) {
-                document.getElementById('finishBtn').style.display = 'flex';
+                document.getElementById('finishBtn').style.display = finishEnabled() ? 'flex' : 'none';
                 document.getElementById('trackerSearchBtn').style.display = '';
                 document.getElementById('adminBtn').classList.add('active');
             }

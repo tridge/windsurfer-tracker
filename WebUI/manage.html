@@ -323,7 +323,12 @@
             white-space: nowrap;
         }
         .bat-table th:last-child, .bat-table td:last-child { padding-right: 0; }
-    </style>
+            .admin-overrides { background: #fff8e1; border: 1px solid #f0d58a; border-radius: 6px; padding: 10px; margin-bottom: 14px; font-size: 13px; }
+        .admin-overrides .ao-title { font-weight: 600; margin-bottom: 6px; }
+        .admin-overrides .ao-row { display: flex; align-items: center; gap: 8px; padding: 3px 0; }
+        .admin-overrides .ao-row span { flex: 1; word-break: break-word; }
+        .admin-overrides button { padding: 3px 10px; font-size: 12px; }
+</style>
 </head>
 <body>
     <div class="header">
@@ -483,6 +488,11 @@
             <div id="modalError" class="error-message" style="display:none"></div>
             <form id="eventForm" onsubmit="return saveEvent(event)">
                 <input type="hidden" id="eventId">
+                <div id="adminOverrides" class="admin-overrides" style="display:none">
+                    <div class="ao-title">Changed by the event admin (these win over the settings below):</div>
+                    <div id="adminOverrideRows"></div>
+                    <button type="button" class="btn btn-secondary" id="clearAllOverrides">Clear all</button>
+                </div>
                 <div class="form-group">
                     <label for="eventName">Event Name *</label>
                     <input type="text" id="eventName" required placeholder="e.g., NZ Interdominion 2026">
@@ -508,90 +518,7 @@
                 </div>
                 <div class="form-group">
                     <label for="eventTimezone">Timezone</label>
-                    <select id="eventTimezone" onchange="onTimezoneChange()">
-                        <optgroup label="Pacific / Oceania">
-                            <option value="Pacific/Auckland">New Zealand (GMT+12/+13 DST)</option>
-                            <option value="Pacific/Chatham">Chatham Islands (GMT+12:45/+13:45 DST)</option>
-                            <option value="Pacific/Fiji">Fiji (GMT+12/+13 DST)</option>
-                            <option value="Pacific/Tongatapu">Tonga (GMT+13)</option>
-                            <option value="Pacific/Noumea">New Caledonia (GMT+11)</option>
-                            <option value="Pacific/Guadalcanal">Solomon Islands (GMT+11)</option>
-                            <option value="Pacific/Port_Moresby">Papua New Guinea (GMT+10)</option>
-                            <option value="Pacific/Guam">Guam (GMT+10)</option>
-                            <option value="Pacific/Tahiti">Tahiti (GMT-10)</option>
-                            <option value="Pacific/Honolulu">Hawaii (GMT-10)</option>
-                            <option value="Pacific/Marquesas">Marquesas (GMT-9:30)</option>
-                            <option value="Pacific/Gambier">Gambier (GMT-9)</option>
-                        </optgroup>
-                        <optgroup label="Australia">
-                            <option value="Australia/Sydney" selected>Sydney/Canberra (GMT+10/+11 DST)</option>
-                            <option value="Australia/Melbourne">Melbourne (GMT+10/+11 DST)</option>
-                            <option value="Australia/Brisbane">Brisbane (GMT+10)</option>
-                            <option value="Australia/Hobart">Hobart (GMT+10/+11 DST)</option>
-                            <option value="Australia/Adelaide">Adelaide (GMT+9:30/+10:30 DST)</option>
-                            <option value="Australia/Darwin">Darwin (GMT+9:30)</option>
-                            <option value="Australia/Perth">Perth (GMT+8)</option>
-                            <option value="Australia/Lord_Howe">Lord Howe Island (GMT+10:30/+11 DST)</option>
-                            <option value="Australia/Eucla">Eucla (GMT+8:45)</option>
-                        </optgroup>
-                        <optgroup label="Asia">
-                            <option value="Asia/Tokyo">Japan (GMT+9)</option>
-                            <option value="Asia/Seoul">South Korea (GMT+9)</option>
-                            <option value="Asia/Shanghai">China (GMT+8)</option>
-                            <option value="Asia/Hong_Kong">Hong Kong (GMT+8)</option>
-                            <option value="Asia/Taipei">Taiwan (GMT+8)</option>
-                            <option value="Asia/Singapore">Singapore (GMT+8)</option>
-                            <option value="Asia/Manila">Philippines (GMT+8)</option>
-                            <option value="Asia/Kuala_Lumpur">Malaysia (GMT+8)</option>
-                            <option value="Asia/Jakarta">Indonesia West (GMT+7)</option>
-                            <option value="Asia/Bangkok">Thailand (GMT+7)</option>
-                            <option value="Asia/Ho_Chi_Minh">Vietnam (GMT+7)</option>
-                            <option value="Asia/Kolkata">India (GMT+5:30)</option>
-                            <option value="Asia/Dubai">UAE/Gulf (GMT+4)</option>
-                            <option value="Asia/Jerusalem">Israel (GMT+2/+3 DST)</option>
-                        </optgroup>
-                        <optgroup label="Europe">
-                            <option value="Europe/London">UK (GMT+0/+1 DST)</option>
-                            <option value="Europe/Dublin">Ireland (GMT+0/+1 DST)</option>
-                            <option value="Europe/Lisbon">Portugal (GMT+0/+1 DST)</option>
-                            <option value="Europe/Paris">France (GMT+1/+2 DST)</option>
-                            <option value="Europe/Berlin">Germany (GMT+1/+2 DST)</option>
-                            <option value="Europe/Amsterdam">Netherlands (GMT+1/+2 DST)</option>
-                            <option value="Europe/Rome">Italy (GMT+1/+2 DST)</option>
-                            <option value="Europe/Madrid">Spain (GMT+1/+2 DST)</option>
-                            <option value="Europe/Stockholm">Sweden (GMT+1/+2 DST)</option>
-                            <option value="Europe/Athens">Greece (GMT+2/+3 DST)</option>
-                            <option value="Europe/Helsinki">Finland (GMT+2/+3 DST)</option>
-                            <option value="Europe/Moscow">Russia/Moscow (GMT+3)</option>
-                        </optgroup>
-                        <optgroup label="Africa">
-                            <option value="Africa/Cairo">Egypt (GMT+2)</option>
-                            <option value="Africa/Johannesburg">South Africa (GMT+2)</option>
-                            <option value="Africa/Lagos">Nigeria (GMT+1)</option>
-                            <option value="Africa/Nairobi">Kenya (GMT+3)</option>
-                            <option value="Africa/Casablanca">Morocco (GMT+0/+1 DST)</option>
-                        </optgroup>
-                        <optgroup label="Americas">
-                            <option value="America/New_York">US Eastern (GMT-5/-4 DST)</option>
-                            <option value="America/Chicago">US Central (GMT-6/-5 DST)</option>
-                            <option value="America/Denver">US Mountain (GMT-7/-6 DST)</option>
-                            <option value="America/Phoenix">Arizona (GMT-7)</option>
-                            <option value="America/Los_Angeles">US Pacific (GMT-8/-7 DST)</option>
-                            <option value="America/Anchorage">Alaska (GMT-9/-8 DST)</option>
-                            <option value="America/Toronto">Canada Eastern (GMT-5/-4 DST)</option>
-                            <option value="America/Vancouver">Canada Pacific (GMT-8/-7 DST)</option>
-                            <option value="America/Mexico_City">Mexico City (GMT-6/-5 DST)</option>
-                            <option value="America/Sao_Paulo">Brazil (GMT-3)</option>
-                            <option value="America/Buenos_Aires">Argentina (GMT-3)</option>
-                            <option value="America/Santiago">Chile (GMT-4/-3 DST)</option>
-                            <option value="America/Lima">Peru (GMT-5)</option>
-                            <option value="America/Bogota">Colombia (GMT-5)</option>
-                            <option value="America/Caracas">Venezuela (GMT-4)</option>
-                        </optgroup>
-                        <optgroup label="Other">
-                            <option value="UTC">UTC (GMT+0)</option>
-                        </optgroup>
-                    </select>
+                    <select id="eventTimezone" onchange="onTimezoneChange()"></select>
                     <small>Timezone for log file dates. DST (daylight saving) is handled automatically.</small>
                 </div>
                 <div class="form-group">
@@ -639,6 +566,13 @@
                 </div>
                 <div class="form-group">
                     <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
+                        <input type="checkbox" id="finishRecorder" checked style="width:auto;margin:0;">
+                        <span>Finish Recorder &amp; Results</span>
+                    </label>
+                    <small>When on, live tracking has the 🏁 Finish Recorder button (admin) and a Results menu item.</small>
+                </div>
+                <div class="form-group">
+                    <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
                         <input type="checkbox" id="evSchedOverride" style="width:auto;margin:0;" onchange="document.getElementById('evSchedFields').style.display=this.checked?'block':'none'">
                         <span>Override night-idle schedule for this event</span>
                     </label>
@@ -683,6 +617,7 @@
     </div>
 
     <script src="js/utils.js?v=1b6d5619"></script>
+    <script src="js/timezones.js?v=8c5b617d"></script>
     <script src="js/password-prompt.js?v=9782a6ef"></script>
     <script src="js/battery_cal.js?v=a78de02a"></script>
     <script>
@@ -690,83 +625,8 @@
         let managerPassword = '';
 
         // Timezone to default location mapping
-        const timezoneLocations = {
-            // Pacific / Oceania
-            'Pacific/Auckland': { name: 'Auckland, New Zealand', lat: -36.8485, lon: 174.7633 },
-            'Pacific/Chatham': { name: 'Chatham Islands', lat: -43.9500, lon: -176.5500 },
-            'Pacific/Fiji': { name: 'Suva, Fiji', lat: -18.1416, lon: 178.4419 },
-            'Pacific/Tongatapu': { name: "Nuku'alofa, Tonga", lat: -21.2087, lon: -175.1982 },
-            'Pacific/Noumea': { name: 'Noumea, New Caledonia', lat: -22.2758, lon: 166.4580 },
-            'Pacific/Guadalcanal': { name: 'Honiara, Solomon Islands', lat: -9.4289, lon: 159.9498 },
-            'Pacific/Port_Moresby': { name: 'Port Moresby, PNG', lat: -9.4438, lon: 147.1803 },
-            'Pacific/Guam': { name: 'Hagatna, Guam', lat: 13.4443, lon: 144.7937 },
-            'Pacific/Tahiti': { name: 'Papeete, Tahiti', lat: -17.5516, lon: -149.5585 },
-            'Pacific/Honolulu': { name: 'Honolulu, Hawaii', lat: 21.3069, lon: -157.8583 },
-            'Pacific/Marquesas': { name: 'Marquesas Islands', lat: -9.4500, lon: -139.4000 },
-            'Pacific/Gambier': { name: 'Gambier Islands', lat: -23.1167, lon: -134.9667 },
-            // Australia
-            'Australia/Sydney': { name: 'Sydney, Australia', lat: -33.8688, lon: 151.2093 },
-            'Australia/Melbourne': { name: 'Melbourne, Australia', lat: -37.8136, lon: 144.9631 },
-            'Australia/Brisbane': { name: 'Brisbane, Australia', lat: -27.4698, lon: 153.0251 },
-            'Australia/Hobart': { name: 'Hobart, Tasmania', lat: -42.8821, lon: 147.3272 },
-            'Australia/Adelaide': { name: 'Adelaide, Australia', lat: -34.9285, lon: 138.6007 },
-            'Australia/Darwin': { name: 'Darwin, Australia', lat: -12.4634, lon: 130.8456 },
-            'Australia/Perth': { name: 'Perth, Australia', lat: -31.9505, lon: 115.8605 },
-            'Australia/Lord_Howe': { name: 'Lord Howe Island', lat: -31.5553, lon: 159.0821 },
-            'Australia/Eucla': { name: 'Eucla, Australia', lat: -31.6833, lon: 128.8833 },
-            // Asia
-            'Asia/Tokyo': { name: 'Tokyo, Japan', lat: 35.6762, lon: 139.6503 },
-            'Asia/Seoul': { name: 'Seoul, South Korea', lat: 37.5665, lon: 126.9780 },
-            'Asia/Shanghai': { name: 'Shanghai, China', lat: 31.2304, lon: 121.4737 },
-            'Asia/Hong_Kong': { name: 'Hong Kong', lat: 22.3193, lon: 114.1694 },
-            'Asia/Taipei': { name: 'Taipei, Taiwan', lat: 25.0330, lon: 121.5654 },
-            'Asia/Singapore': { name: 'Singapore', lat: 1.3521, lon: 103.8198 },
-            'Asia/Manila': { name: 'Manila, Philippines', lat: 14.5995, lon: 120.9842 },
-            'Asia/Kuala_Lumpur': { name: 'Kuala Lumpur, Malaysia', lat: 3.1390, lon: 101.6869 },
-            'Asia/Jakarta': { name: 'Jakarta, Indonesia', lat: -6.2088, lon: 106.8456 },
-            'Asia/Bangkok': { name: 'Bangkok, Thailand', lat: 13.7563, lon: 100.5018 },
-            'Asia/Ho_Chi_Minh': { name: 'Ho Chi Minh City, Vietnam', lat: 10.8231, lon: 106.6297 },
-            'Asia/Kolkata': { name: 'Mumbai, India', lat: 19.0760, lon: 72.8777 },
-            'Asia/Dubai': { name: 'Dubai, UAE', lat: 25.2048, lon: 55.2708 },
-            'Asia/Jerusalem': { name: 'Tel Aviv, Israel', lat: 32.0853, lon: 34.7818 },
-            // Europe
-            'Europe/London': { name: 'London, UK', lat: 51.5074, lon: -0.1278 },
-            'Europe/Dublin': { name: 'Dublin, Ireland', lat: 53.3498, lon: -6.2603 },
-            'Europe/Lisbon': { name: 'Lisbon, Portugal', lat: 38.7223, lon: -9.1393 },
-            'Europe/Paris': { name: 'Paris, France', lat: 48.8566, lon: 2.3522 },
-            'Europe/Berlin': { name: 'Berlin, Germany', lat: 52.5200, lon: 13.4050 },
-            'Europe/Amsterdam': { name: 'Amsterdam, Netherlands', lat: 52.3676, lon: 4.9041 },
-            'Europe/Rome': { name: 'Rome, Italy', lat: 41.9028, lon: 12.4964 },
-            'Europe/Madrid': { name: 'Madrid, Spain', lat: 40.4168, lon: -3.7038 },
-            'Europe/Stockholm': { name: 'Stockholm, Sweden', lat: 59.3293, lon: 18.0686 },
-            'Europe/Athens': { name: 'Athens, Greece', lat: 37.9838, lon: 23.7275 },
-            'Europe/Helsinki': { name: 'Helsinki, Finland', lat: 60.1699, lon: 24.9384 },
-            'Europe/Moscow': { name: 'Moscow, Russia', lat: 55.7558, lon: 37.6173 },
-            // Africa
-            'Africa/Cairo': { name: 'Cairo, Egypt', lat: 30.0444, lon: 31.2357 },
-            'Africa/Johannesburg': { name: 'Cape Town, South Africa', lat: -33.9249, lon: 18.4241 },
-            'Africa/Lagos': { name: 'Lagos, Nigeria', lat: 6.5244, lon: 3.3792 },
-            'Africa/Nairobi': { name: 'Nairobi, Kenya', lat: -1.2921, lon: 36.8219 },
-            'Africa/Casablanca': { name: 'Casablanca, Morocco', lat: 33.5731, lon: -7.5898 },
-            // Americas
-            'America/New_York': { name: 'New York, USA', lat: 40.7128, lon: -74.0060 },
-            'America/Chicago': { name: 'Chicago, USA', lat: 41.8781, lon: -87.6298 },
-            'America/Denver': { name: 'Denver, USA', lat: 39.7392, lon: -104.9903 },
-            'America/Phoenix': { name: 'Phoenix, USA', lat: 33.4484, lon: -112.0740 },
-            'America/Los_Angeles': { name: 'Los Angeles, USA', lat: 34.0522, lon: -118.2437 },
-            'America/Anchorage': { name: 'Anchorage, Alaska', lat: 61.2181, lon: -149.9003 },
-            'America/Toronto': { name: 'Toronto, Canada', lat: 43.6532, lon: -79.3832 },
-            'America/Vancouver': { name: 'Vancouver, Canada', lat: 49.2827, lon: -123.1207 },
-            'America/Mexico_City': { name: 'Mexico City, Mexico', lat: 19.4326, lon: -99.1332 },
-            'America/Sao_Paulo': { name: 'Rio de Janeiro, Brazil', lat: -22.9068, lon: -43.1729 },
-            'America/Buenos_Aires': { name: 'Buenos Aires, Argentina', lat: -34.6037, lon: -58.3816 },
-            'America/Santiago': { name: 'Santiago, Chile', lat: -33.4489, lon: -70.6693 },
-            'America/Lima': { name: 'Lima, Peru', lat: -12.0464, lon: -77.0428 },
-            'America/Bogota': { name: 'Bogota, Colombia', lat: 4.7110, lon: -74.0721 },
-            'America/Caracas': { name: 'Caracas, Venezuela', lat: 10.4806, lon: -66.9036 },
-            // Other
-            'UTC': { name: 'Greenwich, UK', lat: 51.4772, lon: 0.0005 }
-        };
+        const timezoneLocations = Timezones.locations;
+        Timezones.fill(document.getElementById('eventTimezone'), 'Australia/Sydney');
 
         // Update location fields when timezone changes
         function onTimezoneChange() {
@@ -923,6 +783,8 @@
             document.getElementById('enableSimulator').checked = false;  // Default off
             document.getElementById('enableSleep').checked = false;  // Default off
             document.getElementById('enableSignon').checked = false;  // Default off
+            document.getElementById('finishRecorder').checked = true;  // Default on
+            document.getElementById('adminOverrides').style.display = 'none';
             document.getElementById('idleInterval').value = 0;
             document.getElementById('eventPriority').value = 0;
             document.getElementById('eventSlug').value = '';
@@ -963,20 +825,22 @@
                 document.getElementById('adminPassword').value = event.admin_password || '';
                 document.getElementById('trackerPassword').value = Array.isArray(event.tracker_password) ? event.tracker_password.join(', ') : (event.tracker_password || '');
                 document.getElementById('adminEmails').value = event.admin_emails || '';
-                document.getElementById('eventTimezone').value = event.timezone || 'Australia/Sydney';
+                Timezones.setValue(document.getElementById('eventTimezone'), event.timezone || 'Australia/Sydney');
                 document.getElementById('homeLocation').value = event.home_location || '';
-                document.getElementById('homeLat').value = event.home_lat || '';
-                document.getElementById('homeLon').value = event.home_lon || '';
+                document.getElementById('homeLat').value = event.home_lat ?? '';
+                document.getElementById('homeLon').value = event.home_lon ?? '';
                 document.getElementById('assistEnabled').checked = event.assist_enabled !== false;  // Default true
                 document.getElementById('enableSimulator').checked = event.enable_simulator === true;  // Default off
                 document.getElementById('enableSleep').checked = event.enable_sleep === true;  // Default off
                 document.getElementById('enableSignon').checked = event.enable_signon === true;  // Default off
+                document.getElementById('finishRecorder').checked = event.finish_recorder !== false;  // Default on
+                showAdminOverrides(eid, event.admin_overrides || {});
                 document.getElementById('idleInterval').value = event.idle_interval || 0;
                 document.getElementById('eventPriority').value = event.priority || 0;
                 document.getElementById('eventSlug').value = event.slug || '';
                 setEventSchedFields(event.sleep_schedule || null);
                 // If no location set, default from timezone
-                if (!event.home_location && !event.home_lat) {
+                if (!event.home_location && event.home_lat == null) {
                     setLocationFromTimezone(event.timezone || 'Australia/Sydney');
                 }
                 document.getElementById('modalError').style.display = 'none';
@@ -984,6 +848,66 @@
 
             } catch (e) {
                 alert('Error loading event: ' + e.message);
+            }
+        }
+
+        // what the event admin changed in Event Settings (home.html); the manager can clear them
+        const OVERRIDE_LABELS = {
+            description: 'Description', timezone: 'Timezone', home_location: 'Home location name',
+            home: 'Home location', assist_enabled: 'Assist button', enable_simulator: 'Simulator controls',
+            enable_signon: 'Sign-on', enable_sleep: 'Manual sleep controls',
+            finish_recorder: 'Finish Recorder & Results', tracker_password: 'Tracker password'
+        };
+        function overrideText(key, v) {
+            if (key === 'tracker_password') return 'set by the event admin';
+            if (typeof v === 'boolean') return v ? 'on' : 'off';
+            if (key === 'home') return v && v.lat != null ? `${v.lat}, ${v.lon}` : 'none';
+            const t = String(v ?? '');
+            return t.length > 80 ? t.slice(0, 80) + '…' : (t || '(empty)');
+        }
+        function showAdminOverrides(eid, ov) {
+            const box = document.getElementById('adminOverrides');
+            const rows = document.getElementById('adminOverrideRows');
+            rows.textContent = '';
+            const keys = Object.keys(ov).sort();
+            box.style.display = keys.length ? '' : 'none';
+            for (const key of keys) {
+                const row = document.createElement('div');
+                row.className = 'ao-row';
+                const span = document.createElement('span');
+                span.textContent = `${OVERRIDE_LABELS[key] || key}: ${overrideText(key, ov[key])}`;
+                const btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = 'btn btn-secondary';
+                btn.textContent = 'Clear';
+                btn.onclick = () => clearAdminOverrides(eid, [key]);
+                row.append(span, btn);
+                rows.appendChild(row);
+            }
+            document.getElementById('clearAllOverrides').onclick = () => {
+                const names = keys.map(k => OVERRIDE_LABELS[k] || k).join(', ');
+                if (confirm(`Clear the event admin's changes (${names})? The event then uses the settings below.`))
+                    clearAdminOverrides(eid, null);
+            };
+        }
+        async function clearAdminOverrides(eid, keys) {
+            try {
+                const response = await fetch(`${API_BASE}/api/manage/event/${eid}`, {
+                    method: 'PATCH',
+                    headers: { 'X-Manager-Password': managerPassword, 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ clear_admin_overrides: keys })
+                });
+                if (!response.ok) {
+                    const err = await response.json().catch(() => ({}));
+                    throw new Error(err.error || 'Clear failed');
+                }
+                const r = await fetch(`${API_BASE}/api/manage/events`, { headers: { 'X-Manager-Password': managerPassword } });
+                const event = ((await r.json()).events || []).find(e => e.eid === eid);
+                showAdminOverrides(eid, (event && event.admin_overrides) || {});
+                loadEvents();
+            } catch (e) {
+                document.getElementById('modalError').textContent = e.message;
+                document.getElementById('modalError').style.display = 'block';
             }
         }
 
@@ -1027,6 +951,7 @@
                 enable_simulator: document.getElementById('enableSimulator').checked,
                 enable_sleep: document.getElementById('enableSleep').checked,
                 enable_signon: document.getElementById('enableSignon').checked,
+                finish_recorder: document.getElementById('finishRecorder').checked,
                 idle_interval: parseInt(document.getElementById('idleInterval').value) || 0,
                 priority: parseInt(document.getElementById('eventPriority').value) || 0,
                 slug: document.getElementById('eventSlug').value.trim().toLowerCase(),

@@ -44,11 +44,49 @@
                     color: #fff; font-size: 15px; cursor: pointer; }
     .wrap { padding-bottom: 90px; }
     .foot a { color: #2471a3; }
+    .sheet { position: fixed; inset: 0; background: rgba(0,0,0,0.45); display: none; z-index: 30;
+             overflow-y: auto; padding: 16px; }
+    .sheet.open { display: block; }
+    .sheet form { background: #fff; border-radius: 12px; max-width: 520px; margin: 0 auto; padding: 18px 18px 14px; }
+    .sheet h2 { margin: 0 0 12px; font-size: 20px; display: flex; align-items: center; }
+    .sheet h2 span { flex: 1; }
+    .sheet .x { background: none; border: none; font-size: 22px; cursor: pointer; padding: 2px 6px; color: #5d6d7e; }
+    .fg { margin-bottom: 14px; }
+    .fg > label, .fg .lbl { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 14px; margin-bottom: 4px; }
+    .fg input[type=text], .fg input[type=number], .fg textarea, .fg select {
+        width: 100%; font-size: 16px; padding: 8px 10px; border: 1px solid #b8c4ce; border-radius: 8px;
+        font-family: inherit; background: #fff; color: inherit; }
+    .fg input[readonly] { background: #eef2f6; color: #5d6d7e; }
+    .fg textarea { min-height: 70px; resize: vertical; }
+    .fg small { display: block; color: #6c7a89; font-size: 12px; margin-top: 3px; font-weight: 400; }
+    .fg .row { display: flex; gap: 8px; margin-top: 6px; }
+    .fg .row > * { flex: 1; min-width: 0; }
+    .fg .check { display: flex; align-items: flex-start; gap: 10px; font-weight: 600; font-size: 15px; cursor: pointer; }
+    .fg .check input { width: 20px; height: 20px; margin: 1px 0 0; flex: none; }
+    .btn2 { font-size: 15px; padding: 9px 14px; border: none; border-radius: 8px; cursor: pointer;
+            background: #d6dde3; color: #1f2d3a; }
+    .btn2.primary { background: #2e86c1; color: #fff; }
+    .btn2:disabled { opacity: 0.6; cursor: default; }
+    .ov-tag { display: none; font-size: 11px; font-weight: 600; background: #fdebd0; color: #935116;
+              border-radius: 10px; padding: 2px 4px 2px 8px; align-items: center; gap: 2px; }
+    .ov-tag.on { display: inline-flex; }
+    .ov-tag button { background: none; border: none; cursor: pointer; font-size: 14px; padding: 0 3px; color: inherit; }
+    .s-err { display: none; background: #fadbd8; color: #922b21; border-radius: 8px; padding: 8px 10px; margin-bottom: 10px; font-size: 14px; }
+    .s-note { color: #5d6d7e; font-size: 14px; margin-bottom: 10px; }
+    .s-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 6px; }
+    .picker { position: fixed; inset: 0; z-index: 40; display: none; flex-direction: column; background: #fff; }
+    .picker.open { display: flex; }
+    .picker .bar { display: flex; align-items: center; gap: 10px; padding: 10px 12px; box-shadow: 0 1px 4px rgba(0,0,0,0.2); z-index: 1; }
+    .picker .bar span { flex: 1; font-size: 15px; }
+    .picker #pickMap { flex: 1; }
+    .picker .msg { padding: 20px; color: #5d6d7e; }
+    .home-pin { font-size: 28px; line-height: 32px; text-align: center; }
 </style>
 <script src="slugs.js"></script>
 <script src="js/event-id.js?v=479625f6"></script>
 <script src="js/password-prompt.js?v=9782a6ef"></script>
 <script src="js/signon-util.js?v=933cc359"></script>
+<script src="js/timezones.js?v=8c5b617d"></script>
 </head>
 <body>
 <div class="wrap">
@@ -60,6 +98,7 @@
 <button class="menu-btn" id="menuBtn" aria-label="Menu" title="Menu">☰</button>
 <div class="menu" id="menu">
     <button id="menuAbout">ℹ️ About</button>
+    <button id="menuSettings" style="display:none">🔧 Event Settings</button>
     <button id="menuAdmin">⚙️ Admin</button>
 </div>
 <div class="about" id="about">
@@ -71,6 +110,50 @@
         <p><a href="https://github.com/tridge/windsurfer-tracker" target="_blank" rel="noopener">Source Code on GitHub</a></p>
         <button id="aboutClose">Close</button>
     </div>
+</div>
+<div class="sheet" id="settings">
+<form id="sForm" role="dialog" aria-modal="true" aria-labelledby="sTitle" novalidate>
+    <h2><span id="sTitle">Event Settings</span><button type="button" class="x" id="sClose" aria-label="Close">✕</button></h2>
+    <div class="s-err" id="sErr"></div>
+    <div class="s-note" id="sNote">Loading…</div>
+    <div id="sFields" style="display:none">
+    <div class="fg"><label for="sName">Event name</label><input type="text" id="sName" readonly>
+        <small>Set by the site manager.</small></div>
+    <div class="fg" data-key="description"><label for="sDesc">Description</label><textarea id="sDesc" maxlength="4000"></textarea>
+        <small>Shown on this page and in live tracking's event info (unless custom event info has been set there).</small></div>
+    <div class="fg" data-key="timezone"><label for="sTz">Timezone</label><select id="sTz"></select>
+        <small>Sets which day's log new positions go into, sign-on session times, when the live map is cleared at midnight, and GT06 night-idle times.</small></div>
+    <div class="fg" data-key="home_location"><label for="sHomeName">Home location name</label>
+        <input type="text" id="sHomeName" maxlength="200" placeholder="e.g. Wellington, New Zealand"></div>
+    <div class="fg" data-key="home"><span class="lbl">Home location (default map view)</span>
+        <div class="row"><input type="number" id="sLat" step="any" placeholder="Latitude" aria-label="Latitude">
+            <input type="number" id="sLon" step="any" placeholder="Longitude" aria-label="Longitude"></div>
+        <div class="row"><button type="button" class="btn2" id="sPick">🗺️ Pick on map</button>
+            <button type="button" class="btn2" id="sTzHome">Use timezone default</button></div>
+        <small>Leave both blank for no home location.</small></div>
+    <div class="fg" data-key="assist_enabled"><label class="check"><input type="checkbox" id="sAssist"><span>Assist button
+        <small>Shows the assist (help) button in the tracker apps, from their next report. Turning it off doesn't clear an assist already raised.</small></span></label></div>
+    <div class="fg" data-key="enable_simulator"><label class="check"><input type="checkbox" id="sSim"><span>Show simulator controls
+        <small>The Start Simulator button in live tracking's admin panel. Turning it off doesn't stop a running simulator.</small></span></label></div>
+    <div class="fg" data-key="enable_signon"><label class="check"><input type="checkbox" id="sSignon"><span>Sign-on
+        <small>When off, the sign-on page refuses sign-ons and sign-offs; sessions, sailor lists and kiosks are kept and Sign-On Admin still works.</small></span></label></div>
+    <div class="fg" data-key="enable_sleep"><label class="check"><input type="checkbox" id="sSleep"><span>Show manual sleep controls
+        <small>The All SLEEP and per-tracker SLEEP buttons in live tracking. Doesn't wake units or change night idle.</small></span></label></div>
+    <div class="fg" data-key="finish_recorder"><label class="check"><input type="checkbox" id="sFinish"><span>Finish Recorder &amp; Results
+        <small>The 🏁 Finish Recorder button and the Results menu item in live tracking.</small></span></label></div>
+    <div class="fg" data-key="tracker_password"><label for="sTp">Tracker password</label>
+        <input type="text" id="sTp" autocapitalize="none" autocorrect="off" autocomplete="off" spellcheck="false">
+        <small>The password tracker apps use for this event. Separate several with commas.</small></div>
+    </div>
+    <div class="s-actions"><button type="button" class="btn2" id="sCancel">Cancel</button>
+        <button type="submit" class="btn2 primary" id="sSave" disabled>Save</button></div>
+</form>
+</div>
+<div class="picker" id="picker" role="dialog" aria-modal="true" aria-label="Pick the home location">
+    <div class="bar"><span>Tap the map or drag 🏠 to the home location</span>
+        <button type="button" class="btn2" id="pickCancel">Cancel</button>
+        <button type="button" class="btn2 primary" id="pickUse">Use</button></div>
+    <div id="pickMap"></div>
 </div>
 <script>
 const EVENT_ID = EventId.resolve(null);
@@ -92,6 +175,8 @@ const checkAdmin = pw => PasswordPrompt.checkAdmin(`/api/event/${EVENT_ID}`, pw)
 function showAdmin(on) {
     adminOn = on;
     document.getElementById('menuAdmin').textContent = on ? '⚙️ Exit admin' : '⚙️ Admin';
+    document.getElementById('menuSettings').style.display = on ? '' : 'none';
+    if (!on) Settings.close(true);
     const old = document.getElementById('adminLinks');
     if (old) old.remove();
     if (on) {
@@ -152,18 +237,30 @@ async function init() {
     nav.append(link('event.html', '🗺️', 'Live Tracking'),
                link('courses.html', '🚩', 'Courses'),
                link('review.html', '⏪', 'Track Review'));
+    await refreshEventInfo();
+}
+
+// title, description and the sign-on link from the event's settings (at start and after a change)
+let infoGen = 0;
+async function refreshEventInfo() {
+    const gen = ++infoGen;
     let event = null;
     try {
         const r = await SignonUtil.api('/api/events');
         event = (r.data.events || []).find(e => e.eid === EVENT_ID);
-    } catch (e) { /* offline: keep the basic links */ }
+    } catch (e) { return; /* offline: keep what is shown */ }
+    if (gen !== infoGen) return;
     if (event) {
         document.title = event.name;
         document.getElementById('title').textContent = event.name;
         document.getElementById('desc').textContent = event.description || '';
     }
+    const old = document.getElementById('signonLink');
+    if (old) old.remove();
     if (event && event.enable_signon) {
+        const nav = document.getElementById('links');
         const a = link('signon.html', '✍️', 'Sign On / Sign Off', 'Checking…', 'signon');
+        a.id = 'signonLink';
         nav.appendChild(a);
         try {
             const r = await SignonUtil.api(`/api/event/${EVENT_ID}/signon`);
@@ -181,6 +278,309 @@ async function init() {
         }
     }
 }
+
+// ---- Event Settings (event admin): overrides of the manager's settings ----
+const Settings = (() => {
+    const $ = id => document.getElementById(id);
+    const KEYS = ['description', 'timezone', 'home_location', 'home', 'assist_enabled', 'enable_simulator',
+                  'enable_signon', 'enable_sleep', 'finish_recorder', 'tracker_password'];
+    const CHECKS = { assist_enabled: 'sAssist', enable_simulator: 'sSim', enable_signon: 'sSignon',
+                     enable_sleep: 'sSleep', finish_recorder: 'sFinish' };
+    let view = null;            // the server's {name, settings, defaults, overridden}
+    let resets = new Set();     // settings going back to the manager's on Save
+    let gen = 0, saving = false;
+    Timezones.fill($('sTz'));
+
+    const round6 = v => Math.round(v * 1e6) / 1e6;
+    function tpList(text) {
+        const out = [];
+        for (const p of String(text).split(',').map(x => x.trim()).filter(Boolean)) if (!out.includes(p)) out.push(p);
+        return out;
+    }
+    function put(key, v) {
+        if (key === 'description') $('sDesc').value = v || '';
+        else if (key === 'timezone') Timezones.setValue($('sTz'), v);
+        else if (key === 'home_location') $('sHomeName').value = v || '';
+        else if (key === 'home') { $('sLat').value = v.lat ?? ''; $('sLon').value = v.lon ?? ''; }
+        else if (key === 'tracker_password') $('sTp').value = (v || []).join(', ');
+        else $(CHECKS[key]).checked = !!v;
+    }
+    // the form's value of a setting, in the server's form (throws a message for a bad one)
+    function get(key) {
+        if (key === 'description') return $('sDesc').value.trim();
+        if (key === 'timezone') return $('sTz').value;
+        if (key === 'home_location') return $('sHomeName').value.trim();
+        if (key === 'home') {
+            const a = $('sLat').value.trim(), b = $('sLon').value.trim();
+            if (!a && !b) return { lat: null, lon: null };
+            const lat = Number(a), lon = Number(b);
+            if (!a || !b || !isFinite(lat) || !isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180)
+                throw 'Home location needs a latitude (-90 to 90) and a longitude (-180 to 180), or neither';
+            return { lat: round6(lat), lon: round6(lon) };
+        }
+        if (key === 'tracker_password') {
+            const l = tpList($('sTp').value);
+            if (!l.length) throw 'A tracker password is needed';
+            return l;
+        }
+        return $(CHECKS[key]).checked;
+    }
+    const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+    function tags() {
+        for (const key of KEYS) {
+            const fg = document.querySelector(`#settings .fg[data-key="${key}"]`);
+            let tag = fg.querySelector('.ov-tag');
+            if (!tag) {
+                tag = SignonUtil.h('span', { class: 'ov-tag', title: 'Changed for this event (the site manager\'s setting is used otherwise)' },
+                    'event setting',
+                    SignonUtil.h('button', { type: 'button', title: "Use the site manager's setting",
+                                             'aria-label': "Use the site manager's setting", onclick: () => reset(key) }, '↺'));
+                (fg.querySelector('label, .lbl')).appendChild(tag);
+            }
+            tag.classList.toggle('on', !!view && view.overridden.includes(key) && !resets.has(key));
+        }
+    }
+    function reset(key) {
+        put(key, view.defaults[key]);
+        resets.add(key);
+        tags();
+    }
+    // a field changed by hand is a new value, not a reset
+    for (const key of KEYS) {
+        document.querySelector(`#settings .fg[data-key="${key}"]`).addEventListener('input', e => {
+            if (e.target.closest('.ov-tag')) return;
+            if (resets.delete(key)) tags();
+        });
+    }
+
+    function load(v) {
+        view = v;
+        resets = new Set();
+        $('sName').value = v.name;
+        for (const key of KEYS) put(key, v.settings[key]);
+        tags();
+    }
+    // what Save would send: {set, reset}
+    function changes() {
+        const set = {};
+        for (const key of KEYS) {
+            if (resets.has(key)) continue;
+            const v = get(key);
+            if (!same(v, view.settings[key])) set[key] = v;
+        }
+        return { set, reset: [...resets].filter(k => view.overridden.includes(k)) };
+    }
+    function dirty() {
+        if (!view) return false;
+        try { const c = changes(); return Object.keys(c.set).length > 0 || c.reset.length > 0; }
+        catch (e) { return true; }
+    }
+    function error(msg) {
+        $('sErr').textContent = msg || '';
+        $('sErr').style.display = msg ? 'block' : 'none';
+    }
+
+    // the saved admin password no longer works: out of admin mode
+    function adminLost() {
+        localStorage.removeItem(pwKey);
+        adminGen++;
+        showAdmin(false);
+        window.alert('The admin password has changed or is wrong; enter admin mode again.');
+    }
+
+    async function request(method, body) {
+        const pw = localStorage.getItem(pwKey) || '';
+        const opts = { method, headers: { 'X-Admin-Password': pw } };
+        if (body) { opts.headers['Content-Type'] = 'application/json'; opts.body = JSON.stringify(body); }
+        const slow = setTimeout(() => $('sNote').textContent = 'Waiting after a wrong password…', 1500);
+        try {
+            const r = await PasswordPrompt.fetchAuth(`/api/event/${EVENT_ID}/admin/settings`, opts);
+            const data = await r.json().catch(() => ({}));
+            return { status: r.status, data };
+        } finally {
+            clearTimeout(slow);
+        }
+    }
+
+    let opener = null;
+    async function open() {
+        const g = ++gen;
+        opener = document.getElementById('menuBtn');
+        view = null;
+        error('');
+        $('sFields').style.display = 'none';
+        $('sNote').style.display = '';
+        $('sNote').textContent = 'Loading…';
+        $('sSave').disabled = true;
+        $('settings').classList.add('open');
+        $('sClose').focus();
+        let r;
+        try { r = await request('GET'); } catch (e) { r = { status: 0, data: {} }; }
+        if (g !== gen) return;
+        if (r.status === 401) { close(true); return adminLost(); }
+        if (r.status !== 200) {
+            $('sNote').textContent = r.status === 429 ? 'Too many tries, wait a few seconds and try again'
+                : `Couldn't load the settings (${r.data.error || 'no connection?'})`;
+            return;
+        }
+        load(r.data);
+        $('sNote').style.display = 'none';
+        $('sFields').style.display = '';
+        $('sSave').disabled = false;
+        $('sDesc').focus();
+    }
+
+    function close(force) {
+        if (!$('settings').classList.contains('open')) return;
+        if (!force && dirty() && !window.confirm('Discard your changes?')) return;
+        Picker.close();
+        gen++;
+        view = null;
+        $('settings').classList.remove('open');
+        if (opener && !force) opener.focus();
+    }
+
+    async function save(e) {
+        e.preventDefault();
+        if (!view || saving) return;
+        let c;
+        try { c = changes(); } catch (msg) { return error(String(msg)); }
+        if (!Object.keys(c.set).length && !c.reset.length) return close(true);
+        const newTz = 'timezone' in c.set ? c.set.timezone : c.reset.includes('timezone') ? view.defaults.timezone : view.settings.timezone;
+        if (newTz !== view.settings.timezone && !window.confirm(
+            `Change the timezone to ${newTz}?\n\nThis changes which day's log new positions go into, sign-on ` +
+            'session times, when the live map is cleared at midnight, and when night idle starts and ends for GT06 units.')) return;
+        saving = true;
+        $('sSave').disabled = true;
+        error('');
+        const g = gen;
+        let r;
+        try { r = await request('POST', c); } catch (err) { r = { status: 0, data: {} }; }
+        saving = false;
+        if (g !== gen) return;
+        $('sSave').disabled = false;
+        if (r.status === 401) { close(true); return adminLost(); }
+        if (r.status !== 200) {
+            return error(r.status === 429 ? 'Too many tries, wait a few seconds and save again'
+                         : `Not saved: ${r.data.error || 'no connection?'}`);
+        }
+        load(r.data);
+        close(true);
+        if (opener) opener.focus();
+        refreshEventInfo();
+    }
+
+    $('sForm').addEventListener('submit', save);
+    $('sCancel').onclick = () => close(false);
+    $('sClose').onclick = () => close(false);
+    $('settings').addEventListener('mousedown', e => { $('settings').dataset.down = e.target === $('settings') ? '1' : ''; });
+    $('settings').addEventListener('click', e => {
+        if (e.target === $('settings') && $('settings').dataset.down) close(false);
+    });
+    $('sTzHome').onclick = () => {
+        const loc = Timezones.locations[$('sTz').value];
+        if (!loc) return error('No default location for this timezone');
+        $('sHomeName').value = loc.name;
+        $('sLat').value = loc.lat;
+        $('sLon').value = loc.lon;
+        for (const k of ['home', 'home_location']) resets.delete(k);
+        tags();
+    };
+    $('sPick').onclick = () => Picker.open();
+    // Escape closes the map picker first, then the dialog; Tab stays in whichever is open
+    document.addEventListener('keydown', e => {
+        const pick = $('picker').classList.contains('open');
+        if (!pick && !$('settings').classList.contains('open')) return;
+        if (e.key === 'Escape') {
+            e.preventDefault();
+            pick ? Picker.close() : close(false);
+        } else if (e.key === 'Tab') {
+            const box = pick ? $('picker') : $('sForm');
+            const stops = [...box.querySelectorAll('button, input, select, textarea')].filter(x => !x.disabled && x.offsetParent);
+            if (!stops.length) return;
+            const i = stops.indexOf(document.activeElement);
+            if (e.shiftKey && i <= 0) { e.preventDefault(); stops[stops.length - 1].focus(); }
+            else if (!e.shiftKey && (i < 0 || i === stops.length - 1)) { e.preventDefault(); stops[0].focus(); }
+        }
+    });
+    return { open, close, get view() { return view; } };
+})();
+
+// ---- the home location picked on a map (Leaflet loaded on first use) ----
+const Picker = (() => {
+    const $ = id => document.getElementById(id);
+    let loading = null, map = null, marker = null;
+    function loadLeaflet() {
+        if (window.L) return Promise.resolve();
+        if (loading) return loading;
+        loading = new Promise((resolve, reject) => {
+            const css = document.createElement('link');
+            css.rel = 'stylesheet';
+            css.href = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';
+            document.head.appendChild(css);
+            const js = document.createElement('script');
+            js.src = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';
+            js.onload = () => resolve();
+            js.onerror = () => { loading = null; js.remove(); reject(new Error('map')); };
+            document.head.appendChild(js);
+        });
+        return loading;
+    }
+    function start() {
+        const lat = parseFloat($('sLat').value), lon = parseFloat($('sLon').value);
+        if (isFinite(lat) && isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180) return { ll: [lat, lon], z: 14 };
+        const loc = Timezones.locations[$('sTz').value];
+        return loc ? { ll: [loc.lat, loc.lon], z: 11 } : { ll: [0, 0], z: 2 };
+    }
+    async function open() {
+        $('picker').classList.add('open');
+        $('pickUse').disabled = true;
+        const box = $('pickMap');
+        if (!map) box.innerHTML = '<div class="msg">Loading map…</div>';
+        try {
+            await loadLeaflet();
+        } catch (e) {
+            box.innerHTML = '<div class="msg">Couldn\'t load the map (no connection?). The latitude and longitude can be typed in.</div>';
+            return;
+        }
+        if (!$('picker').classList.contains('open')) return;
+        const { ll, z } = start();
+        if (!map) {
+            box.innerHTML = '';
+            map = L.map(box).setView(ll, z);
+            L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                maxZoom: 19, attribution: '&copy; OpenStreetMap contributors' }).addTo(map);
+            marker = L.marker(ll, { draggable: true, keyboard: true,
+                icon: L.divIcon({ className: 'home-pin', html: '🏠', iconSize: [32, 32], iconAnchor: [16, 16] }) }).addTo(map);
+            map.on('click', e => marker.setLatLng(e.latlng));
+        } else {
+            map.setView(ll, z);
+            marker.setLatLng(ll);
+        }
+        setTimeout(() => map.invalidateSize(), 0);
+        $('pickUse').disabled = false;
+        $('pickUse').focus();
+    }
+    function close() {
+        if (!$('picker').classList.contains('open')) return;
+        $('picker').classList.remove('open');
+        $('sPick').focus();
+    }
+    $('pickCancel').onclick = close;
+    $('pickUse').onclick = () => {
+        if (!marker) return;
+        const ll = marker.getLatLng().wrap();
+        $('sLat').value = Math.round(ll.lat * 1e6) / 1e6;
+        $('sLon').value = Math.round(ll.lng * 1e6) / 1e6;
+        $('sLat').dispatchEvent(new Event('input', { bubbles: true }));
+        close();
+    };
+    return { open, close };
+})();
+
+document.getElementById('menuSettings').onclick = () => { menu.classList.remove('open'); Settings.open(); };
+
 init().then(autoAdmin);
 </script>
 </body>
