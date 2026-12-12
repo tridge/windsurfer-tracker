@@ -511,21 +511,23 @@ const Settings = (() => {
 // ---- the home location picked on a map (Leaflet loaded on first use) ----
 const Picker = (() => {
     const $ = id => document.getElementById(id);
-    let loading = null, map = null, marker = null;
+    let leafletLoad = null, googleLoad = null, map = null, marker = null, base = null, baseGoogle = false;
+    const scripts = new Map();      // src -> its load (a failed one is forgotten, so tried again)
     function script(src) {
-        return new Promise((resolve, reject) => {
+        if (scripts.has(src)) return scripts.get(src);
+        const p = new Promise((resolve, reject) => {
             const js = document.createElement('script');
             js.src = src;
             js.onload = () => resolve();
-            js.onerror = () => { js.remove(); reject(new Error(src)); };
+            js.onerror = () => { js.remove(); scripts.delete(src); reject(new Error(src)); };
             document.head.appendChild(js);
         });
+        scripts.set(src, p);
+        return p;
     }
-    // Leaflet, and Google's maps when the site has a key (config.js), as on the other map pages;
-    // resolves true when Google hybrid can be used
     function loadLeaflet() {
-        if (loading) return loading;
-        loading = (async () => {
+        if (leafletLoad) return leafletLoad;
+        leafletLoad = (async () => {
             const css = document.createElement('link');
             css.rel = 'stylesheet';
             css.href = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';
@@ -534,24 +536,42 @@ const Picker = (() => {
                 await script('https://unpkg.com/leaflet@1.9.4/dist/leaflet.js');
             } catch (e) {
                 css.remove();
-                loading = null;
+                leafletLoad = null;
                 throw e;
             }
+        })();
+        return leafletLoad;
+    }
+    const googleReady = () => !!(window.google && window.google.maps && window.google.maps.Map && L.gridLayer.googleMutant);
+    // Google's maps when the site has a key (config.js), as on the other map pages: true when
+    // Google hybrid can be used. A site without a key stays on OpenStreetMap; a load that
+    // failed (or wasn't ready in time) is tried again on the next open.
+    function loadGoogle() {
+        if (googleLoad) return googleLoad;
+        googleLoad = (async () => {
             try {
                 await script('config.js');
                 const key = window.GMAPS_API_KEY;
                 if (!key || key === 'YOUR_API_KEY_HERE') return false;
                 await script('https://maps.googleapis.com/maps/api/js?key=' + encodeURIComponent(key) + '&loading=async');
                 await script('https://unpkg.com/leaflet.gridlayer.googlemutant@0.14.1/dist/Leaflet.GoogleMutant.js');
-                for (let i = 0; i < 50 && !(window.google && google.maps && google.maps.Map); i++) {
-                    await new Promise(r => setTimeout(r, 100));
-                }
-                return !!(window.google && google.maps && google.maps.Map && L.gridLayer.googleMutant);
-            } catch (e) {
-                return false;       // no Google: OpenStreetMap
-            }
+                for (let i = 0; i < 50 && !googleReady(); i++) await new Promise(r => setTimeout(r, 100));
+                if (googleReady()) return true;
+            } catch (e) { /* tried again next time */ }
+            googleLoad = null;
+            return false;
         })();
-        return loading;
+        return googleLoad;
+    }
+    // the map's tiles: Google hybrid, else OpenStreetMap
+    function setBase(google) {
+        if (base && baseGoogle === google) return;
+        if (base) map.removeLayer(base);
+        base = google ? L.gridLayer.googleMutant({ type: 'hybrid', maxZoom: 21 })
+            : L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                  maxZoom: 19, attribution: '&copy; OpenStreetMap contributors' });
+        baseGoogle = google;
+        base.addTo(map);
     }
     function start() {
         const lat = parseFloat($('sLat').value), lon = parseFloat($('sLon').value);
@@ -566,7 +586,8 @@ const Picker = (() => {
         if (!map) box.innerHTML = '<div class="msg">Loading map…</div>';
         let useGoogle;
         try {
-            useGoogle = await loadLeaflet();
+            await loadLeaflet();
+            useGoogle = await loadGoogle();
         } catch (e) {
             box.innerHTML = '<div class="msg">Couldn\'t load the map (no connection?). The latitude and longitude can be typed in.</div>';
             return;
@@ -576,9 +597,6 @@ const Picker = (() => {
         if (!map) {
             box.innerHTML = '';
             map = L.map(box).setView(ll, z);
-            if (useGoogle) L.gridLayer.googleMutant({ type: 'hybrid', maxZoom: 21 }).addTo(map);
-            else L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-                maxZoom: 19, attribution: '&copy; OpenStreetMap contributors' }).addTo(map);
             marker = L.marker(ll, { draggable: true, keyboard: true,
                 icon: L.divIcon({ className: 'home-pin', html: '🏠', iconSize: [32, 32], iconAnchor: [16, 16] }) }).addTo(map);
             map.on('click', e => marker.setLatLng(e.latlng));
@@ -586,6 +604,7 @@ const Picker = (() => {
             map.setView(ll, z);
             marker.setLatLng(ll);
         }
+        setBase(useGoogle);
         setTimeout(() => map.invalidateSize(), 0);
         $('pickUse').disabled = false;
         $('pickUse').focus();
