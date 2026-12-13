@@ -102,57 +102,94 @@ def offset(lat, lon, north_m, east_m):
     return (lat + north_m / 111320.0, lon + east_m / (111320.0 * max(0.01, math.cos(math.radians(lat)))))
 
 
+VENV = Path(os.environ.get('XDG_CACHE_HOME', Path.home() / '.cache')) / 'gps-puppet' / 'venv'
+SDK = Path(os.environ.get('ANDROID_HOME', Path.home() / 'Android' / 'Sdk'))
+
+
+def emulator_api():
+    """the Android emulator's gRPC API (grpcio, and Python code made from the SDK's
+    emulator_controller.proto, kept beside the venv)"""
+    import sys
+    import grpc
+    out = VENV.parent / 'proto'
+    proto = SDK / 'emulator' / 'lib' / 'emulator_controller.proto'
+    made = out / 'emulator_controller_pb2.py'
+    if not made.exists() or made.stat().st_mtime < proto.stat().st_mtime:
+        out.mkdir(parents=True, exist_ok=True)
+        subprocess.run([sys.executable, '-m', 'grpc_tools.protoc', f'-I{proto.parent}', f'--python_out={out}',
+                        f'--grpc_python_out={out}', proto.name], check=True)
+    sys.path.insert(0, str(out))
+    import emulator_controller_pb2 as pb
+    import emulator_controller_pb2_grpc as pbg
+    return grpc, pb, pbg
+
+
+def running_emulators():
+    """{name: (grpc port, token)} of the emulators running (their discovery files)"""
+    run = Path(os.environ.get('XDG_RUNTIME_DIR', f'/run/user/{os.getuid()}')) / 'avd' / 'running'
+    found = {}
+    for ini in run.glob('pid_*.ini'):
+        try:
+            os.kill(int(ini.stem[4:]), 0)
+            cfg = dict(line.rstrip('\n').split('=', 1) for line in ini.open() if '=' in line)
+            found[f"emulator-{cfg.get('port.serial', '?')}"] = (int(cfg['grpc.port']), cfg.get('grpc.token', ''))
+        except (OSError, ValueError, KeyError):
+            continue
+    return found
+
+
 class Android(threading.Thread):
-    """An Android emulator, through its console (port = the N of emulator-N): a GPS fix, and the
-    accelerometer and magnetometer of a phone lying flat, screen up, top edge at the magnetic
-    heading. A little noise keeps the readings changing, as the emulator only reports changes."""
+    """An Android emulator, through its gRPC API: GPS with speed and course each second (its
+    console's geo fix has no course, so pages would see the boat heading north), and the
+    phone's pose, lying flat with its top edge at the magnetic heading, from which the emulator
+    makes matching accelerometer, magnetometer and gyroscope readings. A slight wobble keeps
+    the readings changing, as the emulator only reports changes."""
 
-    B_H, B_UP = 24.0, 56.0      # µT: a field like south-east Australia's (only its direction matters)
-
-    def __init__(self, port, interval):
+    def __init__(self, name, port, token, api, interval):
         super().__init__(daemon=True)
-        self.port, self.interval = port, interval
+        self.name_, self.port, self.token, self.api, self.interval = name, port, token, api, interval
 
     def run(self):
         import random
-        import socket
-        token_file = Path.home() / '.emulator_console_auth_token'
+        from google.protobuf import empty_pb2
+        grpc, pb, pbg = self.api
+        md = [('authorization', 'Bearer ' + self.token)] if self.token else []
         while True:
             try:
-                sock = socket.create_connection(('127.0.0.1', self.port), timeout=5)
-                f = sock.makefile('rw')
-
-                def cmd(c):
-                    f.write(c + '\n')
-                    f.flush()
-                    while True:
-                        line = f.readline()
-                        if not line:
-                            raise ConnectionError('closed')
-                        if line.startswith('OK') or line.startswith('KO'):
-                            return line
-                time.sleep(0.3)
-                sock.recv(65536)                    # the banner
-                if token_file.exists():
-                    cmd('auth ' + token_file.read_text().strip())
-                print(f'puppet: driving the Android emulator on port {self.port}')
+                # IPv6 loopback first: that is where it listens (IPv4 port may be someone else's)
+                for host in (f'[::1]:{self.port}', f'127.0.0.1:{self.port}'):
+                    stub = pbg.EmulatorControllerStub(grpc.insecure_channel(host))
+                    try:
+                        stub.getStatus(empty_pb2.Empty(), metadata=md, timeout=5)
+                        break
+                    except grpc.RpcError:
+                        continue
+                print(f'puppet: driving the Android emulator {self.name_}')
+                # held upright for a moment first: a phone lying flat keeps the screen rotation it
+                # had, so this puts it in portrait (the pages take the screen's top edge as heading)
+                stub.setPhysicalModel(pb.PhysicalModelValue(target=pb.PhysicalModelValue.ROTATION,
+                                                            value=pb.ParameterValue(data=[0, 0, 0])), metadata=md, timeout=5)
+                time.sleep(2)
                 last_fix = 0
                 while True:
                     st = snapshot()
                     if st['lat'] is not None:
-                        h = math.radians(st['mag'] + random.uniform(-0.3, 0.3))
-                        cmd('sensor set acceleration %.3f:%.3f:9.81' % (random.uniform(-0.02, 0.02),
-                                                                         random.uniform(-0.02, 0.02)))
-                        cmd('sensor set magnetic-field %.3f:%.3f:%.3f' % (-self.B_H * math.sin(h),
-                                                                           self.B_H * math.cos(h), self.B_UP))
-                        cmd('sensor set gyroscope 0:0:0')
+                        w = lambda: random.uniform(-0.15, 0.15)
+                        # flat (x -90), top at heading H: z = -H
+                        stub.setPhysicalModel(pb.PhysicalModelValue(
+                            target=pb.PhysicalModelValue.ROTATION,
+                            value=pb.ParameterValue(data=[-90 + w(), w(), -st['mag'] + w()])), metadata=md, timeout=5)
                         if time.time() - last_fix >= 1.0:       # GPS: once a second, as a phone
-                            # geo fix <lon> <lat> <altitude> <satellites> <velocity in knots>
-                            cmd('geo fix %.7f %.7f 0 12 %.2f' % (st['lon'], st['lat'], st['speed'] / 0.514444))
+                            moving = st['speed'] > 0.2 and st['cog'] is not None
+                            # speed is taken in knots (whatever the .proto says)
+                            stub.setGps(pb.GpsState(passiveUpdate=False, latitude=st['lat'], longitude=st['lon'],
+                                                    speed=st['speed'] / 0.514444 if moving else 0.0,
+                                                    bearing=st['cog'] if moving else st['heading'],
+                                                    altitude=0, satellites=12), metadata=md, timeout=5)
                             last_fix = time.time()
                     time.sleep(self.interval)
-            except (OSError, ConnectionError) as e:
-                print(f'puppet: Android emulator on port {self.port}: {e}; trying again')
+            except grpc.RpcError as e:
+                print(f'puppet: Android emulator {self.name_}: {e.code().name}; trying again')
                 time.sleep(3)
 
 
@@ -330,14 +367,20 @@ def main():
     print(f'puppet: map on http://127.0.0.1:{args.port}/')
 
     if args.android:
-        # the SDK's adb (another version would restart the adb server under the emulator)
-        sdk = Path(os.environ.get('ANDROID_HOME', Path.home() / 'Android' / 'Sdk')) / 'platform-tools' / 'adb'
-        out = subprocess.run([str(sdk) if sdk.exists() else 'adb', 'devices'], capture_output=True, text=True).stdout
-        ports = [int(m) for m in re.findall(r'^emulator-(\d+)\s+device', out, re.M)]
-        if not ports:
-            print('puppet: no Android emulator running (adb devices)')
-        for port in ports:
-            Android(port, 0.25).start()
+        try:
+            api = emulator_api()
+        except ImportError:
+            import sys
+            py = VENV / 'bin' / 'python'
+            if py.exists() and sys.executable != str(py):
+                os.execv(str(py), [str(py)] + sys.argv)       # the venv has grpcio
+            raise SystemExit(f'puppet: --android needs grpcio: python3 -m venv {VENV} && '
+                             f'{VENV}/bin/pip install grpcio grpcio-tools websockets')
+        emus = running_emulators()
+        if not emus:
+            print('puppet: no Android emulator running')
+        for name, (port, token) in emus.items():
+            Android(name, port, token, api, 0.25).start()
     if args.ios:
         IOSSim(args.ios).start()
 
