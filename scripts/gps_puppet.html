@@ -186,12 +186,19 @@ $('centre').onclick = () => { if (pos) map.panTo(pos); };
 // events and their courses, through the puppet server (the tracker's static files don't allow
 // other sites to read them)
 let courseLayer = L.layerGroup().addTo(map);
-async function showEvent(eid, jump) {
-    courseLayer.clearLayers();
+// jump: show the event; moveBoat: and put the boat there (its home, else its course's start)
+async function showEvent(eid, jump, moveBoat) {
     const ev = events.find(e => e.eid === eid);
-    if (!ev) return;
-    if (jump) {
-        if (ev.home_lat != null) map.setView([ev.home_lat, ev.home_lon], 15);
+    if (!ev) { courseLayer.clearLayers(); return; }
+    const putBoat = ll => {
+        stop();
+        pos = L.latLng(ll);
+        place();
+        send();
+    };
+    if (jump && ev.home_lat != null) {
+        map.setView([ev.home_lat, ev.home_lon], 15);
+        if (moveBoat) putBoat([ev.home_lat, ev.home_lon]);
     }
     try {
         const c = await (await fetch(`/proxy/${eid}/course.json`)).json();
@@ -205,6 +212,7 @@ async function showEvent(eid, jump) {
             }
         };
         walk(c, '');
+        courseLayer.clearLayers();
         for (const p of pts) {
             if (p.name === 'pin' || p.name === 'mid') continue;
             const cls = p.name === 'start' ? 's' : p.name === 'finish' ? 'f' : '';
@@ -212,8 +220,14 @@ async function showEvent(eid, jump) {
             L.marker([p.lat, p.lon], { icon: L.divIcon({ className: '', html: `<div class="mk ${cls}">${label}</div>`,
                 iconSize: [26, 26], iconAnchor: [13, 13] }), interactive: false }).addTo(courseLayer);
         }
-        if (jump && pts.length && ev.home_lat == null) map.fitBounds(pts.map(p => [p.lat, p.lon]), { padding: [40, 40] });
-    } catch (e) { /* no course */ }
+        if (jump && pts.length && ev.home_lat == null) {
+            map.fitBounds(pts.map(p => [p.lat, p.lon]), { padding: [40, 40] });
+            if (moveBoat) {
+                const s = pts.find(p => p.name === 'start') || pts[0];
+                putBoat([s.lat, s.lon]);
+            }
+        }
+    } catch (e) { courseLayer.clearLayers(); /* no course */ }
 }
 let events = [];
 (async () => {
@@ -222,11 +236,11 @@ let events = [];
         events = (await (await fetch('/proxy/api/events')).json()).events || [];
     } catch (e) { events = []; }
     for (const e of events) $('ev').appendChild(new Option(e.name, e.eid));
-    $('ev').onchange = () => { localStorage.setItem('puppetEid', $('ev').value); showEvent(parseInt($('ev').value), true); };
+    $('ev').onchange = () => { localStorage.setItem('puppetEid', $('ev').value); showEvent(parseInt($('ev').value), true, true); };
     const eid = cfg.eid || parseInt(localStorage.getItem('puppetEid') || '');
     if (eid && events.some(e => e.eid === eid)) {
         $('ev').value = eid;
-        showEvent(eid, !pos);
+        showEvent(eid, !pos, !pos);
     }
     if (pos) { map.setView(pos, 16); place(); send(); }
 })();
