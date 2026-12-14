@@ -558,14 +558,20 @@ def sails_shared(a, b) -> bool:
 def same_person(a, b) -> bool:
     """Are two list entries (from the same list or not: a person can be entered twice, or
     be on several lists) the same person: the same member number when both have one,
-    else the same name and a sail number in common (never by name alone). A sailor who
-    said they were someone else of the same name when adding themselves (apart) is
-    only ever themselves."""
-    if a.get('apart') or b.get('apart'):
-        return False
+    else the same name and a sail number in common (never by name alone), but not two
+    entries in one list with different phone numbers. A sailor who said they were someone
+    else of the same name when adding themselves (apart) is only merged by member number."""
     ma, mb = fold_sail(a.get('member_id') or ''), fold_sail(b.get('member_id') or '')
     if ma and mb:
         return ma == mb
+    if a.get('apart') or b.get('apart'):
+        return False
+    # in one list, two different phone numbers are two people (kept apart on purpose: an
+    # import or the admin adding a second sailor of the same name)
+    if a.get('list_id') and a.get('list_id') == b.get('list_id'):
+        pa, pb = re.sub(r'\D', '', a.get('phone') or ''), re.sub(r'\D', '', b.get('phone') or '')
+        if pa and pb and pa != pb:
+            return False
     return fold(a['name']) == fold(b['name']) and sails_shared(a, b)
 
 
@@ -689,8 +695,21 @@ class SignonStore:
         add('sailors', 'member_id', "TEXT NOT NULL DEFAULT ''")
         add('sailors', 'sails', "TEXT NOT NULL DEFAULT '[]'")      # sail numbers used, latest first
         add('sailors', 'ext_id', "TEXT NOT NULL DEFAULT ''")       # a shared list's own id
-        add('sailors', 'apart', "INTEGER NOT NULL DEFAULT 0")      # said they're not a same-named sailor
         add('lists', 'source', "TEXT NOT NULL DEFAULT ''")         # '', 'self', or 'shared:<name>'
+        if 'apart' not in {r['name'] for r in c.execute("PRAGMA table_info(sailors)")}:
+            add('sailors', 'apart', "INTEGER NOT NULL DEFAULT 0")  # said they're not a same-named sailor
+            # (before it was kept: a self-added sailor sharing a name with another sailor had
+            # said they were someone else; kept apart, to be safe)
+            rows = [dict(r) for r in c.execute("SELECT s.id, s.name, l.source FROM sailors s "
+                                               "LEFT JOIN lists l ON l.id = s.list_id")]
+            names = {}
+            for r in rows:
+                names.setdefault(fold(r['name']), []).append(r)
+            for same in names.values():
+                if len(same) > 1:
+                    for r in same:
+                        if r['source'] == 'self':
+                            c.execute("UPDATE sailors SET apart=1 WHERE id=?", (r['id'],))
         add('lists', 'src_mtime', 'REAL')                          # (unused, early versions)
         add('lists', 'src_key', 'TEXT')                            # the shared file version loaded
         add('actions', 'sail_number', "TEXT NOT NULL DEFAULT ''")  # the sail signed on with
@@ -809,7 +828,7 @@ class SignonStore:
             acted = {r['sailor_id'] for r in c.execute("SELECT DISTINCT sailor_id FROM actions WHERE sid=?", (sid,))}
             kept = {}       # folded name -> entries on the roster, to find the same person
             for r in c.execute("SELECT r.sailor_id, r.name, r.sail_number, COALESCE(s.member_id, '') AS member_id, "
-                               "s.list_id, s.sails, s.apart FROM roster r LEFT JOIN sailors s ON s.id = r.sailor_id WHERE r.sid=?",
+                               "s.list_id, s.sails, s.apart, s.phone FROM roster r LEFT JOIN sailors s ON s.id = r.sailor_id WHERE r.sid=?",
                                (sid,)).fetchall():
                 if r['sailor_id'] in acted:
                     kept.setdefault(fold(r['name']), []).append(dict(r))
@@ -1404,7 +1423,7 @@ class SignonStore:
     @staticmethod
     def _roster_rows(c, sid: str) -> list[dict]:
         return [dict(r) for r in c.execute(
-            "SELECT r.sailor_id AS id, r.name, r.sail_number, s.member_id, s.list_id, s.sails, s.status, s.apart "
+            "SELECT r.sailor_id AS id, r.name, r.sail_number, s.member_id, s.list_id, s.sails, s.status, s.apart, s.phone "
             "FROM roster r LEFT JOIN sailors s ON s.id = r.sailor_id WHERE r.sid=? ORDER BY r.name COLLATE NOCASE",
             (sid,))]
 
@@ -1693,7 +1712,7 @@ class SignonStore:
                       "ON s.id = r.sailor_id WHERE r.sid=? AND r.sailor_id=?", (sid, sailor_id)).fetchone()
         if not r:
             me = dict(c.execute("SELECT * FROM sailors WHERE id=?", (sailor_id,)).fetchone())
-            for o in c.execute("SELECT r.sailor_id AS id, r.name, r.sail_number, s.sails, s.member_id, s.list_id, s.apart "
+            for o in c.execute("SELECT r.sailor_id AS id, r.name, r.sail_number, s.sails, s.member_id, s.list_id, s.apart, s.phone "
                                "FROM roster r LEFT JOIN sailors s ON s.id = r.sailor_id WHERE r.sid=?", (sid,)):
                 if same_person(me, dict(o)):
                     r = o
