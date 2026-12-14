@@ -1344,7 +1344,7 @@
         document.addEventListener('keydown', e => {
             if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'p') {
                 e.preventDefault();
-                if (!printView) printCourse();
+                if (!printView && !e.repeat) printCourse();     // (held down: once)
             }
         });
         // the browser's own Print (menu): the same layout if nothing is being edited (it can't
