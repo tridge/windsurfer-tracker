@@ -1360,17 +1360,13 @@
                     initMapLayers();
                 }
             }, 100);
-            // Timeout fallback - use OSM if Google doesn't load
+            // Timeout fallback - if Google doesn't load: the saved choice (Esri), else OSM
             setTimeout(() => {
                 clearInterval(checkGoogle);
-                if (!currentLayer) {
-                    osmLayer.addTo(map);
-                    currentLayer = osmLayer;
-                }
+                if (!currentLayer) setMapType(currentMapType);
             }, 5000);
         } else {
-            osmLayer.addTo(map);
-            currentLayer = osmLayer;
+            setMapType(currentMapType);
         }
 
         // Update scale on zoom/move (using map-utils.js)
@@ -5674,12 +5670,9 @@
         // Reload tiles button - forces refresh of map tiles
         document.getElementById('reload-tiles-btn').addEventListener('click', () => {
             // Remove and re-add the current tile layer to force reload
-            if (currentMapType === 'osm') {
-                map.removeLayer(osmLayer);
-                map.addLayer(osmLayer);
-            } else if (googleLayers[currentMapType]) {
-                map.removeLayer(googleLayers[currentMapType]);
-                map.addLayer(googleLayers[currentMapType]);
+            if (currentLayer) {
+                map.removeLayer(currentLayer);
+                map.addLayer(currentLayer);
             }
         });
 
