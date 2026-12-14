@@ -124,6 +124,7 @@
         body.printing { position: relative; width: 1060px; height: 730px; overflow: hidden; }
         body.printing #map { left: 0; top: 0; right: auto; bottom: auto; width: 1060px; height: 730px; }
         body.printing.portrait, body.printing.portrait #map { width: 730px; height: 1060px; }
+        @media print { .print-choice { display: none !important; } }
         .print-choice { position: fixed; inset: 0; background: rgba(0,0,0,0.45); z-index: 20000; display: flex;
             align-items: center; justify-content: center; }
         .print-choice > div { background: #fff; color: #222; border-radius: 10px; padding: 16px 18px; min-width: 260px;
@@ -1302,7 +1303,7 @@
                     sh.style.width = `${w}px`;
                     sh.style.height = `${h}px`;
                     b.append(sh, label);
-                    b.onclick = () => { pick = o; box.querySelectorAll('.opts button').forEach(x => x.classList.toggle('on', x.dataset.orient === pick)); };
+                    b.onclick = () => { pick = o; mark(); };
                     b.ondblclick = () => done(o);
                     return b;
                 };
@@ -1312,27 +1313,42 @@
                     '<div class="row"><button type="button" data-act="cancel" style="background:#ddd">Cancel</button>' +
                     '<button type="button" data-act="print" style="background:#1976d2;color:#fff">Print</button></div></div>';
                 box.querySelector('.opts').append(opt('landscape', 'Landscape', 34, 24), opt('portrait', 'Portrait', 24, 34));
-                box.querySelectorAll('.opts button').forEach(x => x.classList.toggle('on', x.dataset.orient === pick));
+                // the choice shown (and said, for screen readers)
+                function mark() {
+                    box.querySelectorAll('.opts button').forEach(x => {
+                        x.classList.toggle('on', x.dataset.orient === pick);
+                        x.setAttribute('aria-pressed', x.dataset.orient === pick ? 'true' : 'false');
+                    });
+                }
+                mark();
                 const done = v => {
+                    if (!box.isConnected) return;
                     box.remove();
-                    document.removeEventListener('keydown', onKey, true);
+                    window.removeEventListener('keydown', onKey, true);
+                    closeChooser = null;
                     resolve(v);
                 };
+                closeChooser = () => done(null);
+                // on the window, in capture: before any other dialog's keys (e.g. the New Course
+                // dialog under it, whose Escape would close it instead). Enter on a button does
+                // what that button does; elsewhere in the dialog it prints.
                 const onKey = e => {
-                    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); done(null); }
-                    else if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); done(pick); }
+                    if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); done(null); }
+                    else if (e.key === 'Enter' && !(e.target.closest && e.target.closest('.print-choice button'))) {
+                        e.preventDefault(); e.stopImmediatePropagation(); done(pick);
+                    }
                 };
                 box.addEventListener('click', e => {
                     const act = e.target.closest('[data-act]');
                     if (act) done(act.dataset.act === 'print' ? pick : null);
                     else if (e.target === box) done(null);
                 });
-                document.addEventListener('keydown', onKey, true);
+                window.addEventListener('keydown', onKey, true);
                 document.body.appendChild(box);
                 box.querySelector('[data-act="print"]').focus();
             });
         }
-        let choosing = false;
+        let choosing = false, closeChooser = null;
 
         function enterPrint() {
             if (printView) return;
@@ -1424,7 +1440,10 @@
         });
         // the browser's own Print (menu): the same layout if nothing is being edited (it can't
         // wait for the tiles, so some may be missing: Print Course or Ctrl+P is better)
-        window.addEventListener('beforeprint', () => { if (!printBlocker()) enterPrint(); });
+        window.addEventListener('beforeprint', () => {
+            if (closeChooser) closeChooser();       // (the browser's Print instead: the chooser isn't printed)
+            if (!printBlocker()) enterPrint();
+        });
         window.addEventListener('afterprint', leavePrint);
 
         // Wind speed for the race time estimates: 1-25 kn from the slider, or null (off, or live).
