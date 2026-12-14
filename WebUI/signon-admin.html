@@ -276,7 +276,7 @@ async function board() {
         if (!data) return;
         const s = data.session, cnt = data.counts;
         const out = cnt.on;
-        if (!boardFilter) boardFilter = 'all';
+        if (!boardFilter) boardFilter = 'out';
         head.replaceChildren(
             h('h2', {}, `${s.label} `, h('span', { class: 'muted' }, `${SignonUtil.fmtDay(s.local_date)}, sign-on ${s.opens_local}–${s.closes_local}, due ashore ${s.due_local}`)),
             s.overdue && out ? h('div', { class: 'overdue' }, `${out} sailor(s) signed on and not signed off after the due time (${s.due_local})`) : '',
@@ -293,6 +293,12 @@ async function board() {
             && (!q.trim() || SignonUtil.matches(r, q)));
         rows.sort((a, b) => (b.state === 'on') - (a.state === 'on') || a.name.localeCompare(b.name));
         const tel = p => p ? h('a', { href: 'tel:' + p.replace(/[^0-9+]/g, '') }, p) : '';
+        const none = { out: 'Nobody signed on (and not signed off).', none: 'Everyone has signed on.',
+                       ashore: 'Nobody signed off yet.', all: 'No sailors on the lists.' }[boardFilter];
+        if (!rows.length) {
+            body.replaceChildren(h('div', { class: 'muted' }, q.trim() ? `No sailor matching "${q.trim()}" here.` : none));
+            return;
+        }
         body.replaceChildren(h('table', {},
             h('thead', {}, h('tr', {}, ['Sailor', 'Sail', 'Status', 'Phone', ''].map(x => h('th', {}, x)))),
             h('tbody', {}, rows.map(r => {
@@ -351,7 +357,9 @@ async function board() {
                 if (t < started) { marksDone.delete(id); pendingMarks.delete(id); }
             }
             data = r.data;
-            if (!boardFilter) boardFilter = data.counts.on ? 'out' : 'all';
+            // the sailors out on the water, even when nobody is (not everyone on the lists:
+            // there can be hundreds); the other filters and Find sailor show the rest
+            if (!boardFilter) boardFilter = 'out';
             lastBoardOk = Date.now();
             draw();
         } catch (e) { if (e.message === 'unauthorized') return; } finally {
