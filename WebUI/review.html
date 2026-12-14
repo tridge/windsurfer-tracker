@@ -59,6 +59,7 @@
                     <label style="display:none"><input type="radio" name="map-type" value="roads" onchange="setMapType(this.value)"> Google Roads</label>
                     <label style="display:none"><input type="radio" name="map-type" value="satellite" onchange="setMapType(this.value)"> Google Satellite</label>
                     <label style="display:none"><input type="radio" name="map-type" value="hybrid" checked onchange="setMapType(this.value)"> Google Hybrid</label>
+                    <label><input type="radio" name="map-type" value="esri" onchange="setMapType(this.value)"> Esri Satellite</label>
                 </div>
                 <div style="border-top:1px solid #3498db;margin:5px 0;padding-top:5px;">
                     <label><input type="checkbox" id="admin-mode" onchange="toggleAdminMode(this.checked)"> Admin Mode</label>
@@ -1293,6 +1294,13 @@
         let currentMapType = localStorage.getItem('mapType') || 'hybrid';
         let currentLayer = null;
 
+        // Esri World Imagery with Esri's place names over it (no key needed)
+        const esriLayer = L.layerGroup([
+            L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+                attribution: 'Imagery © Esri, Maxar, Earthstar Geographics', maxZoom: 21, maxNativeZoom: 19 }),
+            L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', {
+                maxZoom: 21, maxNativeZoom: 19 })
+        ]);
         // Initialize map layers after Google Maps API loads
         function initMapLayers() {
             if (GMAPS_API_KEY && GMAPS_API_KEY !== 'YOUR_API_KEY_HERE' && typeof google !== 'undefined') {
@@ -1309,10 +1317,8 @@
                 // Apply saved map type
                 setMapType(currentMapType);
             } else {
-                // No Google Maps available, use OSM only
-                osmLayer.addTo(map);
-                currentLayer = osmLayer;
-                currentMapType = 'osm';
+                // No Google Maps available: OpenStreetMap or Esri
+                setMapType(currentMapType);
             }
         }
 
@@ -1323,8 +1329,11 @@
             }
 
             // Add new layer
+            const wanted = mapType;
             if (mapType === 'osm') {
                 currentLayer = osmLayer;
+            } else if (mapType === 'esri') {
+                currentLayer = esriLayer;
             } else if (googleLayers[mapType]) {
                 currentLayer = googleLayers[mapType];
             } else {
@@ -1334,7 +1343,8 @@
             }
             currentLayer.addTo(map);
             currentMapType = mapType;
-            localStorage.setItem('mapType', mapType);
+            // (a Google choice isn't forgotten on a page that couldn't load Google's maps)
+            if (mapType === wanted) localStorage.setItem('mapType', mapType);
 
             // Update radio button selection
             const radio = document.querySelector(`input[name="map-type"][value="${mapType}"]`);

@@ -1303,6 +1303,7 @@
             <div class="menu-submenu-item" data-maptype="roads" onclick="setMapType('roads')">Google Roads</div>
             <div class="menu-submenu-item" data-maptype="satellite" onclick="setMapType('satellite')">Google Satellite</div>
             <div class="menu-submenu-item selected" data-maptype="hybrid" onclick="setMapType('hybrid')">Google Hybrid</div>
+            <div class="menu-submenu-item" data-maptype="esri" onclick="setMapType('esri')">Esri Satellite</div>
         </div>
         <div class="menu-item" id="menuReview">
             <a href="review.html">
@@ -1609,6 +1610,13 @@
 
         let googleLayers = {};
         let currentMapType = localStorage.getItem('mapType') || 'hybrid';
+        // Esri World Imagery with Esri's place names over it (no key needed)
+        const esriLayer = L.layerGroup([
+            L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+                attribution: 'Imagery © Esri, Maxar, Earthstar Geographics', maxZoom: 21, maxNativeZoom: 19 }),
+            L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', {
+                maxZoom: 21, maxNativeZoom: 19 })
+        ]);
         let currentLayer = null;
 
         // Initialize with saved preference
@@ -1625,9 +1633,11 @@
                 // Apply saved map type
                 setMapType(currentMapType, true);
             } else {
-                osmLayer.addTo(map);
-                currentLayer = osmLayer;
-                currentMapType = 'osm';
+                // OpenStreetMap and Esri only
+                document.getElementById('menuMapType').style.display = '';
+                document.querySelectorAll('#mapSubmenu [data-maptype="roads"], #mapSubmenu [data-maptype="satellite"], #mapSubmenu [data-maptype="hybrid"]')
+                    .forEach(el => { el.style.display = 'none'; });
+                setMapType(currentMapType, true);
             }
         }
 
@@ -1643,8 +1653,11 @@
             }
 
             // Add new layer
+            const wanted = mapType;
             if (mapType === 'osm') {
                 currentLayer = osmLayer;
+            } else if (mapType === 'esri') {
+                currentLayer = esriLayer;
             } else if (googleLayers[mapType]) {
                 currentLayer = googleLayers[mapType];
             } else {
@@ -1654,7 +1667,8 @@
             }
             currentLayer.addTo(map);
             currentMapType = mapType;
-            localStorage.setItem('mapType', mapType);
+            // (a Google choice isn't forgotten on a page that couldn't load Google's maps)
+            if (mapType === wanted) localStorage.setItem('mapType', mapType);
 
             // Update menu selection
             document.querySelectorAll('#mapSubmenu .menu-submenu-item').forEach(item => {
