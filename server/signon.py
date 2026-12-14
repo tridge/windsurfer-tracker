@@ -696,10 +696,14 @@ class SignonStore:
         add('sailors', 'sails', "TEXT NOT NULL DEFAULT '[]'")      # sail numbers used, latest first
         add('sailors', 'ext_id', "TEXT NOT NULL DEFAULT ''")       # a shared list's own id
         add('lists', 'source', "TEXT NOT NULL DEFAULT ''")         # '', 'self', or 'shared:<name>'
-        if 'apart' not in {r['name'] for r in c.execute("PRAGMA table_info(sailors)")}:
-            add('sailors', 'apart', "INTEGER NOT NULL DEFAULT 0")  # said they're not a same-named sailor
-            # (before it was kept: a self-added sailor sharing a name with another sailor had
-            # said they were someone else; kept apart, to be safe)
+        add('sailors', 'apart', "INTEGER NOT NULL DEFAULT 0")      # said they're not a same-named sailor
+        rebuild = False
+        # once: a self-added sailor sharing a name with another sailor had said they were
+        # someone else before that was kept: kept apart, to be safe (and the live sessions'
+        # lists made again, in case they had been merged)
+        if not c.execute("SELECT 1 FROM meta WHERE k='apart_backfill'").fetchone():
+            c.execute("INSERT INTO meta(k, v) VALUES('apart_backfill', '1')")
+            marked = 0
             rows = [dict(r) for r in c.execute("SELECT s.id, s.name, l.source FROM sailors s "
                                                "LEFT JOIN lists l ON l.id = s.list_id")]
             names = {}
@@ -709,7 +713,9 @@ class SignonStore:
                 if len(same) > 1:
                     for r in same:
                         if r['source'] == 'self':
-                            c.execute("UPDATE sailors SET apart=1 WHERE id=?", (r['id'],))
+                            marked += c.execute("UPDATE sailors SET apart=1 WHERE id=? AND apart=0",
+                                                (r['id'],)).rowcount
+            rebuild = marked > 0
         add('lists', 'src_mtime', 'REAL')                          # (unused, early versions)
         add('lists', 'src_key', 'TEXT')                            # the shared file version loaded
         add('actions', 'sail_number', "TEXT NOT NULL DEFAULT ''")  # the sail signed on with
@@ -724,6 +730,8 @@ class SignonStore:
         if c.execute("SELECT 1 FROM sailors WHERE list_id IS NULL AND status!='deleted' LIMIT 1").fetchone():
             lid = self._new_list(c, 'Sailors')
             c.execute("UPDATE sailors SET list_id=? WHERE list_id IS NULL AND status!='deleted'", (lid,))
+            self._rebuild_rosters(c)
+        if rebuild:     # (after the other changes: the lists made again with them)
             self._rebuild_rosters(c)
 
     @staticmethod
