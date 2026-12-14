@@ -120,9 +120,22 @@
         .course-info-box .info-min:hover { background: rgba(255,255,255,0.15); }
 
         /* Print Course: one A4 landscape page of the map as shown, with the boxes that are shown */
-        @media print { @page { size: A4 landscape; margin: 8mm; } }
+        /* (A4 landscape or portrait: the page size is set when printing, see printOrient) */
         body.printing { position: relative; width: 1060px; height: 730px; overflow: hidden; }
         body.printing #map { left: 0; top: 0; right: auto; bottom: auto; width: 1060px; height: 730px; }
+        body.printing.portrait, body.printing.portrait #map { width: 730px; height: 1060px; }
+        .print-choice { position: fixed; inset: 0; background: rgba(0,0,0,0.45); z-index: 20000; display: flex;
+            align-items: center; justify-content: center; }
+        .print-choice > div { background: #fff; color: #222; border-radius: 10px; padding: 16px 18px; min-width: 260px;
+            box-shadow: 0 6px 24px rgba(0,0,0,0.35); font-size: 15px; }
+        .print-choice h3 { margin: 0 0 12px; font-size: 17px; }
+        .print-choice .opts { display: flex; gap: 10px; margin-bottom: 12px; }
+        .print-choice .opts button { flex: 1; padding: 10px 8px; border: 2px solid #bbb; border-radius: 8px;
+            background: #f7f7f7; cursor: pointer; font-size: 14px; }
+        .print-choice .opts button.on { border-color: #1976d2; background: #e3f2fd; }
+        .print-choice .opts .shape { display: block; margin: 0 auto 6px; border: 2px solid #555; background: #fff; }
+        .print-choice .row { display: flex; justify-content: flex-end; gap: 8px; }
+        .print-choice .row button { padding: 7px 14px; border: none; border-radius: 6px; cursor: pointer; font-size: 14px; }
         body.printing #sidebar, body.printing #mobileSelect, body.printing #menuBtn, body.printing #menuPanel,
         body.printing #adminToolbar, body.printing #drawingIndicator, body.printing #moveStatus,
         body.printing .edit-user-overlay, body.printing .transform-panel, body.printing .about-modal,
@@ -1266,6 +1279,61 @@
             programmaticMove = true;
             try { fn(); } finally { programmaticMove = was; }
         }
+        // A4 landscape or portrait (the last chosen, remembered)
+        let printOrient = localStorage.getItem('printOrient') === 'portrait' ? 'portrait' : 'landscape';
+        const pageStyle = document.createElement('style');
+        document.head.appendChild(pageStyle);
+        function setPrintOrient(o) {
+            printOrient = o === 'portrait' ? 'portrait' : 'landscape';
+            localStorage.setItem('printOrient', printOrient);
+            pageStyle.textContent = `@media print { @page { size: A4 ${printOrient}; margin: 8mm; } }`;
+        }
+        setPrintOrient(printOrient);
+        // asks which; resolves to it, or null if cancelled
+        function choosePrintOrient() {
+            return new Promise(resolve => {
+                let pick = printOrient;
+                const opt = (o, label, w, h) => {
+                    const b = document.createElement('button');
+                    b.type = 'button';
+                    b.dataset.orient = o;
+                    const sh = document.createElement('span');
+                    sh.className = 'shape';
+                    sh.style.width = `${w}px`;
+                    sh.style.height = `${h}px`;
+                    b.append(sh, label);
+                    b.onclick = () => { pick = o; box.querySelectorAll('.opts button').forEach(x => x.classList.toggle('on', x.dataset.orient === pick)); };
+                    b.ondblclick = () => done(o);
+                    return b;
+                };
+                const box = document.createElement('div');
+                box.className = 'print-choice';
+                box.innerHTML = '<div role="dialog" aria-modal="true" aria-label="Print Course"><h3>Print Course</h3><div class="opts"></div>' +
+                    '<div class="row"><button type="button" data-act="cancel" style="background:#ddd">Cancel</button>' +
+                    '<button type="button" data-act="print" style="background:#1976d2;color:#fff">Print</button></div></div>';
+                box.querySelector('.opts').append(opt('landscape', 'Landscape', 34, 24), opt('portrait', 'Portrait', 24, 34));
+                box.querySelectorAll('.opts button').forEach(x => x.classList.toggle('on', x.dataset.orient === pick));
+                const done = v => {
+                    box.remove();
+                    document.removeEventListener('keydown', onKey, true);
+                    resolve(v);
+                };
+                const onKey = e => {
+                    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); done(null); }
+                    else if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); done(pick); }
+                };
+                box.addEventListener('click', e => {
+                    const act = e.target.closest('[data-act]');
+                    if (act) done(act.dataset.act === 'print' ? pick : null);
+                    else if (e.target === box) done(null);
+                });
+                document.addEventListener('keydown', onKey, true);
+                document.body.appendChild(box);
+                box.querySelector('[data-act="print"]').focus();
+            });
+        }
+        let choosing = false;
+
         function enterPrint() {
             if (printView) return;
             const pop = map._popup && map.hasLayer(map._popup) ? map._popup : null;
@@ -1287,6 +1355,7 @@
                 }
             }
             document.body.classList.add('printing');
+            document.body.classList.toggle('portrait', printOrient === 'portrait');
             map.invalidateSize({ animate: false });
             // the same area at nearly the same scale (not a whole zoom level out)
             map.options.zoomSnap = 0.1;
@@ -1299,7 +1368,7 @@
             if (!printView) return;
             const v = printView;
             printView = null;
-            document.body.classList.remove('printing');
+            document.body.classList.remove('printing', 'portrait');
             map.options.zoomSnap = v.snap;
             if (map.attributionControl) {
                 map.attributionControl.setPrefix(v.prefix);
@@ -1334,6 +1403,12 @@
             document.getElementById('menuPanel').classList.remove('visible');
             const why = printBlocker();
             if (why) { alert(why); return; }
+            if (choosing) return;
+            choosing = true;
+            let o;
+            try { o = await choosePrintOrient(); } finally { choosing = false; }
+            if (!o || printBlocker()) return;
+            setPrintOrient(o);
             enterPrint();
             // Google's map behind GoogleMutant follows the new size on a resize
             map.fire('resize');
