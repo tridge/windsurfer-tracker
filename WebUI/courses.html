@@ -129,7 +129,14 @@
         body.printing .leaflet-control-zoom, body.printing .home-ctl, body.printing .raceinfo-btn,
         body.printing .raceinfo-head button, body.printing #raceInfoEditor, body.printing #orderButtons,
         body.printing .info-min { display: none !important; }
-        body.printing .custom-scale { position: absolute; left: 10px; bottom: 10px; box-shadow: none; border: 1px solid #999; }
+        body.printing .custom-scale { position: absolute; left: 10px; bottom: 34px; box-shadow: none; border: 1px solid #999; }
+        /* the map's credit (required: Google's logo and data credit, or OpenStreetMap's) as one
+           small line; Google's own buttons and links ("Report a map error", "Terms", ...) left off */
+        body.printing .leaflet-control-attribution { white-space: nowrap; max-width: none !important; width: auto !important;
+            font-size: 9px; line-height: 12px; padding: 1px 5px; background: rgba(255,255,255,0.85); }
+        body.printing .leaflet-control-attribution * { white-space: nowrap; width: auto !important; }
+        body.printing .gm-style-cc, body.printing .gmnoprint, body.printing .gmnoscreen,
+        body.printing .gm-style button { display: none !important; }
         body.printing .course-info-box { cursor: default; }
         @media print { body.printing * { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }
         .course-info-box .info-detail {
@@ -872,6 +879,7 @@
             <div class="menu-submenu-item" data-maptype="roads" onclick="setMapType('roads')">Google Roads</div>
             <div class="menu-submenu-item" data-maptype="satellite" onclick="setMapType('satellite')">Google Satellite</div>
             <div class="menu-submenu-item selected" data-maptype="hybrid" onclick="setMapType('hybrid')">Google Hybrid</div>
+            <div class="menu-submenu-item" data-maptype="esri" onclick="setMapType('esri')">Esri Satellite</div>
         </div>
         <div class="menu-item" onclick="toggleWindSubmenu()">
             <span>💨</span>
@@ -1035,6 +1043,13 @@
             maxNativeZoom: 19
         });
 
+        // Esri World Imagery with Esri's place names over it (no key needed)
+        const esriLayer = L.layerGroup([
+            L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+                attribution: 'Imagery © Esri, Maxar, Earthstar Geographics', maxZoom: 21, maxNativeZoom: 19 }),
+            L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', {
+                maxZoom: 21, maxNativeZoom: 19 })
+        ]);
         let googleLayers = {};
         let currentLayer = null;
 
@@ -1048,9 +1063,11 @@
                 googleLayers.hybrid = L.gridLayer.googleMutant({ type: 'hybrid', maxZoom: 21 });
                 setMapType(currentMapType, true);
             } else {
-                osmLayer.addTo(map);
-                currentLayer = osmLayer;
-                currentMapType = 'osm';
+                // OpenStreetMap and Esri only
+                document.getElementById('menuMapType').style.display = '';
+                document.querySelectorAll('#mapSubmenu [data-maptype="roads"], #mapSubmenu [data-maptype="satellite"], #mapSubmenu [data-maptype="hybrid"]')
+                    .forEach(el => { el.style.display = 'none'; });
+                setMapType(currentMapType, true);
             }
         }
 
@@ -1094,8 +1111,11 @@
             if (currentLayer) {
                 map.removeLayer(currentLayer);
             }
+            const wanted = mapType;
             if (mapType === 'osm') {
                 currentLayer = osmLayer;
+            } else if (mapType === 'esri') {
+                currentLayer = esriLayer;
             } else if (googleLayers[mapType]) {
                 currentLayer = googleLayers[mapType];
             } else {
@@ -1104,7 +1124,8 @@
             }
             currentLayer.addTo(map);
             currentMapType = mapType;
-            localStorage.setItem('mapType', mapType);
+            // (a Google choice isn't forgotten on a page that couldn't load Google's maps)
+            if (mapType === wanted) localStorage.setItem('mapType', mapType);
             document.querySelectorAll('#mapSubmenu .menu-submenu-item').forEach(item => {
                 item.classList.toggle('selected', item.dataset.maptype === mapType);
             });
@@ -1187,6 +1208,7 @@
                 if (Math.hypot(dx, dy) < 4) return;     // a tap or click, not a drag
                 infoDrag.moved = true;
                 infoBox.classList.add('dragging');
+                try { infoBox.setPointerCapture(e.pointerId); } catch (err) { /* already up */ }
             }
             const m = map.getContainer().getBoundingClientRect(), b = infoBox.getBoundingClientRect();
             const x = Math.min(Math.max(infoDrag.left + dx, m.left), m.right - b.width);
@@ -1209,6 +1231,9 @@
         }
         window.addEventListener('pointerup', endInfoDrag);
         window.addEventListener('pointercancel', endInfoDrag);
+        infoBox.addEventListener('lostpointercapture', endInfoDrag);
+        // released outside the window (no pointerup comes): ended when the window loses focus
+        window.addEventListener('blur', () => { if (infoDrag) endInfoDrag({ pointerId: infoDrag.id }); });
         // double-click the name: back to its corner
         infoBox.querySelector('.info-head').addEventListener('dblclick', e => {
             if (e.target.closest('button')) return;
@@ -1223,15 +1248,31 @@
         // ---- Print Course: the map as shown (same area, map type, scale, and the info,
         // race information and wind boxes if shown) on one A4 landscape page ----
         let printView = null;
+        // an edit in progress would print half done (or, for race information, empty)
+        function printBlocker() {
+            if (drawingMode) return 'Finish or cancel the drawing first';
+            if (movingMarkIndex !== null) return 'Finish or cancel moving the mark first';
+            if (transformActive) return 'Apply or cancel the move/rotate first';
+            if (raceInfoTarget) return 'Save or cancel the race information edit first';
+            return null;
+        }
+        // the page's own view changes (not the user's: course refreshes keep fitting the course)
+        function viewQuietly(fn) {
+            programmaticMove = true;
+            try { fn(); } finally { setTimeout(() => { programmaticMove = false; }, 300); }
+        }
         function enterPrint() {
             if (printView) return;
-            printView = { center: map.getCenter(), zoom: map.getZoom(), bounds: map.getBounds(), snap: map.options.zoomSnap };
+            const pop = map._popup && map.hasLayer(map._popup) ? map._popup : null;
+            printView = { center: map.getCenter(), zoom: map.getZoom(), bounds: map.getBounds(), snap: map.options.zoomSnap,
+                          popup: pop, prefix: map.attributionControl && map.attributionControl.options.prefix };
             map.closePopup();
+            if (map.attributionControl) map.attributionControl.setPrefix(false);    // not the Leaflet flag
             document.body.classList.add('printing');
             map.invalidateSize({ animate: false });
             // the same area at nearly the same scale (not a whole zoom level out)
             map.options.zoomSnap = 0.1;
-            map.fitBounds(printView.bounds, { animate: false });
+            viewQuietly(() => map.fitBounds(printView.bounds, { animate: false }));
             applyInfoPos();
             updateScale(map);
             if (typeof WindDisplay !== 'undefined') WindDisplay.place();
@@ -1242,20 +1283,36 @@
             printView = null;
             document.body.classList.remove('printing');
             map.options.zoomSnap = v.snap;
+            if (map.attributionControl) map.attributionControl.setPrefix(v.prefix);
             map.invalidateSize({ animate: false });
-            map.setView(v.center, v.zoom, { animate: false });
+            viewQuietly(() => map.setView(v.center, v.zoom, { animate: false }));
+            if (v.popup) v.popup.openOn(map);
             applyInfoPos();
             updateScale(map);
             if (typeof WindDisplay !== 'undefined') WindDisplay.place();
         }
+        // the map's tiles all there for the page's size: the base layer (OpenStreetMap, or Google's
+        // through GoogleMutant, whose tiles are copies of Google's images) not loading and every
+        // image in the map loaded, twice running; at most 8 s
+        async function tilesReady() {
+            const wait = ms => new Promise(r => setTimeout(r, ms));
+            const busy = () => (currentLayer && typeof currentLayer.isLoading === 'function' && currentLayer.isLoading())
+                || [...map.getContainer().querySelectorAll('img')].some(i => !i.complete);
+            let quiet = 0;
+            for (let t = 0; t < 40 && quiet < 2; t++) {
+                await wait(200);
+                quiet = busy() ? 0 : quiet + 1;
+            }
+            await wait(300);
+        }
         async function printCourse() {
             document.getElementById('menuPanel').classList.remove('visible');
+            const why = printBlocker();
+            if (why) { alert(why); return; }
             enterPrint();
-            // the map tiles for the page's size
-            const wait = ms => new Promise(r => setTimeout(r, ms));
-            await wait(300);
-            for (let t = 0; t < 25 && map.getContainer().querySelector('img.leaflet-tile:not(.leaflet-tile-loaded)'); t++) await wait(200);
-            await wait(500);
+            // Google's map behind GoogleMutant follows the new size on a resize
+            map.fire('resize');
+            await tilesReady();
             window.print();
         }
         // Ctrl+P: the same layout (without waiting for tiles)
