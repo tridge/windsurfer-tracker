@@ -528,31 +528,45 @@ def parse_csv(text: str, mapping: dict | None = None) -> dict:
     return {'headers': headers, 'mapping': cols, 'rows': rows, 'warnings': warnings, 'swapped': bool(swapped)}
 
 
-def sail_key(s: str) -> str:
-    """A sail number for matching: its number without leading zeros, whatever letters are
-    before it ('KA01', 'KA 1' and '1' are the same sail), or the letters when it has no
-    number."""
-    f = fold_sail(s)
-    m = re.search(r'\d+', f)
-    return (m.group(0).lstrip('0') or '0') if m else f
+def sail_norm(s: str) -> str:
+    """A sail number for matching: letters and digits only, leading zeros dropped
+    ('KA01' and 'KA 1' are the same sail; 'KA 101' and 'US 101' are not)."""
+    return re.sub(r'\d+', lambda m: m.group(0).lstrip('0') or '0', fold_sail(s))
 
 
-def sail_keys(e) -> set:
-    """An entry's sail numbers for matching: its sail number and the others it has used"""
+def sail_norms(e) -> set:
+    """An entry's sail numbers for matching: its sail number and the others it has used
+    (not a bare 0)"""
     sails = e.get('sails')
     if isinstance(sails, str):
         sails = load_sails(sails)
-    return {k for k in (sail_key(x) for x in [e.get('sail_number') or ''] + list(sails or [])) if k}
+    return {k for k in (sail_norm(x) for x in [e.get('sail_number') or ''] + list(sails or []))
+            if k and k != '0'}
+
+
+def sails_shared(a, b) -> bool:
+    """A sail number in common: the same, or a bare number and the same number with only
+    letters in front (one list leaving the country or class letters off: '808', 'KA 808')"""
+    na, nb = sail_norms(a), sail_norms(b)
+    if na & nb:
+        return True
+    bare = lambda x: (m.group(2) if (m := re.fullmatch(r'([A-Z]*)(\d+)', x)) else None)
+    return any(x.isdigit() and bare(y) == x for x in na for y in nb) or \
+        any(y.isdigit() and bare(x) == y for x in na for y in nb)
 
 
 def same_person(a, b) -> bool:
     """Are two list entries (from the same list or not: a person can be entered twice, or
     be on several lists) the same person: the same member number when both have one,
-    else the same name and a sail number in common (never by name alone)."""
+    else the same name and a sail number in common (never by name alone). A sailor who
+    said they were someone else of the same name when adding themselves (apart) is
+    only ever themselves."""
+    if a.get('apart') or b.get('apart'):
+        return False
     ma, mb = fold_sail(a.get('member_id') or ''), fold_sail(b.get('member_id') or '')
     if ma and mb:
         return ma == mb
-    return fold(a['name']) == fold(b['name']) and bool(sail_keys(a) & sail_keys(b))
+    return fold(a['name']) == fold(b['name']) and sails_shared(a, b)
 
 
 def load_sails(v) -> list[str]:
@@ -675,6 +689,7 @@ class SignonStore:
         add('sailors', 'member_id', "TEXT NOT NULL DEFAULT ''")
         add('sailors', 'sails', "TEXT NOT NULL DEFAULT '[]'")      # sail numbers used, latest first
         add('sailors', 'ext_id', "TEXT NOT NULL DEFAULT ''")       # a shared list's own id
+        add('sailors', 'apart', "INTEGER NOT NULL DEFAULT 0")      # said they're not a same-named sailor
         add('lists', 'source', "TEXT NOT NULL DEFAULT ''")         # '', 'self', or 'shared:<name>'
         add('lists', 'src_mtime', 'REAL')                          # (unused, early versions)
         add('lists', 'src_key', 'TEXT')                            # the shared file version loaded
@@ -784,7 +799,7 @@ class SignonStore:
         order = {r['id']: i for i, r in enumerate(c.execute(
             "SELECT id FROM lists WHERE enabled=1 ORDER BY created, id"))}
         cand = [dict(r) for r in c.execute(
-            "SELECT id, name, sail_number, member_id, list_id, phone, emergency_phone, sails FROM sailors "
+            "SELECT id, name, sail_number, member_id, list_id, phone, emergency_phone, sails, apart FROM sailors "
             "WHERE status='active'") if r['list_id'] in order]
         cand.sort(key=lambda s: (-bool(s['phone']) - bool(s['emergency_phone']), order[s['list_id']],
                                  fold(s['name']), s['id']))
@@ -794,7 +809,7 @@ class SignonStore:
             acted = {r['sailor_id'] for r in c.execute("SELECT DISTINCT sailor_id FROM actions WHERE sid=?", (sid,))}
             kept = {}       # folded name -> entries on the roster, to find the same person
             for r in c.execute("SELECT r.sailor_id, r.name, r.sail_number, COALESCE(s.member_id, '') AS member_id, "
-                               "s.list_id, s.sails FROM roster r LEFT JOIN sailors s ON s.id = r.sailor_id WHERE r.sid=?",
+                               "s.list_id, s.sails, s.apart FROM roster r LEFT JOIN sailors s ON s.id = r.sailor_id WHERE r.sid=?",
                                (sid,)).fetchall():
                 if r['sailor_id'] in acted:
                     kept.setdefault(fold(r['name']), []).append(dict(r))
@@ -1389,13 +1404,18 @@ class SignonStore:
     @staticmethod
     def _roster_rows(c, sid: str) -> list[dict]:
         return [dict(r) for r in c.execute(
-            "SELECT r.sailor_id AS id, r.name, r.sail_number, s.member_id, s.list_id, s.sails, s.status "
+            "SELECT r.sailor_id AS id, r.name, r.sail_number, s.member_id, s.list_id, s.sails, s.status, s.apart "
             "FROM roster r LEFT JOIN sailors s ON s.id = r.sailor_id WHERE r.sid=? ORDER BY r.name COLLATE NOCASE",
             (sid,))]
 
     @staticmethod
     def _same(a: dict, b: dict) -> bool:
         return a['id'] == b['id'] or same_person(a, b)
+
+    @classmethod
+    def _mine(cls, me: dict, rows: list) -> dict | None:
+        """me's entry in rows: their own if it is there, else the same person's"""
+        return next((r for r in rows if r['id'] == me['id']), None) or next((r for r in rows if cls._same(me, r)), None)
 
     def _page_state(self, c, now: float):
         """(sign-on session if it takes sign-ons or sign-offs, its rows, older sessions
@@ -1450,7 +1470,7 @@ class SignonStore:
         with self.tx() as c:
             live, rows, older = self._page_state(c, now)
             me = self._me(c, sailor_id, live, rows, older)
-            mine = next((r for r in rows if self._same(me, r)), None)
+            mine = self._mine(me, rows)
             a = self._states(c, live['sid']).get(mine['id']) if live and mine else None
             still = [{'label': s['label'], 'ts': st[r['id']]['ts']} for s, srows, st in older for r in srows
                      if self._same(me, r) and st.get(r['id']) is not None and st[r['id']]['new_state'] == 'on']
@@ -1503,7 +1523,7 @@ class SignonStore:
                     return json.loads(prev['response']) | {'repeated': True}
             live, rows, older = self._page_state(c, now)
             me = self._me(c, sailor_id, live, rows, older)
-            mine = next((r for r in rows if self._same(me, r)), None)
+            mine = self._mine(me, rows)
             done = []       # (session, action row)
 
             def flags(sid, pid, flag):
@@ -1651,17 +1671,17 @@ class SignonStore:
             if allow_new and not allow_new():
                 raise SignonError("Too many new sailors from here, see the race office", 429)
             try:
-                return self._add_self(c, sid, lid, name, sail, phone, ename, ephone)
+                return self._add_self(c, sid, lid, name, sail, phone, ename, ephone, apart=confirm_new)
             except BaseException:
                 if allow_new and hasattr(allow_new, 'undo'):
                     allow_new.undo()
                 raise
 
-    def _add_self(self, c, sid, lid, name, sail, phone, ename, ephone) -> dict:
+    def _add_self(self, c, sid, lid, name, sail, phone, ename, ephone, apart=False) -> dict:
         new = new_id()
         c.execute("INSERT INTO sailors(id, name, sail_number, phone, emergency_name, emergency_phone, sails, "
-                  "status, updated, list_id) VALUES(?,?,?,?,?,?,?,'active',?,?)",
-                  (new, name, sail, phone, ename, ephone, json.dumps([sail]), time.time(), lid))
+                  "status, updated, list_id, apart) VALUES(?,?,?,?,?,?,?,'active',?,?,?)",
+                  (new, name, sail, phone, ename, ephone, json.dumps([sail]), time.time(), lid, int(bool(apart))))
         self._rebuild_rosters(c)
         self._bump(c)
         return {'sailor': self._entry(c, sid, new), 'repeated': False}
@@ -1673,7 +1693,7 @@ class SignonStore:
                       "ON s.id = r.sailor_id WHERE r.sid=? AND r.sailor_id=?", (sid, sailor_id)).fetchone()
         if not r:
             me = dict(c.execute("SELECT * FROM sailors WHERE id=?", (sailor_id,)).fetchone())
-            for o in c.execute("SELECT r.sailor_id AS id, r.name, r.sail_number, s.sails, s.member_id, s.list_id "
+            for o in c.execute("SELECT r.sailor_id AS id, r.name, r.sail_number, s.sails, s.member_id, s.list_id, s.apart "
                                "FROM roster r LEFT JOIN sailors s ON s.id = r.sailor_id WHERE r.sid=?", (sid,)):
                 if same_person(me, dict(o)):
                     r = o
@@ -1758,6 +1778,8 @@ class SignonStore:
         w.writerow(['Name', 'Sail Number', 'State', 'Time', 'Late', 'By', 'Phone',
                     'Emergency Contact', 'Emergency Phone', 'Flags'])
         for r in b['sailors']:
+            if r['state'] not in ('on', 'off', 'ashore'):
+                continue        # only who signed on or off (not everyone on the lists)
             t = datetime.fromtimestamp(r['ts'], tz).strftime('%Y-%m-%d %H:%M:%S') if r['ts'] else ''
             w.writerow([csv_cell(x) for x in (r['name'], r['sail_number'], r['state'], t,
                                                'late' if r['late'] else '', r['by'] or '', r['phone'],
