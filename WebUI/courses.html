@@ -105,8 +105,33 @@
         .course-info-box .info-name {
             font-weight: 600;
             font-size: 15px;
-            margin-bottom: 4px;
+            flex: 1;
         }
+        /* dragged anywhere over the map (not by its buttons); minimised to just the name */
+        .course-info-box { cursor: grab; touch-action: none; user-select: none; }
+        .course-info-box.dragging { cursor: grabbing; }
+        .course-info-box button, .course-info-box .info-body { cursor: default; }
+        .course-info-box .info-head { display: flex; align-items: center; gap: 8px; }
+        .course-info-box .info-body { margin-top: 4px; }
+        .course-info-box.minimised .info-body { display: none; }
+        .course-info-box .info-min { background: none; border: 1px solid rgba(255,255,255,0.3); color: #e0e0e0;
+            border-radius: 4px; width: 22px; height: 22px; padding: 0; font-size: 15px; line-height: 18px;
+            cursor: pointer; flex: none; }
+        .course-info-box .info-min:hover { background: rgba(255,255,255,0.15); }
+
+        /* Print Course: one A4 landscape page of the map as shown, with the boxes that are shown */
+        @media print { @page { size: A4 landscape; margin: 8mm; } }
+        body.printing { position: relative; width: 1060px; height: 730px; overflow: hidden; }
+        body.printing #map { left: 0; top: 0; right: auto; bottom: auto; width: 1060px; height: 730px; }
+        body.printing #sidebar, body.printing #mobileSelect, body.printing #menuBtn, body.printing #menuPanel,
+        body.printing #adminToolbar, body.printing #drawingIndicator, body.printing #moveStatus,
+        body.printing .edit-user-overlay, body.printing .transform-panel, body.printing .about-modal,
+        body.printing .leaflet-control-zoom, body.printing .home-ctl, body.printing .raceinfo-btn,
+        body.printing .raceinfo-head button, body.printing #raceInfoEditor, body.printing #orderButtons,
+        body.printing .info-min { display: none !important; }
+        body.printing .custom-scale { position: absolute; left: 10px; bottom: 10px; box-shadow: none; border: 1px solid #999; }
+        body.printing .course-info-box { cursor: default; }
+        @media print { body.printing * { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }
         .course-info-box .info-detail {
             color: #aaa;
             margin-top: 2px;
@@ -585,13 +610,18 @@
             <option value="">Loading...</option>
         </select>
     </div>
-    <div class="course-info-box" id="courseInfoBox">
-        <div class="info-name" id="infoName"></div>
-        <div class="info-detail" id="infoMarks"></div>
-        <div class="info-detail" id="infoLength"></div>
-        <div class="info-detail" id="infoTime" style="display:none"></div>
-        <div class="info-detail" id="infoOrder" style="display:none"></div>
-        <div id="orderButtons" style="display:none"></div>
+    <div class="course-info-box" id="courseInfoBox" title="Drag to move (double-click the name: back to the corner)">
+        <div class="info-head">
+            <div class="info-name" id="infoName"></div>
+            <button class="info-min" id="infoMinBtn" onclick="toggleInfoMin()" title="Minimise" aria-label="Minimise">–</button>
+        </div>
+        <div class="info-body">
+            <div class="info-detail" id="infoMarks"></div>
+            <div class="info-detail" id="infoLength"></div>
+            <div class="info-detail" id="infoTime" style="display:none"></div>
+            <div class="info-detail" id="infoOrder" style="display:none"></div>
+            <div id="orderButtons" style="display:none"></div>
+        </div>
     </div>
 
     <div class="drawing-mode-indicator" id="drawingIndicator">
@@ -898,6 +928,10 @@
             <span>↩️</span>
             <span>Undo delete / restore…</span>
         </div>
+        <div class="menu-item" onclick="printCourse()">
+            <span>🖨️</span>
+            <span>Print Course</span>
+        </div>
         <div class="menu-item" onclick="refreshCourses()">
             <span>🔄</span>
             <span>Refresh</span>
@@ -1099,6 +1133,134 @@
             applyInfoBox(on);
         }
         applyInfoBox(localStorage.getItem('courseInfoBox') !== '0');
+
+        // ---- the info box: minimised to its name, and dragged anywhere over the map ----
+        // Its place is kept as fractions of the room the map has for it, so it stays put
+        // relative to the map when the window (or the printed page) is another size.
+        const infoBox = document.getElementById('courseInfoBox');
+        let infoPos = null;
+        try { infoPos = JSON.parse(localStorage.getItem('courseInfoPos') || 'null'); } catch (e) { infoPos = null; }
+        if (!(infoPos && isFinite(infoPos.fx) && isFinite(infoPos.fy))) infoPos = null;
+
+        function setInfoMin(min) {
+            infoBox.classList.toggle('minimised', min);
+            const b = document.getElementById('infoMinBtn');
+            b.textContent = min ? '+' : '–';
+            b.title = min ? 'Show the course details' : 'Minimise';
+            b.setAttribute('aria-label', b.title);
+        }
+        function toggleInfoMin() {
+            const min = !infoBox.classList.contains('minimised');
+            localStorage.setItem('courseInfoMin', min ? '1' : '0');
+            setInfoMin(min);
+        }
+        setInfoMin(localStorage.getItem('courseInfoMin') === '1');
+
+        function setBoxStyle(left, top) {
+            // important: the phone layout pins it to the bottom with !important
+            for (const [k, v] of [['left', left], ['top', top], ['right', left === '' ? '' : 'auto'], ['bottom', left === '' ? '' : 'auto']]) {
+                if (v === '') infoBox.style.removeProperty(k);
+                else infoBox.style.setProperty(k, v, 'important');
+            }
+        }
+        function applyInfoPos() {
+            if (!infoPos) { setBoxStyle('', ''); return; }
+            const m = map.getContainer().getBoundingClientRect(), b = infoBox.getBoundingClientRect();
+            if (!b.width || !m.width) return;       // hidden: placed when shown
+            const x = m.left + infoPos.fx * Math.max(0, m.width - b.width);
+            const y = m.top + infoPos.fy * Math.max(0, m.height - b.height);
+            setBoxStyle(`${Math.round(x)}px`, `${Math.round(y)}px`);
+            if (typeof WindDisplay !== 'undefined') WindDisplay.place();     // clear of it
+        }
+        let infoDrag = null;
+        infoBox.addEventListener('pointerdown', e => {
+            if (e.button !== 0 || e.target.closest('button, a, input, select, textarea')) return;
+            const b = infoBox.getBoundingClientRect();
+            infoDrag = { id: e.pointerId, x: e.clientX, y: e.clientY, left: b.left, top: b.top, moved: false };
+            e.preventDefault();         // no text selection or map drag from it
+        });
+        // followed over the whole page once pressed (the pointer soon leaves the box)
+        window.addEventListener('pointermove', e => {
+            if (!infoDrag || e.pointerId !== infoDrag.id) return;
+            const dx = e.clientX - infoDrag.x, dy = e.clientY - infoDrag.y;
+            if (!infoDrag.moved) {
+                if (Math.hypot(dx, dy) < 4) return;     // a tap or click, not a drag
+                infoDrag.moved = true;
+                infoBox.classList.add('dragging');
+            }
+            const m = map.getContainer().getBoundingClientRect(), b = infoBox.getBoundingClientRect();
+            const x = Math.min(Math.max(infoDrag.left + dx, m.left), m.right - b.width);
+            const y = Math.min(Math.max(infoDrag.top + dy, m.top), m.bottom - b.height);
+            setBoxStyle(`${Math.round(x)}px`, `${Math.round(y)}px`);
+        });
+        function endInfoDrag(e) {
+            if (!infoDrag || e.pointerId !== infoDrag.id) return;
+            const moved = infoDrag.moved;
+            infoDrag = null;
+            infoBox.classList.remove('dragging');
+            if (!moved) return;
+            const m = map.getContainer().getBoundingClientRect(), b = infoBox.getBoundingClientRect();
+            infoPos = { fx: m.width > b.width ? (b.left - m.left) / (m.width - b.width) : 0,
+                        fy: m.height > b.height ? (b.top - m.top) / (m.height - b.height) : 0 };
+            infoPos.fx = Math.min(1, Math.max(0, infoPos.fx));
+            infoPos.fy = Math.min(1, Math.max(0, infoPos.fy));
+            localStorage.setItem('courseInfoPos', JSON.stringify(infoPos));
+            if (typeof WindDisplay !== 'undefined') WindDisplay.place();
+        }
+        window.addEventListener('pointerup', endInfoDrag);
+        window.addEventListener('pointercancel', endInfoDrag);
+        // double-click the name: back to its corner
+        infoBox.querySelector('.info-head').addEventListener('dblclick', e => {
+            if (e.target.closest('button')) return;
+            infoPos = null;
+            localStorage.removeItem('courseInfoPos');
+            applyInfoPos();
+            if (typeof WindDisplay !== 'undefined') WindDisplay.place();
+        });
+        window.addEventListener('resize', applyInfoPos);
+        if (window.ResizeObserver) new ResizeObserver(() => { if (!infoDrag) applyInfoPos(); }).observe(infoBox);
+
+        // ---- Print Course: the map as shown (same area, map type, scale, and the info,
+        // race information and wind boxes if shown) on one A4 landscape page ----
+        let printView = null;
+        function enterPrint() {
+            if (printView) return;
+            printView = { center: map.getCenter(), zoom: map.getZoom(), bounds: map.getBounds(), snap: map.options.zoomSnap };
+            map.closePopup();
+            document.body.classList.add('printing');
+            map.invalidateSize({ animate: false });
+            // the same area at nearly the same scale (not a whole zoom level out)
+            map.options.zoomSnap = 0.1;
+            map.fitBounds(printView.bounds, { animate: false });
+            applyInfoPos();
+            updateScale(map);
+            if (typeof WindDisplay !== 'undefined') WindDisplay.place();
+        }
+        function leavePrint() {
+            if (!printView) return;
+            const v = printView;
+            printView = null;
+            document.body.classList.remove('printing');
+            map.options.zoomSnap = v.snap;
+            map.invalidateSize({ animate: false });
+            map.setView(v.center, v.zoom, { animate: false });
+            applyInfoPos();
+            updateScale(map);
+            if (typeof WindDisplay !== 'undefined') WindDisplay.place();
+        }
+        async function printCourse() {
+            document.getElementById('menuPanel').classList.remove('visible');
+            enterPrint();
+            // the map tiles for the page's size
+            const wait = ms => new Promise(r => setTimeout(r, ms));
+            await wait(300);
+            for (let t = 0; t < 25 && map.getContainer().querySelector('img.leaflet-tile:not(.leaflet-tile-loaded)'); t++) await wait(200);
+            await wait(500);
+            window.print();
+        }
+        // Ctrl+P: the same layout (without waiting for tiles)
+        window.addEventListener('beforeprint', enterPrint);
+        window.addEventListener('afterprint', leavePrint);
 
         // Wind speed for the race time estimates: 1-25 kn from the slider, or null (off, or live).
         // live: while dragging, redraw at most every 150 ms; the menu stays open.
