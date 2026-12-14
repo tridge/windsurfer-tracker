@@ -528,16 +528,31 @@ def parse_csv(text: str, mapping: dict | None = None) -> dict:
     return {'headers': headers, 'mapping': cols, 'rows': rows, 'warnings': warnings, 'swapped': bool(swapped)}
 
 
+def sail_key(s: str) -> str:
+    """A sail number for matching: its number without leading zeros, whatever letters are
+    before it ('KA01', 'KA 1' and '1' are the same sail), or the letters when it has no
+    number."""
+    f = fold_sail(s)
+    m = re.search(r'\d+', f)
+    return (m.group(0).lstrip('0') or '0') if m else f
+
+
+def sail_keys(e) -> set:
+    """An entry's sail numbers for matching: its sail number and the others it has used"""
+    sails = e.get('sails')
+    if isinstance(sails, str):
+        sails = load_sails(sails)
+    return {k for k in (sail_key(x) for x in [e.get('sail_number') or ''] + list(sails or [])) if k}
+
+
 def same_person(a, b) -> bool:
-    """Are two entries from different lists the same person: the same member number
-    when both have one, else the same name and sail number. Two entries in one list
-    are always different people."""
-    if a.get('list_id') and a.get('list_id') == b.get('list_id'):
-        return False
+    """Are two list entries (from the same list or not: a person can be entered twice, or
+    be on several lists) the same person: the same member number when both have one,
+    else the same name and a sail number in common (never by name alone)."""
     ma, mb = fold_sail(a.get('member_id') or ''), fold_sail(b.get('member_id') or '')
     if ma and mb:
         return ma == mb
-    return fold(a['name']) == fold(b['name']) and fold_sail(a['sail_number']) == fold_sail(b['sail_number'])
+    return fold(a['name']) == fold(b['name']) and bool(sail_keys(a) & sail_keys(b))
 
 
 def load_sails(v) -> list[str]:
@@ -769,7 +784,7 @@ class SignonStore:
         order = {r['id']: i for i, r in enumerate(c.execute(
             "SELECT id FROM lists WHERE enabled=1 ORDER BY created, id"))}
         cand = [dict(r) for r in c.execute(
-            "SELECT id, name, sail_number, member_id, list_id, phone, emergency_phone FROM sailors "
+            "SELECT id, name, sail_number, member_id, list_id, phone, emergency_phone, sails FROM sailors "
             "WHERE status='active'") if r['list_id'] in order]
         cand.sort(key=lambda s: (-bool(s['phone']) - bool(s['emergency_phone']), order[s['list_id']],
                                  fold(s['name']), s['id']))
@@ -779,7 +794,7 @@ class SignonStore:
             acted = {r['sailor_id'] for r in c.execute("SELECT DISTINCT sailor_id FROM actions WHERE sid=?", (sid,))}
             kept = {}       # folded name -> entries on the roster, to find the same person
             for r in c.execute("SELECT r.sailor_id, r.name, r.sail_number, COALESCE(s.member_id, '') AS member_id, "
-                               "s.list_id FROM roster r LEFT JOIN sailors s ON s.id = r.sailor_id WHERE r.sid=?",
+                               "s.list_id, s.sails FROM roster r LEFT JOIN sailors s ON s.id = r.sailor_id WHERE r.sid=?",
                                (sid,)).fetchall():
                 if r['sailor_id'] in acted:
                     kept.setdefault(fold(r['name']), []).append(dict(r))
