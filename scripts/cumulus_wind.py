@@ -61,20 +61,58 @@ def speed_after(text, label):
     return round(float(m.group(1)) * TO_KNOTS[unit], 1)
 
 
-def obs_time(text, tz):
-    """'Conditions at local time 13:50 on 14 December 2026'"""
-    m = re.search(r"Conditions at local time (\d{1,2}):(\d{2}) on (\d{1,2}) ([A-Za-z]+) (\d{4})", text)
+def hour24(hh, ampm):
+    h = int(hh)
+    if ampm:
+        h = h % 12 + (12 if ampm.upper() == "PM" else 0)
+    return h
+
+
+def local_time(y, mo, d, h, mi, tz, now):
+    """the moment of a local wall time; in the hour repeated when daylight saving ends, the
+    occurrence that has happened (the later of the two), as a reading can't be from the future"""
+    t0 = datetime.datetime(y, mo, d, h, mi, tzinfo=tz)
+    t1 = t0.replace(fold=1)
+    if t0.utcoffset() == t1.utcoffset():
+        return t0
+    # (compared in UTC: within one zone Python compares wall times, ignoring fold)
+    utc = datetime.timezone.utc
+    u0, u1 = t0.astimezone(utc), t1.astimezone(utc)
+    past = [u for u in (u0, u1) if u <= now + datetime.timedelta(minutes=2)]
+    return (max(past) if past else min(u0, u1)).astimezone(tz)
+
+
+def obs_time(text, tz, now):
+    """'Conditions at local time 13:50 on 14 December 2026' (or 1:50 PM)"""
+    m = re.search(r"Conditions at local time (\d{1,2}):(\d{2})\s*([AP]M)? on (\d{1,2}) ([A-Za-z]+) (\d{4})", text, re.I)
     if not m:
         raise ValueError("no observation time on the page")
-    hh, mm, dd, mon, yy = m.groups()
-    return datetime.datetime(int(yy), MONTHS[mon.lower()], int(dd), int(hh), int(mm), tzinfo=tz)
+    hh, mm, ampm, dd, mon, yy = m.groups()
+    if mon.lower() not in MONTHS:
+        raise ValueError(f"unknown month {mon!r}")
+    return local_time(int(yy), MONTHS[mon.lower()], int(dd), hour24(hh, ampm), int(mm), tz, now)
+
+
+def page_dates(text):
+    """the dates a 'Page updated 14/12/2026 2:05:00 PM' line could mean (day/month or month/day)"""
+    m = re.search(r"Page updated (\d{1,2})[/.-](\d{1,2})[/.-](\d{4})", text)
+    if not m:
+        return set()
+    a, b, y = (int(x) for x in m.groups())
+    out = set()
+    for d, mo in ((a, b), (b, a)):
+        try:
+            out.add(datetime.date(y, mo, d))
+        except ValueError:
+            pass
+    return out
 
 
 def fetch_wind(base, tzname, name, lat, lon, page, timeout=20):
     tz = ZoneInfo(tzname)
     now = datetime.datetime.now(datetime.timezone.utc)
     t = page_text(base + "index.htm", timeout)
-    obs = obs_time(t, tz)
+    obs = obs_time(t, tz, now)
     speed = speed_after(t, "Wind Speed (avg)")
     gust = speed_after(t, "Wind Speed (gust)")
     if speed is None:
@@ -86,8 +124,10 @@ def fetch_wind(base, tzname, name, lat, lon, page, timeout=20):
     max_gust = max_speed = None
     try:
         td = page_text(base + "today.htm", timeout)
-        max_gust = speed_after(td, "Highest Gust")
-        max_speed = speed_after(td, "Highest Speed (10 minute average)")
+        # only the maxima of the reading's own day (not yesterday's page just after midnight)
+        if obs.date() in page_dates(td):
+            max_gust = speed_after(td, "Highest Gust")
+            max_speed = speed_after(td, "Highest Speed (10 minute average)")
     except Exception as e:
         print(f"cumulus_wind: today page: {e}", file=sys.stderr)
     return {
