@@ -271,7 +271,9 @@ async function board() {
     const pendingMarks = new Set(), marksDone = new Map();
     const expanded = new Set();     // sailors whose emergency contact is shown
     const filters = [['out', 'Signed on, not off'], ['none', 'Not signed on'], ['ashore', 'Signed off'], ['all', 'All']];
-    const fbar = h('div', { class: 'row noprint' });
+    const fbar = h('div', { class: 'row noprint' },
+        ...filters.map(([k, l]) => h('button', { 'data-filter': k, onclick: () => { boardFilter = k; search.value = ''; draw(); } }, l)),
+        search);
     const draw = () => {
         if (!data) return;
         const s = data.session, cnt = data.counts;
@@ -285,18 +287,20 @@ async function board() {
               h('div', { class: 'count' }, h('b', {}, cnt.off + cnt.ashore), 'Signed off'),
               h('div', { class: 'count' }, h('b', {}, cnt.none), 'Not signed on'),
               cnt.withdrawn ? h('div', { class: 'count' }, h('b', {}, cnt.withdrawn), 'Withdrawn') : ''));
-        fbar.replaceChildren(...filters.map(([k, l]) => h('button', { class: boardFilter === k ? '' : 'secondary', onclick: () => { boardFilter = k; draw(); } }, l)),
-                             search);
-        const q = search.value;
-        const rows = data.sailors.filter(r => (boardFilter === 'all' || (boardFilter === 'out' ? r.state === 'on'
-            : boardFilter === 'ashore' ? ['off', 'ashore'].includes(r.state) : r.state === boardFilter))
-            && (!q.trim() || SignonUtil.matches(r, q)));
+        // the buttons only: the search box stays where it is (moving it lost its focus, so only
+        // one letter could be typed between redraws)
+        fbar.querySelectorAll('button').forEach(b => b.classList.toggle('secondary', b.dataset.filter !== boardFilter));
+        // a search looks through everyone (whichever filter is chosen), by name or sail number
+        const q = search.value.trim();
+        const rows = data.sailors.filter(r => q ? SignonUtil.matches(r, q)
+            : boardFilter === 'all' || (boardFilter === 'out' ? r.state === 'on'
+                : boardFilter === 'ashore' ? ['off', 'ashore'].includes(r.state) : r.state === boardFilter));
         rows.sort((a, b) => (b.state === 'on') - (a.state === 'on') || a.name.localeCompare(b.name));
         const tel = p => p ? h('a', { href: 'tel:' + p.replace(/[^0-9+]/g, '') }, p) : '';
-        const none = { out: 'Nobody signed on (and not signed off).', none: 'Everyone has signed on.',
+        const none = { out: 'Nobody signed on (and not signed off).', none: 'Nobody here.',
                        ashore: 'Nobody signed off yet.', all: 'No sailors on the lists.' }[boardFilter];
         if (!rows.length) {
-            body.replaceChildren(h('div', { class: 'muted' }, q.trim() ? `No sailor matching "${q.trim()}" here.` : none));
+            body.replaceChildren(h('div', { class: 'muted' }, q ? `No sailor matching "${q}".` : none));
             return;
         }
         body.replaceChildren(h('table', {},
