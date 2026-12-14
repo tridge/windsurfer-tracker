@@ -28,7 +28,6 @@ import urllib.request
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from pathlib import Path
 
-import websockets
 
 HERE = Path(__file__).resolve().parent
 WMM_JS = HERE.parent / 'WebUI' / 'js' / 'wmm.js'
@@ -148,13 +147,14 @@ class Android(threading.Thread):
     def __init__(self, name, port, token, api, interval):
         super().__init__(daemon=True)
         self.name_, self.port, self.token, self.api, self.interval = name, port, token, api, interval
+        self.stopped = threading.Event()        # the emulator has gone (or restarted)
 
     def run(self):
         import random
         from google.protobuf import empty_pb2
         grpc, pb, pbg = self.api
         md = [('authorization', 'Bearer ' + self.token)] if self.token else []
-        while True:
+        while not self.stopped.is_set():
             try:
                 # IPv6 loopback first: that is where it listens (IPv4 port may be someone else's)
                 for host in (f'[::1]:{self.port}', f'127.0.0.1:{self.port}'):
@@ -171,7 +171,7 @@ class Android(threading.Thread):
                                                             value=pb.ParameterValue(data=[0, 0, 0])), metadata=md, timeout=5)
                 time.sleep(2)
                 last_fix = 0
-                while True:
+                while not self.stopped.is_set():
                     st = snapshot()
                     if st['lat'] is not None:
                         w = lambda: random.uniform(-0.15, 0.15)
@@ -189,8 +189,32 @@ class Android(threading.Thread):
                             last_fix = time.time()
                     time.sleep(self.interval)
             except grpc.RpcError as e:
+                if self.stopped.is_set():
+                    break
                 print(f'puppet: Android emulator {self.name_}: {e.code().name}; trying again')
-                time.sleep(3)
+                self.stopped.wait(3)
+
+
+def watch_emulators(api, interval=0.25):
+    """drive every running emulator, picking up ones started, stopped or restarted later"""
+    workers = {}        # name -> (port, token, Android)
+    said_none = False
+    while True:
+        found = running_emulators()
+        for name, (port, token, w) in list(workers.items()):
+            if found.get(name) != (port, token):
+                w.stopped.set()
+                del workers[name]
+                print(f'puppet: Android emulator {name} gone' + (' (restarted)' if name in found else ''))
+        for name, (port, token) in found.items():
+            if name not in workers:
+                w = Android(name, port, token, api, interval)
+                workers[name] = (port, token, w)
+                w.start()
+        if not found and not said_none:
+            print('puppet: no Android emulator running yet')
+        said_none = not found
+        time.sleep(5)
 
 
 class IOSSim(threading.Thread):
@@ -202,6 +226,18 @@ class IOSSim(threading.Thread):
         super().__init__(daemon=True)
         self.host = host
         self.ctl = f'/tmp/gps-puppet-ssh-{os.getpid()}'
+        import atexit
+        atexit.register(self.close)
+
+    def close(self):
+        """the shared ssh connection: closed, and its socket removed"""
+        if os.path.exists(self.ctl):
+            subprocess.run(['ssh', '-o', f'ControlPath={self.ctl}', '-O', 'exit', self.host],
+                           capture_output=True, timeout=10)
+            try:
+                os.unlink(self.ctl)
+            except FileNotFoundError:
+                pass
 
     def simctl(self, args, waypoints):
         cmd = ['ssh', '-o', 'ControlMaster=auto', '-o', f'ControlPath={self.ctl}', '-o', 'ControlPersist=300',
@@ -266,6 +302,7 @@ class Page:
                 return r.get('result', {})
 
     async def start(self):
+        import websockets
         self.ws = await websockets.connect(self.ws_url, max_size=10_000_000)
         try:
             for t in ('absolute-orientation', 'relative-orientation'):
@@ -298,9 +335,11 @@ class Page:
 
 async def drive(port, interval):
     """keep every page of the puppet Chrome on the boat's position and heading"""
+    import websockets
     pages: dict[str, Page] = {}
     origins = set()
     browser_ws = None
+    grant_id = 0
     while True:
         try:
             targets = json.load(urllib.request.urlopen(f'http://127.0.0.1:{port}/json', timeout=2))
@@ -327,13 +366,26 @@ async def drive(port, interval):
             # no permission prompts for location or motion sensors on the page's site
             origin = '/'.join(t.get('url', '').split('/')[:3])
             if origin.startswith('http') and origin not in origins:
-                origins.add(origin)
                 try:
-                    await browser_ws.send(json.dumps({'id': 1, 'method': 'Browser.grantPermissions', 'params': {
+                    grant_id += 1
+                    await browser_ws.send(json.dumps({'id': grant_id, 'method': 'Browser.grantPermissions', 'params': {
                         'origin': origin, 'permissions': ['geolocation', 'sensors']}}))
-                    await asyncio.wait_for(browser_ws.recv(), 5)
+                    while True:
+                        r = json.loads(await asyncio.wait_for(browser_ws.recv(), 5))
+                        if r.get('id') == grant_id:
+                            break
+                    if 'error' in r:
+                        print(f"puppet: permissions for {origin}: {r['error'].get('message')}")
+                    else:
+                        origins.add(origin)
                 except Exception:
-                    pass
+                    # tried again next time round, on a new connection
+                    try:
+                        await browser_ws.close()
+                    except Exception:
+                        pass
+                    browser_ws = None
+                    break
         with state_lock:
             s = dict(state)
         if s['lat'] is not None:
@@ -361,26 +413,33 @@ def main():
     ap.add_argument('--interval', type=float, default=0.5, help='seconds between updates to Chrome (default 0.5)')
     args = ap.parse_args()
 
+    # the libraries needed (Chrome: websockets; Android: grpcio): if this Python hasn't got
+    # them, the puppet's venv is used
+    import importlib.util
+    import sys
+    need = ([] if args.no_browser else ['websockets']) + (['grpc', 'grpc_tools'] if args.android else [])
+    missing = [m for m in need if importlib.util.find_spec(m) is None]
+    if missing:
+        py = VENV / 'bin' / 'python'
+        if py.exists() and sys.executable != str(py):
+            os.execv(str(py), [str(py)] + sys.argv)
+        raise SystemExit(f'puppet: needs {", ".join(missing)}: python3 -m venv {VENV} && '
+                         f'{VENV}/bin/pip install grpcio grpcio-tools websockets')
+    # stopped by a signal: tidied up as for Ctrl-C (the ssh connection to the iOS host)
+    import signal
+
+    def on_term(*_):
+        raise KeyboardInterrupt
+    signal.signal(signal.SIGTERM, on_term)
+
     httpd = ThreadingHTTPServer(('127.0.0.1', args.port), Handler)
     httpd.api, httpd.eid = args.api.rstrip('/'), args.eid
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     print(f'puppet: map on http://127.0.0.1:{args.port}/')
 
     if args.android:
-        try:
-            api = emulator_api()
-        except ImportError:
-            import sys
-            py = VENV / 'bin' / 'python'
-            if py.exists() and sys.executable != str(py):
-                os.execv(str(py), [str(py)] + sys.argv)       # the venv has grpcio
-            raise SystemExit(f'puppet: --android needs grpcio: python3 -m venv {VENV} && '
-                             f'{VENV}/bin/pip install grpcio grpcio-tools websockets')
-        emus = running_emulators()
-        if not emus:
-            print('puppet: no Android emulator running')
-        for name, (port, token) in emus.items():
-            Android(name, port, token, api, 0.25).start()
+        api = emulator_api()
+        threading.Thread(target=watch_emulators, args=(api,), daemon=True).start()
     if args.ios:
         IOSSim(args.ios).start()
 

@@ -186,8 +186,17 @@ $('centre').onclick = () => { if (pos) map.panTo(pos); };
 // events and their courses, through the puppet server (the tracker's static files don't allow
 // other sites to read them)
 let courseLayer = L.layerGroup().addTo(map);
-// jump: show the event; moveBoat: and put the boat there (its home, else its course's start)
+// jump: show the event; moveBoat: and put the boat there (its home, else its course's start).
+// Only the latest call's answer is used (an older one, e.g. for the event chosen before,
+// mustn't draw its course or move the boat).
+let eventGen = 0, eventBusy = 0;
 async function showEvent(eid, jump, moveBoat) {
+    const gen = ++eventGen;
+    eventBusy++;
+    try { await showEventNow(eid, jump, moveBoat, () => gen !== eventGen); }
+    finally { eventBusy--; }
+}
+async function showEventNow(eid, jump, moveBoat, stale) {
     const ev = events.find(e => e.eid === eid);
     if (!ev) { courseLayer.clearLayers(); return; }
     const putBoat = ll => {
@@ -202,6 +211,7 @@ async function showEvent(eid, jump, moveBoat) {
     }
     try {
         const c = await (await fetch(`/proxy/${eid}/course.json`)).json();
+        if (stale()) return;
         const pts = [];
         const walk = (o, name) => {
             if (!o || typeof o !== 'object') return;
@@ -227,7 +237,7 @@ async function showEvent(eid, jump, moveBoat) {
                 putBoat([s.lat, s.lon]);
             }
         }
-    } catch (e) { courseLayer.clearLayers(); /* no course */ }
+    } catch (e) { if (!stale()) courseLayer.clearLayers(); /* no course */ }
 }
 let events = [];
 (async () => {
@@ -245,7 +255,8 @@ let events = [];
     if (pos) { map.setView(pos, 16); place(); send(); }
 })();
 // the course can be changed while demonstrating (e.g. a mark laid): refreshed every 10 s
-setInterval(() => { const eid = parseInt($('ev').value); if (eid) showEvent(eid, false); }, 10000);
+// (not while an event is being shown: the refresh would make its answer stale)
+setInterval(() => { const eid = parseInt($('ev').value); if (eid && !eventBusy) showEvent(eid, false); }, 10000);
 </script>
 </body>
 </html>
