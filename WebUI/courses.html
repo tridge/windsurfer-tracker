@@ -1199,6 +1199,7 @@
             const b = infoBox.getBoundingClientRect();
             infoDrag = { id: e.pointerId, x: e.clientX, y: e.clientY, left: b.left, top: b.top, moved: false };
             e.preventDefault();         // no text selection or map drag from it
+            try { infoBox.setPointerCapture(e.pointerId); } catch (err) { /* gone already */ }
         });
         // followed over the whole page once pressed (the pointer soon leaves the box)
         window.addEventListener('pointermove', e => {
@@ -1208,7 +1209,6 @@
                 if (Math.hypot(dx, dy) < 4) return;     // a tap or click, not a drag
                 infoDrag.moved = true;
                 infoBox.classList.add('dragging');
-                try { infoBox.setPointerCapture(e.pointerId); } catch (err) { /* already up */ }
             }
             const m = map.getContainer().getBoundingClientRect(), b = infoBox.getBoundingClientRect();
             const x = Math.min(Math.max(infoDrag.left + dx, m.left), m.right - b.width);
@@ -1235,8 +1235,10 @@
         // released outside the window (no pointerup comes): ended when the window loses focus
         window.addEventListener('blur', () => { if (infoDrag) endInfoDrag({ pointerId: infoDrag.id }); });
         // double-click the name: back to its corner
-        infoBox.querySelector('.info-head').addEventListener('dblclick', e => {
+        infoBox.addEventListener('dblclick', e => {
             if (e.target.closest('button')) return;
+            const h = infoBox.querySelector('.info-head').getBoundingClientRect();
+            if (e.clientY < h.top || e.clientY > h.bottom || e.clientX < h.left || e.clientX > h.right) return;
             infoPos = null;
             localStorage.removeItem('courseInfoPos');
             applyInfoPos();
@@ -1254,12 +1256,15 @@
             if (movingMarkIndex !== null) return 'Finish or cancel moving the mark first';
             if (transformActive) return 'Apply or cancel the move/rotate first';
             if (raceInfoTarget) return 'Save or cancel the race information edit first';
+            if (restoreOpen && document.querySelector('.restore-row.previewing')) return 'Close the restore preview first';
             return null;
         }
         // the page's own view changes (not the user's: course refreshes keep fitting the course)
+        // (the changes aren't animated, so their zoom/drag events come during fn)
         function viewQuietly(fn) {
+            const was = programmaticMove;
             programmaticMove = true;
-            try { fn(); } finally { setTimeout(() => { programmaticMove = false; }, 300); }
+            try { fn(); } finally { programmaticMove = was; }
         }
         function enterPrint() {
             if (printView) return;
@@ -1335,8 +1340,16 @@
             await tilesReady();
             window.print();
         }
-        // Ctrl+P: the same layout (without waiting for tiles)
-        window.addEventListener('beforeprint', enterPrint);
+        // Ctrl/Cmd+P: as Print Course (checked, and waiting for the tiles)
+        document.addEventListener('keydown', e => {
+            if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'p') {
+                e.preventDefault();
+                if (!printView) printCourse();
+            }
+        });
+        // the browser's own Print (menu): the same layout if nothing is being edited (it can't
+        // wait for the tiles, so some may be missing: Print Course or Ctrl+P is better)
+        window.addEventListener('beforeprint', () => { if (!printBlocker()) enterPrint(); });
         window.addEventListener('afterprint', leavePrint);
 
         // Wind speed for the race time estimates: 1-25 kn from the slider, or null (off, or live).
