@@ -136,7 +136,7 @@
             font-size: 9px; line-height: 12px; padding: 1px 5px; background: rgba(255,255,255,0.85); }
         body.printing .leaflet-control-attribution * { white-space: nowrap; width: auto !important; }
         body.printing .gm-style-cc, body.printing .gmnoprint, body.printing .gmnoscreen,
-        body.printing .gm-style button { display: none !important; }
+        body.printing .gm-style button, body.printing .leaflet-control-attribution.gm-credit { display: none !important; }
         body.printing .course-info-box { cursor: default; }
         @media print { body.printing * { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }
         .course-info-box .info-detail {
@@ -1267,7 +1267,20 @@
             printView = { center: map.getCenter(), zoom: map.getZoom(), bounds: map.getBounds(), snap: map.options.zoomSnap,
                           popup: pop, prefix: map.attributionControl && map.attributionControl.options.prefix };
             map.closePopup();
-            if (map.attributionControl) map.attributionControl.setPrefix(false);    // not the Leaflet flag
+            if (map.attributionControl) {
+                map.attributionControl.setPrefix(false);    // not the Leaflet flag
+                // Google's credit (GoogleMutant shows a copy of Google's own attribution, buttons
+                // and all, which prints as a narrow column): its text in the map's credit line
+                const gm = [...map.getContainer().querySelectorAll('.leaflet-control-attribution')]
+                    .filter(e => e.querySelector('.gm-style-cc'));
+                gm.forEach(e => e.classList.add('gm-credit'));
+                const credit = [...map.getContainer().querySelectorAll('.gm-style-cc span, .gmnoscreen div')]
+                    .map(e => e.textContent.trim()).find(t => /©/.test(t));
+                if (gm.length && credit) {
+                    printView.credit = credit;
+                    map.attributionControl.addAttribution(credit);
+                }
+            }
             document.body.classList.add('printing');
             map.invalidateSize({ animate: false });
             // the same area at nearly the same scale (not a whole zoom level out)
@@ -1283,7 +1296,10 @@
             printView = null;
             document.body.classList.remove('printing');
             map.options.zoomSnap = v.snap;
-            if (map.attributionControl) map.attributionControl.setPrefix(v.prefix);
+            if (map.attributionControl) {
+                map.attributionControl.setPrefix(v.prefix);
+                if (v.credit) map.attributionControl.removeAttribution(v.credit);
+            }
             map.invalidateSize({ animate: false });
             viewQuietly(() => map.setView(v.center, v.zoom, { animate: false }));
             if (v.popup) v.popup.openOn(map);
@@ -1296,8 +1312,12 @@
         // image in the map loaded, twice running; at most 8 s
         async function tilesReady() {
             const wait = ms => new Promise(r => setTimeout(r, ms));
-            const busy = () => (currentLayer && typeof currentLayer.isLoading === 'function' && currentLayer.isLoading())
+            // (GoogleMutant always says it is loading: its copied images are what count, given
+            // a moment to appear)
+            const google = currentLayer && L.GridLayer.GoogleMutant && currentLayer instanceof L.GridLayer.GoogleMutant;
+            const busy = () => (!google && currentLayer && typeof currentLayer.isLoading === 'function' && currentLayer.isLoading())
                 || [...map.getContainer().querySelectorAll('img')].some(i => !i.complete);
+            if (google) await wait(1200);
             let quiet = 0;
             for (let t = 0; t < 40 && quiet < 2; t++) {
                 await wait(200);
