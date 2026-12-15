@@ -140,6 +140,19 @@
         <small>The All SLEEP and per-tracker SLEEP buttons in live tracking. Doesn't wake units or change night idle.</small></span></label></div>
     <div class="fg" data-key="finish_recorder"><label class="check"><input type="checkbox" id="sFinish"><span>Finish Recorder &amp; Results
         <small>The 🏁 Finish Recorder button and the Results menu item in live tracking.</small></span></label></div>
+    <div class="fg" data-key="mark_color"><label for="sMarkColor">Mark colour</label>
+        <select id="sMarkColor">
+            <option value="">Orange (default)</option>
+            <option value="#ef4444">Red</option>
+            <option value="#22c55e">Green</option>
+            <option value="#3b82f6">Blue</option>
+            <option value="#8b5cf6">Purple</option>
+            <option value="#facc15">Yellow</option>
+            <option value="#ec4899">Pink</option>
+            <option value="#ffffff">White</option>
+            <option value="#111111">Black</option>
+        </select>
+        <small>The colour of your buoys: course marks and pins without a colour of their own are shown in it.</small></div>
     <div class="fg" data-key="tracker_password"><label for="sTp">Tracker password</label>
         <input type="text" id="sTp" autocapitalize="none" autocorrect="off" autocomplete="off" spellcheck="false">
         <small>The password tracker apps use for this event. Separate several with commas.</small></div>
@@ -288,7 +301,7 @@ async function refreshEventInfo() {
 const Settings = (() => {
     const $ = id => document.getElementById(id);
     const KEYS = ['description', 'timezone', 'home_location', 'home', 'assist_enabled', 'enable_simulator',
-                  'enable_signon', 'enable_sleep', 'finish_recorder', 'tracker_password'];
+                  'enable_signon', 'enable_sleep', 'finish_recorder', 'mark_color', 'tracker_password'];
     const CHECKS = { assist_enabled: 'sAssist', enable_simulator: 'sSim', enable_signon: 'sSignon',
                      enable_sleep: 'sSleep', finish_recorder: 'sFinish' };
     let view = null;            // the server's {name, settings, defaults, overridden}
@@ -309,6 +322,13 @@ const Settings = (() => {
         else if (key === 'home_location') $('sHomeName').value = v || '';
         else if (key === 'home') { $('sLat').value = v.lat ?? ''; $('sLon').value = v.lon ?? ''; }
         else if (key === 'tracker_password') $('sTp').value = (v || []).join(', ');
+        else if (key === 'mark_color') {
+            const sel = $('sMarkColor'), c = String(v || '').toLowerCase();
+            sel.querySelectorAll('option[data-custom]').forEach(o => o.remove());
+            if (c && ![...sel.options].some(o => o.value === c))     // e.g. set by the site manager
+                sel.appendChild(h('option', { value: c, 'data-custom': '1' }, `Custom (${c})`));
+            sel.value = c === '#f97316' ? '' : c;
+        }
         else $(CHECKS[key]).checked = !!v;
     }
     // the form's value of a setting, in the server's form (throws a message for a bad one)
@@ -324,6 +344,7 @@ const Settings = (() => {
                 throw 'Home location needs a latitude (-90 to 90) and a longitude (-180 to 180), or neither';
             return { lat: round6(lat), lon: round6(lon) };
         }
+        if (key === 'mark_color') return $('sMarkColor').value;
         if (key === 'tracker_password') {
             const l = tpList($('sTp').value);
             if (!l.length) throw 'A tracker password is needed';

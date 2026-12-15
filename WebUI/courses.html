@@ -995,7 +995,7 @@
 
     <script src="js/map-utils.js?v=4c62e6e7"></script>
     <script src="js/wmm.js?v=b995cae3"></script>
-    <script src="js/course-order.js?v=b3e2cc1a"></script>
+    <script src="js/course-order.js?v=6438e198"></script>
     <script src="js/course-time.js?v=d7202d30"></script>
     <script src="js/zip.js?v=3ef60fa5"></script>
     <script src="js/wind.js?v=53ed53ca"></script>
@@ -1639,6 +1639,11 @@
                 const response = await fetch(`${API_BASE}/api/events`);
                 const data = await response.json();
                 const event = data.events.find(e => e.eid === EVENT_ID);
+                if (event && CourseOrder.setMarkColor(event.mark_color)) {      // the event's buoys
+                    if (transformActive) updateTransformPreview();
+                    else if (lastDisplay) displayCourse(lastDisplay.course, false, lastDisplay.opts);
+                    refreshLibraryFigures();
+                }
                 if (event && event.home_lat != null && event.home_lon != null
                         && !mapPositioned && !userInteracted) {
                     programmaticMove = true;
@@ -2983,7 +2988,7 @@
                 document.getElementById('editMarkComment').value = pt.comment || '';
                 // the finish can be a coloured "F" mark instead of the chequered flag
                 colorRow.style.display = markIndex === 'finish' ? '' : 'none';
-                setColorDefaultText(markIndex === 'finish' ? 'Flag (chequered)' : 'Default (Orange)');
+                setColorDefaultText(markIndex === 'finish' ? 'Flag (chequered)' : CourseOrder.defaultColorText());
                 CourseOrder.setColorChoice(document.getElementById('editMarkColor'), markIndex === 'finish' ? pt.color : '');
                 pinRow.style.display = '';
                 // the start can be "rounded" when the course crosses its line mid-race
@@ -2999,6 +3004,7 @@
                 document.getElementById('editPinEnabled').checked = !!pt.pin;
                 document.getElementById('editPinDist').value = pt.pin ? pt.pin.dist : 50;
                 document.getElementById('editPinSide').value = pt.pin && pt.pin.side === 'right' ? 'right' : 'left';
+                document.querySelector('#editPinColor option[value=""]').textContent = CourseOrder.defaultColorText();
                 CourseOrder.setColorChoice(document.getElementById('editPinColor'), pt.pin && pt.pin.color);
                 // the pin end can be one of the course's marks (a buoy that is also rounded)
                 const pm = document.getElementById('editPinMark');
@@ -3017,7 +3023,7 @@
                 const lab = document.getElementById('editMarkLabel');
                 lab.value = typeof mark.label === 'string' ? mark.label : '';
                 lab.placeholder = `e.g. ${markIndex + 1}a (blank: ${markIndex + 1})`;
-                setColorDefaultText('Default (Orange)');
+                setColorDefaultText(CourseOrder.defaultColorText());
                 CourseOrder.setColorChoice(document.getElementById('editMarkColor'), mark.color);
                 document.getElementById('editMarkRounding').value = roundingChoice(mark.rounding);
                 document.getElementById('editMarkComment').value = mark.comment || '';

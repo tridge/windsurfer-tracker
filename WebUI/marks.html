@@ -260,7 +260,7 @@
 </div>
 
 <script src="js/wmm.js?v=b995cae3"></script>
-<script src="js/course-order.js?v=b3e2cc1a"></script>
+<script src="js/course-order.js?v=6438e198"></script>
 <script>
     const params = new URLSearchParams(location.search);
     const API_BASE = params.get('api') || location.origin;
@@ -372,7 +372,7 @@
             const ends = ['S', 'F'].filter(w => CourseOrder.pinMarkNum(c, w) === i + 1).map(w => w === 'S' ? 'start' : 'finish');
             const also = ends.length ? `Pin end of the ${ends.join(' and ')} line` : '';
             out.push({ key: `m${i}`, letter: l, label: `Mark ${n}`, short: n, pt: ok(m) ? { lat: m.lat, lon: m.lon } : null,
-                       color: CourseOrder.safeColor(m.color, multi ? s.color : '#f97316'),
+                       color: CourseOrder.safeColor(m.color, multi ? s.color : undefined),
                        comment: also ? (m.comment ? `${m.comment}. ${also}` : also) : m.comment });
         });
         const pre = multi ? `${l} ` : '';
@@ -1187,6 +1187,11 @@
 
     loadCourse();
     setInterval(loadCourse, 60000);
+    // the event's mark colour (Event Settings)
+    fetch(`${API_BASE}/api/events`).then(r => r.json()).then(d => {
+        const ev = (d.events || []).find(e => e.eid === EVENT_ID);
+        if (ev && CourseOrder.setMarkColor(ev.mark_color)) { mapCourse = null; renderTargets(); }
+    }).catch(() => { /* orange */ });
     setInterval(update, 1000);       // fix and compass ages
     applyMode();
     // fetched early, so map mode works later without a connection (tiles aside)

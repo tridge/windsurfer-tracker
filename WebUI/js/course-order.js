@@ -29,7 +29,21 @@ const CourseOrder = (() => {
         return h.replace(/\n/g, '<br>');
     }
 
-    const safeColor = (c, dflt = '#f97316') => typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c) ? c : dflt;
+    // colour of marks and pins without their own: the event's (Event Settings), else orange
+    const DEFAULT_MARK_COLOR = '#f97316';
+    let markColor = DEFAULT_MARK_COLOR;
+    const safeColor = (c, dflt = markColor) => typeof c === 'string' && /^#[0-9a-f]{6}$/i.test(c) ? c : dflt;
+    const COLOR_NAMES = { '#f97316': 'Orange', '#ef4444': 'Red', '#22c55e': 'Green', '#3b82f6': 'Blue', '#8b5cf6': 'Purple',
+                          '#facc15': 'Yellow', '#ec4899': 'Pink', '#ffffff': 'White', '#111111': 'Black' };
+    const colorName = c => COLOR_NAMES[String(c).toLowerCase()] || c;
+    // the event's mark colour ('' or invalid: orange); true if it changed (redraw)
+    function setMarkColor(c) {
+        const v = safeColor(c, DEFAULT_MARK_COLOR).toLowerCase(), changed = v !== markColor;
+        markColor = v;
+        return changed;
+    }
+    // first choice of a colour <select> for a mark or pin, e.g. "Default (Yellow)"
+    const defaultColorText = () => `Default (${colorName(markColor)})`;
 
     // --- multiple courses (A, B, C...) in one course file ---
     // Course A is the file itself; B, C... are course.extraCourses[0], [1]...
@@ -721,7 +735,7 @@ const CourseOrder = (() => {
                 dashArray: '2, 7', lineCap: 'round', interactive: false
             }));
             if (pl.pinMark) continue;                     // the mark has its own icon
-            const fill = safeColor(pl.mark.pin.color);  // pin.color: optional #rrggbb, default orange
+            const fill = safeColor(pl.mark.pin.color);  // pin.color: optional #rrggbb, default the event's
             layers.push(L.circleMarker([pl.pin.lat, unwrapLon(pl.pin.lon, ref)], {
                 radius: 6, color: darkenColor(fill), weight: 2, fillColor: fill, fillOpacity: 1,
                 interactive: opts.interactive !== false
@@ -1419,7 +1433,7 @@ const CourseOrder = (() => {
     }
 
     function markIcon(number, color, label) {
-        color = color || '#f97316';
+        color = color || markColor;
         const strokeColor = darkenColor(color);
         const len = String(number).length;
         const fs = len > 4 ? 6.5 : len > 3 ? 7.5 : len > 2 ? 9 : 11;
@@ -1536,7 +1550,7 @@ const CourseOrder = (() => {
 
     return {
         parse, format, keys, parseOrders, formatOrders, orderList, orderNames, resolveOrder, forRoute, routeName, orderButtons, sequence, lengthKm, incomingLegs, incomingLegsHtml, autoSide, markSide, sideName, isBoth, insertMark, deleteMark,
-        pinLine, pinLayers, pinText, movePinTo, pinMarkNum, hasPin, deleteEnd, pinClash, startRounds, finishAtStart, finishPoint, syncFinish, splitLeg, escHtml, commentHtml, safeColor, distanceKm, bearingDeg,
+        pinLine, pinLayers, pinText, movePinTo, pinMarkNum, hasPin, deleteEnd, pinClash, setMarkColor, defaultColorText, startRounds, finishAtStart, finishPoint, syncFinish, splitLeg, escHtml, commentHtml, safeColor, distanceKm, bearingDeg,
         darkenColor, startIcon, markIcon, finishIcon, checkCourse, setColorChoice, MAX_INFO,
         MAX_COURSES, COURSE_COLORS, letterOf, subCourses, subCourse, courseCount, hasContent, plainCourse, removeCourse, markName, markLabel, markNames, labelError, LABEL_MAX,
         setLabelOptions: o => Object.assign(labelOpts, o),

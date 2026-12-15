@@ -1022,6 +1022,13 @@ def _setting_tracker_password(v, override=False):
     return out
 
 
+def _setting_color(v, override=False):
+    """"#rrggbb", or "" for the pages' default"""
+    if not isinstance(v, str) or not (v == "" or re.fullmatch(r'#[0-9a-fA-F]{6}', v)):
+        raise ValueError('must be a colour like "#f97316", or empty')
+    return v.lower()
+
+
 # key -> (default, check). "home" is the home_lat/home_lon pair.
 EVENT_SETTINGS = {
     'description': ("", _setting_str(4000)),
@@ -1034,6 +1041,7 @@ EVENT_SETTINGS = {
     'enable_sleep': (False, _setting_bool),
     'finish_recorder': (True, _setting_bool),
     'tracker_password': ([], _setting_tracker_password),
+    'mark_color': ("", _setting_color),     # course marks and pins without their own colour
 }
 
 
@@ -1393,6 +1401,7 @@ class EventManager:
                         "enable_sleep": event.get("enable_sleep", False),
                         "enable_signon": event.get("enable_signon") is True,
                         "finish_recorder": event.get("finish_recorder") is not False,
+                        "mark_color": event.get("mark_color", ""),
                         "priority": event.get("priority", 0),
                         "slug": event.get("slug") or None,
                     })
@@ -1546,7 +1555,8 @@ class EventManager:
         allowed_fields = ['name', 'description', 'archived', 'assist_enabled',
                           'idle_interval', 'admin_emails', 'enable_simulator', 'enable_sleep',
                           'enable_signon', 'admin_password', 'tracker_password', 'timezone',
-                          'home_location', 'home_lat', 'home_lon', 'priority', 'finish_recorder']
+                          'home_location', 'home_lat', 'home_lon', 'priority', 'finish_recorder',
+                          'mark_color']
         for field in allowed_fields:
             if field in updates:
                 event[field] = updates[field]
