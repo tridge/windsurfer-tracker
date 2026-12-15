@@ -44,6 +44,22 @@ const CourseOrder = (() => {
     }
     // first choice of a colour <select> for a mark or pin, e.g. "Default (Yellow)"
     const defaultColorText = () => `Default (${colorName(markColor)})`;
+    // Keep the event's mark colour current: now, every minute and when the page is shown
+    // again; onChange() after it changes (to redraw)
+    function watchEventColor(apiBase, eid, onChange) {
+        let busy = false;
+        const check = () => {
+            if (busy) return;
+            busy = true;
+            fetch(`${apiBase}/api/events`, { cache: 'no-store' }).then(r => r.json()).then(d => {
+                const ev = (d.events || []).find(e => e.eid === eid);
+                if (ev && setMarkColor(ev.mark_color)) onChange();
+            }).catch(() => { /* keep the colour known */ }).finally(() => { busy = false; });
+        };
+        check();
+        setInterval(check, 60000);
+        document.addEventListener('visibilitychange', () => { if (!document.hidden) check(); });
+    }
 
     // --- multiple courses (A, B, C...) in one course file ---
     // Course A is the file itself; B, C... are course.extraCourses[0], [1]...
@@ -1550,7 +1566,7 @@ const CourseOrder = (() => {
 
     return {
         parse, format, keys, parseOrders, formatOrders, orderList, orderNames, resolveOrder, forRoute, routeName, orderButtons, sequence, lengthKm, incomingLegs, incomingLegsHtml, autoSide, markSide, sideName, isBoth, insertMark, deleteMark,
-        pinLine, pinLayers, pinText, movePinTo, pinMarkNum, hasPin, deleteEnd, pinClash, setMarkColor, defaultColorText, startRounds, finishAtStart, finishPoint, syncFinish, splitLeg, escHtml, commentHtml, safeColor, distanceKm, bearingDeg,
+        pinLine, pinLayers, pinText, movePinTo, pinMarkNum, hasPin, deleteEnd, pinClash, setMarkColor, defaultColorText, watchEventColor, startRounds, finishAtStart, finishPoint, syncFinish, splitLeg, escHtml, commentHtml, safeColor, distanceKm, bearingDeg,
         darkenColor, startIcon, markIcon, finishIcon, checkCourse, setColorChoice, MAX_INFO,
         MAX_COURSES, COURSE_COLORS, letterOf, subCourses, subCourse, courseCount, hasContent, plainCourse, removeCourse, markName, markLabel, markNames, labelError, LABEL_MAX,
         setLabelOptions: o => Object.assign(labelOpts, o),

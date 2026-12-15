@@ -323,11 +323,13 @@ const Settings = (() => {
         else if (key === 'home') { $('sLat').value = v.lat ?? ''; $('sLon').value = v.lon ?? ''; }
         else if (key === 'tracker_password') $('sTp').value = (v || []).join(', ');
         else if (key === 'mark_color') {
-            const sel = $('sMarkColor'), c = String(v || '').toLowerCase();
+            let c = String(v || '').toLowerCase();
+            if (c === '#f97316') c = '';                           // orange is the empty choice
+            const sel = $('sMarkColor');
             sel.querySelectorAll('option[data-custom]').forEach(o => o.remove());
             if (c && ![...sel.options].some(o => o.value === c))     // e.g. set by the site manager
                 sel.appendChild(h('option', { value: c, 'data-custom': '1' }, `Custom (${c})`));
-            sel.value = c === '#f97316' ? '' : c;
+            sel.value = c;
         }
         else $(CHECKS[key]).checked = !!v;
     }

@@ -1023,10 +1023,11 @@ def _setting_tracker_password(v, override=False):
 
 
 def _setting_color(v, override=False):
-    """"#rrggbb", or "" for the pages' default"""
+    """"#rrggbb", or "" for the pages' default (orange, which is stored as "")"""
     if not isinstance(v, str) or not (v == "" or re.fullmatch(r'#[0-9a-fA-F]{6}', v)):
         raise ValueError('must be a colour like "#f97316", or empty')
-    return v.lower()
+    v = v.lower()
+    return "" if v == "#f97316" else v
 
 
 # key -> (default, check). "home" is the home_lat/home_lon pair.
@@ -6747,6 +6748,8 @@ class AdminHTTPHandler(BaseHTTPRequestHandler):
     def _create_extra(data: dict) -> dict:
         """The update_event fields of a create request"""
         extra = {}
+        if 'mark_color' in data:        # checked as for an update (null is refused)
+            extra['mark_color'] = data['mark_color']
         if data.get('admin_emails'):
             extra['admin_emails'] = data['admin_emails']
         if data.get('assist_enabled') is not None:

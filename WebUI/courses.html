@@ -995,7 +995,7 @@
 
     <script src="js/map-utils.js?v=4c62e6e7"></script>
     <script src="js/wmm.js?v=b995cae3"></script>
-    <script src="js/course-order.js?v=6438e198"></script>
+    <script src="js/course-order.js?v=de35f038"></script>
     <script src="js/course-time.js?v=d7202d30"></script>
     <script src="js/zip.js?v=3ef60fa5"></script>
     <script src="js/wind.js?v=53ed53ca"></script>
@@ -1639,11 +1639,6 @@
                 const response = await fetch(`${API_BASE}/api/events`);
                 const data = await response.json();
                 const event = data.events.find(e => e.eid === EVENT_ID);
-                if (event && CourseOrder.setMarkColor(event.mark_color)) {      // the event's buoys
-                    if (transformActive) updateTransformPreview();
-                    else if (lastDisplay) displayCourse(lastDisplay.course, false, lastDisplay.opts);
-                    refreshLibraryFigures();
-                }
                 if (event && event.home_lat != null && event.home_lon != null
                         && !mapPositioned && !userInteracted) {
                     programmaticMove = true;
@@ -1655,6 +1650,16 @@
             }
         }
         loadEventHome();
+        // the event's buoy colour (Event Settings): redraw what shows marks in it
+        CourseOrder.watchEventColor(API_BASE, EVENT_ID, () => {
+            if (transformActive) updateTransformPreview();
+            else if (lastDisplay) displayCourse(lastDisplay.course, false, lastDisplay.opts);
+            refreshLibraryFigures();
+            const multi = drawingMulti();
+            drawingMarkers.forEach((m, i) => {
+                if (i > 0 && !multi) m.setIcon(createMarkIcon(CourseOrder.markName(drawingSub, i, multi)));
+            });
+        });
 
         // Scale bar
         map.on('zoomend', () => updateScale(map));
@@ -3023,7 +3028,7 @@
                 const lab = document.getElementById('editMarkLabel');
                 lab.value = typeof mark.label === 'string' ? mark.label : '';
                 lab.placeholder = `e.g. ${markIndex + 1}a (blank: ${markIndex + 1})`;
-                setColorDefaultText(CourseOrder.defaultColorText());
+                setColorDefaultText(multiCourse() ? `Default (course ${letter} colour)` : CourseOrder.defaultColorText());
                 CourseOrder.setColorChoice(document.getElementById('editMarkColor'), mark.color);
                 document.getElementById('editMarkRounding').value = roundingChoice(mark.rounding);
                 document.getElementById('editMarkComment').value = mark.comment || '';

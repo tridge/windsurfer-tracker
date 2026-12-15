@@ -260,7 +260,7 @@
 </div>
 
 <script src="js/wmm.js?v=b995cae3"></script>
-<script src="js/course-order.js?v=6438e198"></script>
+<script src="js/course-order.js?v=de35f038"></script>
 <script>
     const params = new URLSearchParams(location.search);
     const API_BASE = params.get('api') || location.origin;
@@ -1187,11 +1187,17 @@
 
     loadCourse();
     setInterval(loadCourse, 60000);
-    // the event's mark colour (Event Settings)
-    fetch(`${API_BASE}/api/events`).then(r => r.json()).then(d => {
-        const ev = (d.events || []).find(e => e.eid === EVENT_ID);
-        if (ev && CourseOrder.setMarkColor(ev.mark_color)) { mapCourse = null; renderTargets(); }
-    }).catch(() => { /* orange */ });
+    // the event's mark colour (Event Settings): the map, and the accepted target's swatch
+    // (its colour only: where it is stays as accepted)
+    CourseOrder.watchEventColor(API_BASE, EVENT_ID, () => {
+        mapCourse = null;
+        if (target) {
+            const now = targetsFor(target.letter).find(x => x.key === target.key);
+            if (now) target.color = now.color;
+        }
+        renderTargets();
+        update();
+    });
     setInterval(update, 1000);       // fix and compass ages
     applyMode();
     // fetched early, so map mode works later without a connection (tiles aside)

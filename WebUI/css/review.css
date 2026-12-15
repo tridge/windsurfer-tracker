@@ -1101,7 +1101,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-
 
 .pin-handle {
     border-radius: 50%;
-    background: #f97316;
+    background: transparent;        /* a ring: the pin's own colour shows through */
     border: 2px solid #fff;
     box-shadow: 0 0 0 2px #9a3412;
     cursor: move;
