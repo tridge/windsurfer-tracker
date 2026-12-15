@@ -608,7 +608,7 @@ const CourseOrder = (() => {
         if (!pt || !pt.pin) return false;
         const old = pt.pin, atStart = which === 'F' && finishAtStart(course), base = atStart ? course.start : pt;
         const d = metresNE(base, pos), len = Math.hypot(d.north, d.east);
-        const pin = { dist: Math.max(1, Math.min(MAX_PIN_M, Math.round(len * 10) / 10)), side: 'left' };
+        const pin = { side: 'left' };
         if (old.color !== undefined) pin.color = old.color;
         pt.pin = pin;
         // the line is square (plus skew) to the bearing from its middle to the neighbour, or
@@ -623,18 +623,26 @@ const CourseOrder = (() => {
                 if (Math.hypot(f.north, f.east) > 0.5) ref = Math.atan2(f.east, f.north);
             }
         }
+        let a = 0;
         if (ref !== null) {
             // angle from the left-square direction (bearing ref - 90°), clockwise +
-            let a = (Math.atan2(d.east, d.north) - ref) / rad + 90;
+            a = (Math.atan2(d.east, d.north) - ref) / rad + 90;
             a = ((a + 540) % 360) - 180;
             if (Math.abs(a) > 90) { pin.side = 'right'; a = ((a + 360) % 360) - 180; }
-            const sk = Math.round(a * 10) / 10;
-            if (sk) pin.skew = sk;
         }
-        const now = pinLine(course, which);
-        const miss = now ? Math.hypot(metresNE(now.pin, pos).north, metresNE(now.pin, pos).east) : Infinity;
+        // to 0.1 m and 0.1°, or finer where that misses (a line nearly unsolvable for its leg)
+        const tol = Math.max(0.5, len * 0.01);
+        let miss = Infinity;
+        for (const k of [10, 1000]) {
+            pin.dist = Math.max(1 / k, Math.min(MAX_PIN_M, Math.round(len * k) / k));
+            const sk = Math.round(a * k) / k;
+            if (sk) pin.skew = sk; else delete pin.skew;
+            const now = pinLine(course, which);
+            miss = now ? Math.hypot(metresNE(now.pin, pos).north, metresNE(now.pin, pos).east) : Infinity;
+            if (miss <= tol) break;
+        }
         if (keepMark && old.mark !== undefined) pt.pin.mark = old.mark;
-        return miss <= Math.max(0.5, len * 0.01) ? 'exact' : 'approx';
+        return miss <= tol ? 'exact' : 'approx';
     }
     // why a course's pins that are marks can't make lines (a mark on top of the line's
     // other end), or ''
@@ -1336,8 +1344,6 @@ const CourseOrder = (() => {
         for (const [w, p] of [['start', j.start], ['finish', j.finish]])
             if (p.pin && p.pin.mark !== undefined) {
                 if (p.pin.mark > nm) throw new Error(`${prefix}${w} pin is a mark that doesn't exist`);
-                const base = w === 'finish' && p.atStart === true ? j.start : p, m = j.marks[p.pin.mark - 1];
-                if (distanceKm(base, m) * 1000 <= 0.5) throw new Error(`${prefix}${w} pin is a mark on top of the ${w} line's other end`);
             }
         if (j.order !== undefined && typeof j.order !== 'string') throw new Error(`invalid ${prefix}order`);
     }

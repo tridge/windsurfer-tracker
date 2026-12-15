@@ -1597,7 +1597,7 @@
     <script src="js/utils.js?v=1b6d5619"></script>
     <script src="js/modal.js?v=3260ad1a"></script>
     <script src="js/map-utils.js?v=4c62e6e7"></script>
-    <script src="js/course-order.js?v=a3b3c1ac"></script>
+    <script src="js/course-order.js?v=5f69064f"></script>
     <script src="js/wmm.js?v=b995cae3"></script>
     <script src="js/wind.js?v=53ed53ca"></script>
     <script src="js/wind-graph.js?v=af09b227"></script>
@@ -3191,6 +3191,8 @@
                 const moved = markIndex === 'start' || markIndex === 'finish'
                     ? CourseOrder.deleteEnd(cd, markIndex) : cd.marks ? CourseOrder.deleteMark(cd, markIndex + 1) : [];
                 if (moved.length) alert(`The ${moved.join(' and ')} pin couldn't stay exactly where the mark was: check the line`);
+                const clash = CourseOrder.pinClash(courseData);
+                if (clash) alert(`${clash}, so that line can't be drawn: move one of them`);
             }
 
             // Save to server

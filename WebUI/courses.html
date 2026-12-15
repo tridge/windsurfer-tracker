@@ -995,7 +995,7 @@
 
     <script src="js/map-utils.js?v=4c62e6e7"></script>
     <script src="js/wmm.js?v=b995cae3"></script>
-    <script src="js/course-order.js?v=a3b3c1ac"></script>
+    <script src="js/course-order.js?v=5f69064f"></script>
     <script src="js/course-time.js?v=d7202d30"></script>
     <script src="js/zip.js?v=3ef60fa5"></script>
     <script src="js/wind.js?v=53ed53ca"></script>
@@ -2350,6 +2350,9 @@
         // Saves are queued so the server applies them in order, and until confirmed the
         // saved data stands in for the course in reloads (so a reselect shows it).
         async function saveCourse(name, data, query = '') {
+            // e.g. Transform shrinking a line, or a moved start pin, onto a pin mark
+            const clash = CourseOrder.pinClash(data);
+            if (clash) alert(`${clash}, so that line can't be drawn: move one of them`);
             const r = await queueSave(name, data, true, query);
             if (r.error) alert(r.error);
             await reloadAndReselect();
