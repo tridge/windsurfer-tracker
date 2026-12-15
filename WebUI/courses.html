@@ -3582,7 +3582,9 @@
 
         function showTransform() {
             if (importBusy()) return;
-            if (!selectedCourseName || !courseData || coursePoints(courseData).length === 0) {
+            // course A may be empty with marks on B
+            if (!selectedCourseName || !courseData ||
+                !CourseOrder.subCourses(courseData).some(x => coursePoints(x.course).length)) {
                 alert('No course selected');
                 return;
             }

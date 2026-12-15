@@ -344,7 +344,10 @@
                 const r = await fetch(`${EVENT_API}/course`, { cache: 'no-cache', signal: ac && ac.signal });
                 if (!r.ok) throw new Error(`HTTP ${r.status}`);
                 const j = await r.json();
-                if (j && j.start) { c = j; ts = j.updated; }
+                // no live course is {"course": null}; a course file has points on some letter
+                // (course A may have no start, or be empty, with B complete)
+                const has = x => x && (x.start || x.finish || (Array.isArray(x.marks) && x.marks.length));
+                if (j && typeof j === 'object' && CourseOrder.subCourses(j).some(x => has(x.course))) { c = j; ts = j.updated; }
             }
             lastFetchOk = Date.now();
             courseMissing = missing;
@@ -444,7 +447,7 @@
                 letter = letters.includes(l) ? l : letters[0];
                 target = null;
                 pending = { kind: 'link', text: `The mark in this link (${esc(w.sub && letters.length > 1 ? w.sub + ' ' : '')}${esc(w.mark || '')}) isn't in the course now. Choose a mark to lay.` };
-            } else { linkWanted = null; letter = letters[0]; accept(firstOf(letter)); }
+            } else { linkWanted = null; letter = letters.find(firstOf) || letters[0]; accept(firstOf(letter)); }
         } else if (linkWanted) {
             letter = 'A';
         } else if (target) {

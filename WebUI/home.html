@@ -221,8 +221,10 @@ async function autoAdmin() {
     if (res === 'ok' && gen === adminGen) showAdmin(true);
 }
 
+// a page of this event; an api= override (pages pointed at another server) is passed on
 function link(page, icon, label, sub, cls) {
-    return h('a', { href: EventId.href(page), class: cls || null }, h('span', { class: 'icon' }, icon),
+    const api = new URLSearchParams(location.search).get('api');
+    return h('a', { href: EventId.href(page, api ? { api } : null), class: cls || null }, h('span', { class: 'icon' }, icon),
              h('span', {}, label, sub ? h('span', { class: 'sub' }, sub) : null));
 }
 
