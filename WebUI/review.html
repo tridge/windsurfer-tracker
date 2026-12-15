@@ -454,7 +454,7 @@
     <script src="js/utils.js?v=1b6d5619"></script>
     <script src="js/modal.js?v=3260ad1a"></script>
     <script src="js/map-utils.js?v=4c62e6e7"></script>
-    <script src="js/course-order.js?v=c5f7cd95"></script>
+    <script src="js/course-order.js?v=a3b3c1ac"></script>
     <script src="js/zip.js?v=3ef60fa5"></script>
     <script src="js/export.js?v=f5f21f02"></script>
     <script src="js/battery_cal.js?v=a78de02a"></script>
@@ -955,6 +955,8 @@
         async function saveMarkEdit() {
             const ed = markEdit, { si } = selectedSublogIndex();
             if (markSaving || !ed || si < 0 || !isSameRace(ed.race, selectedRace())) return;
+            const clash = CourseOrder.pinClash(ed.course);
+            if (clash) { alert(`${clash}: move it before saving`); return; }
             CourseOrder.syncFinish(ed.course);
             const r = ed.race, sent = JSON.stringify(ed.course), btn = document.getElementById('mark-edit-save');
             markSaving = true;

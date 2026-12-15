@@ -1597,7 +1597,7 @@
     <script src="js/utils.js?v=1b6d5619"></script>
     <script src="js/modal.js?v=3260ad1a"></script>
     <script src="js/map-utils.js?v=4c62e6e7"></script>
-    <script src="js/course-order.js?v=c5f7cd95"></script>
+    <script src="js/course-order.js?v=a3b3c1ac"></script>
     <script src="js/wmm.js?v=b995cae3"></script>
     <script src="js/wind.js?v=53ed53ca"></script>
     <script src="js/wind-graph.js?v=af09b227"></script>
@@ -3352,6 +3352,8 @@
                 cd.marks[movingMarkIndex].lat = latlng.lat;
                 cd.marks[movingMarkIndex].lon = latlng.lng;
             }
+            const clash = CourseOrder.pinClash(candidate);
+            if (clash) { cancelMoveMark(); alert(`${clash}: not moved`); return; }
 
             // Save to server
             try {

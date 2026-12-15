@@ -995,7 +995,7 @@
 
     <script src="js/map-utils.js?v=4c62e6e7"></script>
     <script src="js/wmm.js?v=b995cae3"></script>
-    <script src="js/course-order.js?v=c5f7cd95"></script>
+    <script src="js/course-order.js?v=a3b3c1ac"></script>
     <script src="js/course-time.js?v=d7202d30"></script>
     <script src="js/zip.js?v=3ef60fa5"></script>
     <script src="js/wind.js?v=53ed53ca"></script>
@@ -3084,14 +3084,17 @@
 
             if (editingMarkIndex === 'start' || editingMarkIndex === 'finish') {
                 const pt = cd[editingMarkIndex];
-                if (comment) { pt.comment = comment; } else { delete pt.comment; }
                 const pinMark = parseInt(document.getElementById('editPinMark').value, 10);
-                if (document.getElementById('editPinEnabled').checked && pinMark >= 1 && cd.marks && pinMark <= cd.marks.length) {
+                const usePinMark = document.getElementById('editPinEnabled').checked && pinMark >= 1 && cd.marks && pinMark <= cd.marks.length;
+                if (usePinMark) {      // checked before anything changes: the dialog stays open
                     const base = editingMarkIndex === 'finish' && cd.start && document.getElementById('editFinishAtStart').checked ? cd.start : pt;
                     if (CourseOrder.distanceKm(base, cd.marks[pinMark - 1]) * 1000 <= 0.5) {
                         alert(`Mark ${CourseOrder.markLabel(cd, pinMark)} is on top of the ${editingMarkIndex === 'start' ? 'start' : 'finish'} mark: move one first`);
                         return;
                     }
+                }
+                if (comment) { pt.comment = comment; } else { delete pt.comment; }
+                if (usePinMark) {
                     pt.pin = { mark: pinMark };       // dist/side/skew filled in to match when saved
                 } else if (document.getElementById('editPinEnabled').checked) {
                     const dist = parseFloat(document.getElementById('editPinDist').value);
@@ -3307,7 +3310,10 @@
             }
             const pt = cd && (index === -1 ? cd.start : index === 'finish' ? cd.finish : cd.marks && cd.marks[index]);
             if (!pt) return;
+            const was = { lat: pt.lat, lon: pt.lon };
             pt.lat = latlng.lat; pt.lon = latlng.lng;
+            const clash = CourseOrder.pinClash(cd);
+            if (clash) { pt.lat = was.lat; pt.lon = was.lon; alert(`${clash}: not moved`); return; }
             await saveSelectedCourse();
         }
 

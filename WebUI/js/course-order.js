@@ -602,33 +602,52 @@ const CourseOrder = (() => {
     }
 
     // Put the pin of a start/finish line at pos as dist/side/skew; keepMark: keep pin.mark
-    // too. 'exact', or 'approx' when the line, laid from its leg, can't reach pos: then
-    // square-ish to the bearing from the mark to the next point (or the previous, finish).
+    // too. 'exact', or 'approx' when the line, laid from its leg, doesn't reach pos.
     function pinToPoint(course, which, pos, keepMark) {
         const pt = which === 'S' ? course.start : course.finish;
         if (!pt || !pt.pin) return false;
-        const old = pt.pin, base = which === 'F' && finishAtStart(course) ? course.start : pt;
-        const d = metresNE(base, pos);
-        const pin = { dist: Math.max(1, Math.min(MAX_PIN_M, Math.round(Math.hypot(d.north, d.east) * 10) / 10)), side: 'left' };
+        const old = pt.pin, atStart = which === 'F' && finishAtStart(course), base = atStart ? course.start : pt;
+        const d = metresNE(base, pos), len = Math.hypot(d.north, d.east);
+        const pin = { dist: Math.max(1, Math.min(MAX_PIN_M, Math.round(len * 10) / 10)), side: 'left' };
         if (old.color !== undefined) pin.color = old.color;
         pt.pin = pin;
-        let res = 'approx';
-        if (pinLine(course, which) && movePinTo(course, which, { lat: pos.lat, lon: pos.lon }, { keepMark: true, noSnap: true }))
-            res = 'exact';
+        // the line is square (plus skew) to the bearing from its middle to the neighbour, or
+        // (from the start boat) turned from the start line's facing
+        let ref = null;
+        if (atStart) ref = startLineFacing(course);
         else {
             const nb = neighbour(course, which, base);
-            const f = nb ? metresNE(base, nb) : null;
-            if (f && Math.hypot(f.north, f.east) > 0.5) {
-                // angle from the left-square direction (as movePinTo)
-                let a = (Math.atan2(d.east, d.north) - Math.atan2(-f.north, f.east)) / rad;
-                a = ((a + 540) % 360) - 180;
-                if (Math.abs(a) > 90) { pin.side = 'right'; a = ((a + 360) % 360) - 180; }
-                const sk = Math.round(a * 10) / 10;
-                if (sk) pin.skew = sk;
+            if (nb) {
+                const mid = { lat: (base.lat + pos.lat) / 2, lon: (base.lon + unwrapLon(pos.lon, base.lon)) / 2 };
+                const f = metresNE(mid, nb);
+                if (Math.hypot(f.north, f.east) > 0.5) ref = Math.atan2(f.east, f.north);
             }
         }
+        if (ref !== null) {
+            // angle from the left-square direction (bearing ref - 90°), clockwise +
+            let a = (Math.atan2(d.east, d.north) - ref) / rad + 90;
+            a = ((a + 540) % 360) - 180;
+            if (Math.abs(a) > 90) { pin.side = 'right'; a = ((a + 360) % 360) - 180; }
+            const sk = Math.round(a * 10) / 10;
+            if (sk) pin.skew = sk;
+        }
+        const now = pinLine(course, which);
+        const miss = now ? Math.hypot(metresNE(now.pin, pos).north, metresNE(now.pin, pos).east) : Infinity;
         if (keepMark && old.mark !== undefined) pt.pin.mark = old.mark;
-        return res;
+        return miss <= Math.max(0.5, len * 0.01) ? 'exact' : 'approx';
+    }
+    // why a course's pins that are marks can't make lines (a mark on top of the line's
+    // other end), or ''
+    function pinClash(course) {
+        for (const sc of subCourses(course))
+            for (const w of ['S', 'F']) {
+                const c = sc.course, n = pinMarkNum(c, w);
+                if (!n) continue;
+                const base = w === 'S' || finishAtStart(c) ? c.start : c.finish;
+                if (distanceKm(base, c.marks[n - 1]) * 1000 <= 0.5)
+                    return `Mark ${markLabel(c, n)} would be on top of the ${w === 'S' ? 'start' : 'finish'} mark it makes a line with`;
+            }
+        return '';
     }
     // Keep the pins that are marks pointing at them when marks are renumbered:
     // fn(old 1-based number) -> new number, or 0 for a mark going away. Returns fix(),
@@ -1497,7 +1516,7 @@ const CourseOrder = (() => {
 
     return {
         parse, format, keys, parseOrders, formatOrders, orderList, orderNames, resolveOrder, forRoute, routeName, orderButtons, sequence, lengthKm, incomingLegs, incomingLegsHtml, autoSide, markSide, sideName, isBoth, insertMark, deleteMark,
-        pinLine, pinLayers, pinText, movePinTo, pinMarkNum, hasPin, deleteEnd, startRounds, finishAtStart, finishPoint, syncFinish, splitLeg, escHtml, commentHtml, safeColor, distanceKm, bearingDeg,
+        pinLine, pinLayers, pinText, movePinTo, pinMarkNum, hasPin, deleteEnd, pinClash, startRounds, finishAtStart, finishPoint, syncFinish, splitLeg, escHtml, commentHtml, safeColor, distanceKm, bearingDeg,
         darkenColor, startIcon, markIcon, finishIcon, checkCourse, setColorChoice, MAX_INFO,
         MAX_COURSES, COURSE_COLORS, letterOf, subCourses, subCourse, courseCount, hasContent, plainCourse, removeCourse, markName, markLabel, markNames, labelError, LABEL_MAX,
         setLabelOptions: o => Object.assign(labelOpts, o),
