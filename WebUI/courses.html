@@ -3541,6 +3541,7 @@
         // Returns null if the result leaves the valid latitude range.
         function transformCourse(course, rotDeg, northM, eastM, scalePct, pivotWhich) {
             const out = JSON.parse(JSON.stringify(course));
+            if (coursePoints(course).length === 0) return out;     // an empty course has nothing to move
             const pivot = transformPivot(course, pivotWhich);
             const rad = Math.PI / 180;
             const cos0 = Math.cos(pivot.lat * rad);
@@ -3780,23 +3781,27 @@
         // Rotate (and grow/shrink) about the start boat, e.g. for a wind shift during racing.
         // Remembered on this device; a course without a start turns about its centre.
         function tfAroundStartChanged() {
-            localStorage.setItem('coursesTfAroundStart', tfAroundStart() ? '1' : '0');
             updateTransformPreview();
+            try { localStorage.setItem('coursesTfAroundStart', tfAroundStart() ? '1' : '0'); } catch (e) { }
         }
 
-        function tfUpdateAroundStart() {
+        function tfAroundStartPref() {
+            try { return localStorage.getItem('coursesTfAroundStart') === '1'; } catch (e) { return false; }
+        }
+
+        // without a start the box is shown unticked and off; the tick comes back for a course with one
+        function tfUpdateAroundStart(want) {
             const c = tfSession ? CourseOrder.subCourse(tfResized(), tfSession.target) : null;
-            const has = !!(c && c.start);
-            document.getElementById('tfAroundStart').disabled = !has;
+            const has = !!(c && c.start), box = document.getElementById('tfAroundStart');
+            box.disabled = !has;
+            box.checked = has && want;
             document.getElementById('tfAroundStartLabel').title = has
                 ? 'Turn the course about its start boat instead of its centre'
                 : 'This course has no start: it turns about its centre';
         }
 
         function tfSetFields(p) {
-            document.getElementById('tfAroundStart').checked = p ? p.pivot === 'start'
-                : localStorage.getItem('coursesTfAroundStart') === '1';
-            tfUpdateAroundStart();
+            tfUpdateAroundStart(p ? p.pivot === 'start' : tfAroundStartPref());
             p = p || { rot: 0, north: 0, east: 0, scale: 100 };
             ['tfRotate', 'tfRotateSlider'].forEach(id => document.getElementById(id).value = p.rot);
             document.getElementById('tfNorth').value = p.north;
