@@ -38,7 +38,7 @@
     .drop.open { display: block; }
     .drop li { padding: 9px 16px; cursor: pointer; }
     .drop li[aria-selected="true"] { background: #e3edf7; }
-    .drop .n { font-weight: 600; }
+    .drop .n { font-weight: 600; overflow-wrap: anywhere; }
     .drop .s { font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .drop mark { background: #fdebd0; color: inherit; border-radius: 2px; }
     .drop .none { color: var(--muted); cursor: default; }
@@ -49,11 +49,13 @@
     h2 .sp { flex: 1; }
     .small-btn { font-size: 13px; font-weight: 500; border: 1px solid var(--line); background: #fff; border-radius: 16px;
                  padding: 5px 12px; cursor: pointer; color: var(--ink); }
+    .small-btn:disabled { opacity: 0.6; cursor: default; }
     .small-btn.on { background: var(--brand2); border-color: var(--brand2); color: #fff; }
 
     .recent { display: flex; gap: 8px; flex-wrap: wrap; }
     .recent a { background: #fff; border-radius: 20px; padding: 8px 14px; text-decoration: none; color: var(--ink);
-                font-weight: 600; box-shadow: 0 1px 3px rgba(0,0,0,0.1); font-size: 15px; }
+                font-weight: 600; box-shadow: 0 1px 3px rgba(0,0,0,0.1); font-size: 15px;
+                max-width: 100%; overflow-wrap: anywhere; }
     .recent a:hover { background: #e3edf7; }
 
     .group { margin-bottom: 14px; }
@@ -64,7 +66,7 @@
     .row:first-child { border-top: none; }
     .row:hover { background: #f3f7fb; }
     .row .main { flex: 1; min-width: 0; }
-    .row .n { font-weight: 600; font-size: 16px; }
+    .row .n { font-weight: 600; font-size: 16px; overflow-wrap: anywhere; }
     .row .d { font-size: 14px; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
               overflow: hidden; margin-top: 2px; }
     .row .loc { font-size: 13px; color: var(--muted); margin-top: 3px; }
@@ -137,7 +139,7 @@
 
     <section>
         <h2>Clubs and events <span class="sp"></span>
-            <button class="small-btn" id="nearBtn" type="button" aria-pressed="false">📍 Nearest first</button></h2>
+            <button class="small-btn" id="nearBtn" type="button" aria-pressed="false" disabled>📍 Nearest first</button></h2>
         <div id="events"><div class="msg">Loading events…</div></div>
     </section>
 
@@ -189,11 +191,13 @@
     let near = null;            // {lat, lon} once "Nearest first" is on
 
     // for matching: lower case, accents dropped
-    const fold = s => (s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+    const foldChar = c => c.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+    const fold = s => foldChar(s || '');
     const firstLine = s => (s || '').split('\n')[0].trim();
     // the country (or state) from "Town, Country"
     const region = e => { const p = (e.home_location || '').split(','); return p.length > 1 ? p.pop().trim() : 'Elsewhere'; };
-    const href = e => EventId.eventHref(e.eid, 'home.html');
+    // (worked out once per event when loaded: eventHref looks through every slug)
+    const href = e => e._href || (e._href = EventId.eventHref(e.eid, 'home.html'));
 
     function km(a, b) {
         const r = Math.PI / 180, dLat = (b.lat - a.lat) * r, dLon = (b.lon - a.lon) * r;
@@ -259,17 +263,36 @@
         box.innerHTML = order.map(g => `<div class="group"><h3>${escapeHtml(g)}</h3>
             <div class="list">${groups.get(g).map(row).join('')}</div></div>`).join('');
     }
-    document.getElementById('nearBtn').addEventListener('click', ev => {
-        const btn = ev.currentTarget;
-        if (near) { near = null; btn.classList.remove('on'); btn.setAttribute('aria-pressed', 'false'); drawList(); return; }
-        if (!navigator.geolocation) { alert('Your browser can\'t give a location'); return; }
-        btn.textContent = '📍 Finding you…';
-        navigator.geolocation.getCurrentPosition(p => {
-            near = { lat: p.coords.latitude, lon: p.coords.longitude };
-            btn.textContent = '📍 Nearest first'; btn.classList.add('on'); btn.setAttribute('aria-pressed', 'true');
+    const nearBtn = document.getElementById('nearBtn');
+    let locating = 0;           // the current location request (0: none)
+    function nearState(text, on) {
+        nearBtn.textContent = text;
+        nearBtn.classList.toggle('on', on);
+        nearBtn.setAttribute('aria-pressed', String(on));
+        nearBtn.disabled = !events.length;
+    }
+    nearBtn.addEventListener('click', () => {
+        if (near || locating) {         // off (or stop waiting for the location)
+            near = null; locating = 0;
+            nearState('📍 Nearest first', false);
             drawList();
-        }, () => { btn.textContent = '📍 Nearest first'; alert('Couldn\'t get your location'); },
-           { maximumAge: 600000, timeout: 15000 });
+            return;
+        }
+        if (!navigator.geolocation) { alert('Your browser can\'t give a location'); return; }
+        const id = locating = Date.now();
+        nearState('📍 Finding you… (tap to stop)', false);
+        navigator.geolocation.getCurrentPosition(p => {
+            if (locating !== id || !events.length) return;
+            locating = 0;
+            near = { lat: p.coords.latitude, lon: p.coords.longitude };
+            nearState('📍 Nearest first', true);
+            drawList();
+        }, () => {
+            if (locating !== id) return;
+            locating = 0;
+            nearState('📍 Nearest first', false);
+            alert('Couldn\'t get your location');
+        }, { maximumAge: 600000, timeout: 15000 });
     });
 
     // ---- search: incremental, every word must match, best matches first ----
@@ -288,34 +311,42 @@
         }
         return s + (e.priority > 0 ? 5 : 0);
     }
-    // the words in a text highlighted (escaped)
+    // the words in a text highlighted (escaped): matched in the folded text, each folded
+    // character knowing which original character it came from
     function mark(text, words) {
-        const f = fold(text);
-        const hit = new Array(text.length).fill(false);
+        const chars = [...text];
+        let f = '';
+        const from = [];
+        chars.forEach((c, k) => { const x = foldChar(c); f += x; for (let n = 0; n < x.length; n++) from.push(k); });
+        const hit = new Array(chars.length).fill(false);
         for (const w of words) {
             for (let i = f.indexOf(w); w && i >= 0; i = f.indexOf(w, i + 1))
-                for (let j = i; j < i + w.length; j++) hit[j] = true;
+                for (let j = i; j < i + w.length; j++) hit[from[j]] = true;
         }
-        // (folding keeps the length for ordinary text; if not, no highlighting)
-        if (f.length !== text.length) return escapeHtml(text);
         let out = '', on = false;
-        for (let i = 0; i < text.length; i++) {
-            if (hit[i] !== on) { out += on ? '</mark>' : '<mark>'; on = hit[i]; }
-            out += escapeHtml(text[i]);
-        }
+        chars.forEach((c, k) => {
+            // (a combining accent stays with its letter)
+            const h = /^[̀-ͯ]$/.test(c) && k ? hit[k - 1] : hit[k];
+            if (h !== on) { out += on ? '</mark>' : '<mark>'; on = h; }
+            out += escapeHtml(c);
+        });
         return out + (on ? '</mark>' : '');
     }
+    let dropAll = false;        // the open list is everything (▾), not the matches
+    const isOpen = () => drop.classList.contains('open');
     function openDrop(all) {
-        const words = fold(q.value).split(/\s+/).filter(Boolean);
-        if (all || !words.length) shown = [...events].sort((a, b) => b.priority - a.priority || a.name.localeCompare(b.name));
+        dropAll = all;
+        const words = all ? [] : fold(q.value).split(/\s+/).filter(Boolean);
+        if (!words.length) shown = [...events].sort((a, b) => (b.priority || 0) - (a.priority || 0) || a.name.localeCompare(b.name));
         else shown = events.map(e => [score(e, words), e]).filter(x => x[0] >= 0)
                            .sort((a, b) => b[0] - a[0] || a[1].name.localeCompare(b[1].name)).map(x => x[1]);
         active = shown.length && words.length ? 0 : -1;
         drop.innerHTML = shown.length ? shown.map((e, i) => {
             const sub = [e.home_location, firstLine(e.description)].filter(Boolean).join(' · ');
-            return `<li role="option" id="opt${i}" data-i="${i}" aria-selected="${i === active}">
+            return `<li role="option" id="opt${i}" data-i="${i}" aria-selected="false">
                 <div class="n">${mark(e.name, words)}</div><div class="s">${mark(sub, words)}</div></li>`;
-        }).join('') : '<li class="none" role="option" aria-disabled="true">No matching club or event</li>';
+        }).join('') : `<li class="none" role="option" aria-disabled="true">${
+            events.length ? 'No matching club or event' : 'Loading events…'}</li>`;
         drop.classList.add('open');
         q.setAttribute('aria-expanded', 'true');
         setActive(active);
@@ -324,22 +355,28 @@
         drop.classList.remove('open');
         q.setAttribute('aria-expanded', 'false');
         q.removeAttribute('aria-activedescendant');
+        shown = []; active = -1;
     }
     function setActive(i) {
+        const old = document.getElementById('opt' + active);
+        if (old) old.setAttribute('aria-selected', 'false');
         active = i;
-        drop.querySelectorAll('li[data-i]').forEach(li => li.setAttribute('aria-selected', String(+li.dataset.i === i)));
         const li = i >= 0 && document.getElementById('opt' + i);
-        if (li) { q.setAttribute('aria-activedescendant', li.id); li.scrollIntoView({ block: 'nearest' }); }
-        else q.removeAttribute('aria-activedescendant');
+        if (li) {
+            li.setAttribute('aria-selected', 'true');
+            q.setAttribute('aria-activedescendant', li.id);
+            li.scrollIntoView({ block: 'nearest' });
+        } else q.removeAttribute('aria-activedescendant');
     }
     function go(e) {
         remember(e.eid);
         location.href = href(e);
     }
     q.addEventListener('input', () => openDrop(false));
-    q.addEventListener('focus', () => { if (q.value) openDrop(false); });
+    q.addEventListener('focus', () => { if (q.value && !isOpen()) openDrop(false); });
     q.addEventListener('keydown', e => {
-        const open = drop.classList.contains('open');
+        if (e.isComposing || e.keyCode === 229) return;     // (typing with an input method)
+        const open = isOpen();
         if (e.key === 'ArrowDown') {
             e.preventDefault();
             if (!open) openDrop(!q.value);
@@ -348,18 +385,26 @@
             e.preventDefault();
             if (open && shown.length) setActive(Math.max(active - 1, 0));
         } else if (e.key === 'Enter') {
+            // the highlighted one, only from the open list
             if (open && shown[active]) { e.preventDefault(); go(shown[active]); }
-            else if (shown.length === 1) { e.preventDefault(); go(shown[0]); }
         } else if (e.key === 'Escape') {
             if (open) { e.preventDefault(); closeDrop(); }
             else if (q.value) { q.value = ''; }
         }
     });
-    document.getElementById('dropBtn').addEventListener('click', () => {
-        if (drop.classList.contains('open')) closeDrop();
-        else { openDrop(true); q.focus(); }
+    const dropBtn = document.getElementById('dropBtn');
+    dropBtn.addEventListener('click', () => {
+        if (isOpen() && dropAll) { closeDrop(); return; }
+        q.focus();                      // (first: its focus handler opens the matches)
+        openDrop(true);
     });
-    drop.addEventListener('mousedown', e => e.preventDefault());       // keep the focus in the box
+    // keep the focus in the box
+    dropBtn.addEventListener('mousedown', e => e.preventDefault());
+    drop.addEventListener('mousedown', e => e.preventDefault());
+    // focus going elsewhere (Tab) closes the list
+    document.querySelector('.search').addEventListener('focusout', e => {
+        if (!e.relatedTarget || !e.currentTarget.contains(e.relatedTarget)) closeDrop();
+    });
     drop.addEventListener('click', e => {
         const li = e.target.closest('li[data-i]');
         if (li) go(shown[+li.dataset.i]);
@@ -378,9 +423,11 @@
             events = (await r.json()).events || [];
             // featured first, then by name
             events.sort((a, b) => (b.priority || 0) - (a.priority || 0) || a.name.localeCompare(b.name));
+            events.forEach(href);
             drawList();
             drawRecent();
-            if (q.value) openDrop(false);
+            nearState(nearBtn.textContent, !!near);
+            if (isOpen()) openDrop(dropAll);        // (an open list, as it was)
         } catch (e) {
             box.innerHTML = `<div class="msg">Couldn't load the events (${escapeHtml(e.message)}).
                 <button class="small-btn" id="retry" type="button">Retry</button></div>`;
@@ -388,6 +435,8 @@
         }
     }
     load();
+    // back to the page from the browser's cache: what was visited since
+    window.addEventListener('pageshow', e => { if (e.persisted && events.length) drawRecent(); });
 })();
 </script>
 </body>
