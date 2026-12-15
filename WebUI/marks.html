@@ -425,8 +425,9 @@
         if (linkWanted && file) {
             // the link's mark: kept (and left in the URL) until it resolves or the crew picks one
             const w = linkWanted;
-            // no course in the link: the first with something to lay (A may be empty)
-            const l = w.sub ? w.sub.toUpperCase() : letters.find(firstOf) || 'A';
+            // a plain link (no course or mark): the first course with something to lay (A may be
+            // empty); a mark without a course is one of A's (a link made for a single-course file)
+            const l = w.sub ? w.sub.toUpperCase() : w.mark ? 'A' : letters.find(firstOf) || 'A';
             const t = letters.includes(l) ? (w.mark ? targetsFor(l).find(x => x.key === w.mark) : firstOf(l)) : null;
             const was = sessionGet();   // accepted earlier in this tab (before a reload)
             if (t && was && was.letter === t.letter && was.key === t.key && !sameTarget(t, { ...t, pt: was.pt })) {
