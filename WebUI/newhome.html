@@ -1,0 +1,394 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Windsurfer Tracker</title>
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<style>
+    * { box-sizing: border-box; }
+    :root { --ink: #1f2d3a; --muted: #5d6d7e; --line: #d9e1e8; --bg: #eef2f6; --brand: #1e40af; --brand2: #2e86c1; }
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; margin: 0;
+           background: var(--bg); color: var(--ink); }
+    a { color: var(--brand); }
+
+    /* top: name, the short description and the event search */
+    .top { background: linear-gradient(135deg, #1e40af 0%, #2563eb 55%, #0891b2 100%); color: #fff;
+           padding: 14px 16px 30px; }
+    .bar { max-width: 960px; margin: 0 auto; display: flex; align-items: center; gap: 10px; }
+    .bar img { width: 34px; height: 34px; filter: brightness(0) invert(1); }
+    .bar .name { font-weight: 700; font-size: 18px; flex: 1; }
+    .bar nav { display: flex; gap: 4px; flex-wrap: wrap; justify-content: flex-end; }
+    .bar nav a { color: #fff; text-decoration: none; font-size: 14px; padding: 6px 10px; border-radius: 6px; }
+    .bar nav a:hover { background: rgba(255,255,255,0.15); }
+    .hero { max-width: 720px; margin: 26px auto 0; text-align: center; }
+    .hero h1 { font-size: 30px; margin: 0 0 10px; line-height: 1.2; }
+    .hero p { margin: 0 auto; max-width: 620px; font-size: 16px; line-height: 1.5; opacity: 0.92; }
+
+    .search { position: relative; max-width: 560px; margin: 22px auto 0; text-align: left; }
+    .search .box { display: flex; background: #fff; border-radius: 12px; box-shadow: 0 4px 18px rgba(0,0,0,0.25); }
+    .search input { flex: 1; min-width: 0; border: none; background: none; font-size: 18px; padding: 15px 16px;
+                    color: var(--ink); outline: none; }
+    .search .toggle { border: none; background: none; font-size: 18px; padding: 0 16px; cursor: pointer; color: var(--muted);
+                      border-left: 1px solid var(--line); }
+    .search .box:focus-within { outline: 3px solid rgba(255,255,255,0.6); outline-offset: 2px; }
+    .drop { position: absolute; left: 0; right: 0; top: calc(100% + 6px); background: #fff; color: var(--ink);
+            border-radius: 12px; box-shadow: 0 8px 28px rgba(0,0,0,0.28); max-height: min(60vh, 440px);
+            overflow-y: auto; list-style: none; margin: 0; padding: 6px 0; display: none; z-index: 20; }
+    .drop.open { display: block; }
+    .drop li { padding: 9px 16px; cursor: pointer; }
+    .drop li[aria-selected="true"] { background: #e3edf7; }
+    .drop .n { font-weight: 600; }
+    .drop .s { font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .drop mark { background: #fdebd0; color: inherit; border-radius: 2px; }
+    .drop .none { color: var(--muted); cursor: default; }
+
+    main { max-width: 960px; margin: 0 auto; padding: 0 16px 30px; }
+    section { margin-top: 26px; }
+    h2 { font-size: 18px; margin: 0 0 10px; display: flex; align-items: center; gap: 10px; }
+    h2 .sp { flex: 1; }
+    .small-btn { font-size: 13px; font-weight: 500; border: 1px solid var(--line); background: #fff; border-radius: 16px;
+                 padding: 5px 12px; cursor: pointer; color: var(--ink); }
+    .small-btn.on { background: var(--brand2); border-color: var(--brand2); color: #fff; }
+
+    .recent { display: flex; gap: 8px; flex-wrap: wrap; }
+    .recent a { background: #fff; border-radius: 20px; padding: 8px 14px; text-decoration: none; color: var(--ink);
+                font-weight: 600; box-shadow: 0 1px 3px rgba(0,0,0,0.1); font-size: 15px; }
+    .recent a:hover { background: #e3edf7; }
+
+    .group { margin-bottom: 14px; }
+    .group h3 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); margin: 0 0 6px 4px; }
+    .list { background: #fff; border-radius: 12px; box-shadow: 0 1px 3px rgba(0,0,0,0.1); overflow: hidden; }
+    .row { display: flex; align-items: center; gap: 12px; padding: 12px 16px; text-decoration: none; color: inherit;
+           border-top: 1px solid var(--line); }
+    .row:first-child { border-top: none; }
+    .row:hover { background: #f3f7fb; }
+    .row .main { flex: 1; min-width: 0; }
+    .row .n { font-weight: 600; font-size: 16px; }
+    .row .d { font-size: 14px; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+              overflow: hidden; margin-top: 2px; }
+    .row .loc { font-size: 13px; color: var(--muted); margin-top: 3px; }
+    .row .tags { display: flex; gap: 4px; flex-wrap: wrap; justify-content: flex-end; max-width: 40%; }
+    .tag { font-size: 11px; font-weight: 600; border-radius: 10px; padding: 2px 8px; background: #e8eef4; color: #34495e; white-space: nowrap; }
+    .tag.signon { background: #d5f5e3; color: #1e8449; }
+    .tag.reg { background: #fdebd0; color: #935116; }
+    .tag.feat { background: #dbeafe; color: var(--brand); }
+    .row .go { color: #a0acb8; font-size: 20px; }
+
+    .features { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 10px; }
+    .feature { background: #fff; border-radius: 12px; padding: 14px; box-shadow: 0 1px 3px rgba(0,0,0,0.1); }
+    .feature .i { font-size: 24px; }
+    .feature b { display: block; margin: 4px 0 3px; }
+    .feature span { font-size: 14px; color: var(--muted); line-height: 1.4; }
+
+    .more { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
+    .card { background: #fff; border-radius: 12px; padding: 16px; box-shadow: 0 1px 3px rgba(0,0,0,0.1); }
+    .card p { margin: 6px 0 0; color: var(--muted); font-size: 14px; line-height: 1.45; }
+    .card a.btn { display: inline-block; margin-top: 10px; background: var(--brand2); color: #fff; text-decoration: none;
+                  padding: 8px 14px; border-radius: 8px; font-weight: 600; font-size: 14px; }
+
+    .msg { background: #fff; border-radius: 12px; padding: 24px; text-align: center; color: var(--muted); }
+    footer { text-align: center; font-size: 13px; color: var(--muted); padding: 10px 16px 30px; }
+    footer a { color: var(--muted); margin: 0 6px; }
+
+    @media (max-width: 560px) {
+        .bar nav a.opt { display: none; }
+        .hero h1 { font-size: 24px; }
+        .row .tags { display: none; }
+    }
+</style>
+<script src="slugs.js"></script>
+<script src="js/event-id.js?v=479625f6"></script>
+</head>
+<body>
+<header class="top">
+    <div class="bar">
+        <img src="logo.svg" alt="">
+        <span class="name">Windsurfer Tracker</span>
+        <nav>
+            <a href="install/">Get the App</a>
+            <a class="opt" href="faq.html">FAQ</a>
+            <a class="opt" href="support.html">Support</a>
+            <a href="manage.html">Manage</a>
+        </nav>
+    </div>
+    <div class="hero">
+        <h1>Running sail racing, from sign-on to results</h1>
+        <p>Free tools for clubs and regattas: live GPS tracking of sailors and support boats,
+           safety sign-on and sign-off, registrations, courses and marks, finish recording,
+           results and race replays, with live wind. Find your club or event to get started.</p>
+        <div class="search">
+            <div class="box">
+                <input id="q" type="text" role="combobox" aria-expanded="false" aria-controls="drop"
+                       aria-autocomplete="list" autocomplete="off" spellcheck="false"
+                       placeholder="Find a club or event…" aria-label="Find a club or event">
+                <button class="toggle" id="dropBtn" type="button" aria-label="Show all events" tabindex="-1">▾</button>
+            </div>
+            <ul class="drop" id="drop" role="listbox" aria-label="Events"></ul>
+        </div>
+    </div>
+</header>
+
+<main>
+    <section id="recentSec" hidden>
+        <h2>Recently visited</h2>
+        <div class="recent" id="recent"></div>
+    </section>
+
+    <section>
+        <h2>Clubs and events <span class="sp"></span>
+            <button class="small-btn" id="nearBtn" type="button" aria-pressed="false">📍 Nearest first</button></h2>
+        <div id="events"><div class="msg">Loading events…</div></div>
+    </section>
+
+    <section>
+        <h2>What it does</h2>
+        <div class="features">
+            <div class="feature"><div class="i">🛰️</div><b>Live tracking</b>
+                <span>Sailors, support boats and spectators on a live map, from phones, watches or dedicated trackers.</span></div>
+            <div class="feature"><div class="i">✅</div><b>Sign-on</b>
+                <span>Sailors sign on before going out and off when back, so the club knows who is still on the water.</span></div>
+            <div class="feature"><div class="i">📝</div><b>Registrations</b>
+                <span>Online entry for regattas, with the entry list ready for sign-on and results.</span></div>
+            <div class="feature"><div class="i">🚩</div><b>Courses and marks</b>
+                <span>Lay out marks and courses on the map, share them, and print course sheets.</span></div>
+            <div class="feature"><div class="i">🏁</div><b>Finishes and results</b>
+                <span>Record finishes on a phone at the finish line and publish results.</span></div>
+            <div class="feature"><div class="i">🔁</div><b>Replays and wind</b>
+                <span>Review races afterwards with tracks and speeds, and see live wind from club weather stations.</span></div>
+        </div>
+    </section>
+
+    <section>
+        <h2>Get going</h2>
+        <div class="more">
+            <div class="card"><b>Sailing at an event?</b>
+                <p>Install the app on your phone or watch, choose your event and start tracking.</p>
+                <a class="btn" href="install/">Get the App</a></div>
+            <div class="card"><b>Running a club or event?</b>
+                <p>Ask for an event to be set up for your club, then manage it yourself with your event admin password.</p>
+                <a class="btn" href="support.html">Get in touch</a></div>
+            <div class="card"><b>Tutorials</b>
+                <p>Short videos on tracking, courses, sign-on and the rest.</p>
+                <a class="btn" href="https://www.youtube.com/watch?v=QZPMm17K8f4&amp;list=PL1CVrS7MUzzfsY8tC-mUOwW93bo8-q1js"
+                   target="_blank" rel="noopener">Watch</a></div>
+        </div>
+    </section>
+</main>
+
+<footer>
+    <a href="faq.html">FAQ</a> · <a href="support.html">Support</a> · <a href="manage.html">Event Management</a> ·
+    <a href="privacy.html">Privacy</a> · <a href="https://github.com/tridge/windsurfer-tracker" rel="noopener">GitHub</a>
+</footer>
+
+<script src="js/utils.js?v=1b6d5619"></script>
+<script>
+(() => {
+    const RECENT_KEY = 'recentEvents';
+    let events = [];
+    let near = null;            // {lat, lon} once "Nearest first" is on
+
+    // for matching: lower case, accents dropped
+    const fold = s => (s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+    const firstLine = s => (s || '').split('\n')[0].trim();
+    // the country (or state) from "Town, Country"
+    const region = e => { const p = (e.home_location || '').split(','); return p.length > 1 ? p.pop().trim() : 'Elsewhere'; };
+    const href = e => EventId.eventHref(e.eid, 'home.html');
+
+    function km(a, b) {
+        const r = Math.PI / 180, dLat = (b.lat - a.lat) * r, dLon = (b.lon - a.lon) * r;
+        const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(dLon / 2) ** 2;
+        return 12742 * Math.asin(Math.sqrt(h));
+    }
+    const hasPos = e => typeof e.home_lat === 'number' && typeof e.home_lon === 'number';
+
+    function tags(e) {
+        const t = [];
+        if (e.priority > 0) t.push('<span class="tag feat">Featured</span>');
+        if (e.enable_signon) t.push('<span class="tag signon">Sign-on</span>');
+        if (e.has_registration) t.push('<span class="tag reg">Registration</span>');
+        return t.join('');
+    }
+
+    // ---- recently visited (this browser) ----
+    function recentIds() {
+        try { const v = JSON.parse(localStorage.getItem(RECENT_KEY)); return Array.isArray(v) ? v : []; } catch (e) { return []; }
+    }
+    function remember(eid) {
+        try { localStorage.setItem(RECENT_KEY, JSON.stringify([eid, ...recentIds().filter(x => x !== eid)].slice(0, 6))); }
+        catch (e) { /* private mode */ }
+    }
+    function drawRecent() {
+        const byId = new Map(events.map(e => [e.eid, e]));
+        const list = recentIds().map(id => byId.get(id)).filter(Boolean);
+        document.getElementById('recentSec').hidden = !list.length;
+        document.getElementById('recent').innerHTML = list.map(e =>
+            `<a href="${escapeHtml(href(e))}" data-eid="${e.eid}">${escapeHtml(e.name)}</a>`).join('');
+    }
+    document.addEventListener('click', e => {
+        const a = e.target.closest('a[data-eid]');
+        if (a) remember(Number(a.dataset.eid));
+    });
+
+    // ---- the list: by region, featured first, or nearest first ----
+    function row(e) {
+        const d = firstLine(e.description);
+        const dist = near && hasPos(e) ? ` · ${Math.round(km(near, { lat: e.home_lat, lon: e.home_lon })).toLocaleString()} km` : '';
+        return `<a class="row" href="${escapeHtml(href(e))}" data-eid="${e.eid}">
+            <div class="main"><div class="n">${escapeHtml(e.name)}</div>
+                ${d ? `<div class="d">${escapeHtml(d)}</div>` : ''}
+                <div class="loc">${escapeHtml(e.home_location || '')}${dist}</div></div>
+            <div class="tags">${tags(e)}</div><span class="go">›</span></a>`;
+    }
+    function drawList() {
+        const box = document.getElementById('events');
+        if (!events.length) { box.innerHTML = '<div class="msg">No events yet.</div>'; return; }
+        if (near) {
+            const d = e => hasPos(e) ? km(near, { lat: e.home_lat, lon: e.home_lon }) : Infinity;
+            box.innerHTML = `<div class="list">${[...events].sort((a, b) => d(a) - d(b)).map(row).join('')}</div>`;
+            return;
+        }
+        const groups = new Map();
+        for (const e of events) {
+            const g = region(e);
+            if (!groups.has(g)) groups.set(g, []);
+            groups.get(g).push(e);
+        }
+        // the region with the most events first
+        const order = [...groups.keys()].sort((a, b) => groups.get(b).length - groups.get(a).length || a.localeCompare(b));
+        box.innerHTML = order.map(g => `<div class="group"><h3>${escapeHtml(g)}</h3>
+            <div class="list">${groups.get(g).map(row).join('')}</div></div>`).join('');
+    }
+    document.getElementById('nearBtn').addEventListener('click', ev => {
+        const btn = ev.currentTarget;
+        if (near) { near = null; btn.classList.remove('on'); btn.setAttribute('aria-pressed', 'false'); drawList(); return; }
+        if (!navigator.geolocation) { alert('Your browser can\'t give a location'); return; }
+        btn.textContent = '📍 Finding you…';
+        navigator.geolocation.getCurrentPosition(p => {
+            near = { lat: p.coords.latitude, lon: p.coords.longitude };
+            btn.textContent = '📍 Nearest first'; btn.classList.add('on'); btn.setAttribute('aria-pressed', 'true');
+            drawList();
+        }, () => { btn.textContent = '📍 Nearest first'; alert('Couldn\'t get your location'); },
+           { maximumAge: 600000, timeout: 15000 });
+    });
+
+    // ---- search: incremental, every word must match, best matches first ----
+    const q = document.getElementById('q'), drop = document.getElementById('drop');
+    let shown = [], active = -1;
+
+    function score(e, words) {
+        const name = fold(e.name);
+        const hay = `${name} ${fold(e.slug)} ${fold(e.description)} ${fold(e.home_location)}`;
+        if (!words.every(w => hay.includes(w))) return -1;
+        let s = 0;
+        for (const w of words) {
+            if (name.startsWith(w)) s += 30;
+            else if (new RegExp(`\\b${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`).test(name)) s += 20;
+            else if (name.includes(w)) s += 10;
+        }
+        return s + (e.priority > 0 ? 5 : 0);
+    }
+    // the words in a text highlighted (escaped)
+    function mark(text, words) {
+        const f = fold(text);
+        const hit = new Array(text.length).fill(false);
+        for (const w of words) {
+            for (let i = f.indexOf(w); w && i >= 0; i = f.indexOf(w, i + 1))
+                for (let j = i; j < i + w.length; j++) hit[j] = true;
+        }
+        // (folding keeps the length for ordinary text; if not, no highlighting)
+        if (f.length !== text.length) return escapeHtml(text);
+        let out = '', on = false;
+        for (let i = 0; i < text.length; i++) {
+            if (hit[i] !== on) { out += on ? '</mark>' : '<mark>'; on = hit[i]; }
+            out += escapeHtml(text[i]);
+        }
+        return out + (on ? '</mark>' : '');
+    }
+    function openDrop(all) {
+        const words = fold(q.value).split(/\s+/).filter(Boolean);
+        if (all || !words.length) shown = [...events].sort((a, b) => b.priority - a.priority || a.name.localeCompare(b.name));
+        else shown = events.map(e => [score(e, words), e]).filter(x => x[0] >= 0)
+                           .sort((a, b) => b[0] - a[0] || a[1].name.localeCompare(b[1].name)).map(x => x[1]);
+        active = shown.length && words.length ? 0 : -1;
+        drop.innerHTML = shown.length ? shown.map((e, i) => {
+            const sub = [e.home_location, firstLine(e.description)].filter(Boolean).join(' · ');
+            return `<li role="option" id="opt${i}" data-i="${i}" aria-selected="${i === active}">
+                <div class="n">${mark(e.name, words)}</div><div class="s">${mark(sub, words)}</div></li>`;
+        }).join('') : '<li class="none" role="option" aria-disabled="true">No matching club or event</li>';
+        drop.classList.add('open');
+        q.setAttribute('aria-expanded', 'true');
+        setActive(active);
+    }
+    function closeDrop() {
+        drop.classList.remove('open');
+        q.setAttribute('aria-expanded', 'false');
+        q.removeAttribute('aria-activedescendant');
+    }
+    function setActive(i) {
+        active = i;
+        drop.querySelectorAll('li[data-i]').forEach(li => li.setAttribute('aria-selected', String(+li.dataset.i === i)));
+        const li = i >= 0 && document.getElementById('opt' + i);
+        if (li) { q.setAttribute('aria-activedescendant', li.id); li.scrollIntoView({ block: 'nearest' }); }
+        else q.removeAttribute('aria-activedescendant');
+    }
+    function go(e) {
+        remember(e.eid);
+        location.href = href(e);
+    }
+    q.addEventListener('input', () => openDrop(false));
+    q.addEventListener('focus', () => { if (q.value) openDrop(false); });
+    q.addEventListener('keydown', e => {
+        const open = drop.classList.contains('open');
+        if (e.key === 'ArrowDown') {
+            e.preventDefault();
+            if (!open) openDrop(!q.value);
+            else if (shown.length) setActive(Math.min(active + 1, shown.length - 1));
+        } else if (e.key === 'ArrowUp') {
+            e.preventDefault();
+            if (open && shown.length) setActive(Math.max(active - 1, 0));
+        } else if (e.key === 'Enter') {
+            if (open && shown[active]) { e.preventDefault(); go(shown[active]); }
+            else if (shown.length === 1) { e.preventDefault(); go(shown[0]); }
+        } else if (e.key === 'Escape') {
+            if (open) { e.preventDefault(); closeDrop(); }
+            else if (q.value) { q.value = ''; }
+        }
+    });
+    document.getElementById('dropBtn').addEventListener('click', () => {
+        if (drop.classList.contains('open')) closeDrop();
+        else { openDrop(true); q.focus(); }
+    });
+    drop.addEventListener('mousedown', e => e.preventDefault());       // keep the focus in the box
+    drop.addEventListener('click', e => {
+        const li = e.target.closest('li[data-i]');
+        if (li) go(shown[+li.dataset.i]);
+    });
+    drop.addEventListener('mousemove', e => {
+        const li = e.target.closest('li[data-i]');
+        if (li && +li.dataset.i !== active) setActive(+li.dataset.i);
+    });
+    document.addEventListener('click', e => { if (!e.target.closest('.search')) closeDrop(); });
+
+    async function load() {
+        const box = document.getElementById('events');
+        try {
+            const r = await fetch('/api/events');
+            if (!r.ok) throw new Error(`HTTP ${r.status}`);
+            events = (await r.json()).events || [];
+            // featured first, then by name
+            events.sort((a, b) => (b.priority || 0) - (a.priority || 0) || a.name.localeCompare(b.name));
+            drawList();
+            drawRecent();
+            if (q.value) openDrop(false);
+        } catch (e) {
+            box.innerHTML = `<div class="msg">Couldn't load the events (${escapeHtml(e.message)}).
+                <button class="small-btn" id="retry" type="button">Retry</button></div>`;
+            document.getElementById('retry').addEventListener('click', load);
+        }
+    }
+    load();
+})();
+</script>
+</body>
+</html>
