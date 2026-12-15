@@ -76,13 +76,17 @@ const CourseOrder = (() => {
     // in an order), and is unique in its course.
     const LABEL_MAX = 4;
     const validLabel = l => typeof l === 'string' && /^[A-Za-z0-9]{1,4}$/.test(l) && /[A-Za-z]/.test(l) && !/^[SFsf]/.test(l);
-    // the name mark num (1-based) goes by: its label, else its number
-    function markLabel(course, num) {
-        const m = course && Array.isArray(course.marks) ? course.marks[num - 1] : null;
-        return m && validLabel(m.label) ? m.label : String(num);
+    // names of a course's marks, in order (for typing and showing mark orders): a mark's
+    // label, else its number; marks sharing a label (a file from elsewhere) go by numbers
+    function markNames(course) {
+        const ms = course && Array.isArray(course.marks) ? course.marks : [];
+        const lab = ms.map(m => m && validLabel(m.label) ? m.label : null);
+        const count = new Map();
+        lab.forEach(l => { if (l) count.set(l.toUpperCase(), (count.get(l.toUpperCase()) || 0) + 1); });
+        return lab.map((l, i) => l && count.get(l.toUpperCase()) === 1 ? l : String(i + 1));
     }
-    // names of a course's marks, in order (for typing and showing mark orders)
-    const markNames = course => (course && Array.isArray(course.marks) ? course.marks : []).map((m, i) => markLabel(course, i + 1));
+    // the name mark num (1-based) goes by
+    const markLabel = (course, num) => markNames(course)[num - 1] || String(num);
     // why a label can't be given to mark num, or null if it can ('' clears the label)
     function labelError(course, num, label) {
         if (label === '') return null;
@@ -126,23 +130,29 @@ const CourseOrder = (() => {
     // names (markNames()): as typed by people, with marks' labels ("S-1a-2a-3-F", or
     // "S1a2a3F"); without, the stored form (mark numbers only).
     // Returns {seq} (null for blank) or {error}.
+    const isLabelled = names => !!names && names.some(n => /[A-Z]/i.test(n));
+    // an order's words: split at separators, else by character, or (with labels) the
+    // longest name at each point ("S1A2A3F" is S 1A 2A 3 F)
+    function tokenize(s, names) {
+        s = (s || '').toUpperCase().trim();
+        if (/[\s,\-]/.test(s)) return s.split(/[\s,\-]+/).filter(t => t);
+        if (!isLabelled(names)) return s.split('');
+        const all = [...names.map(n => n.toUpperCase()), 'S', 'F'].sort((a, b) => b.length - a.length);
+        const tokens = [];
+        for (let i = 0; i < s.length;) {
+            const t = all.find(n => s.startsWith(n, i)) || s[i];
+            tokens.push(t);
+            i += t.length;
+        }
+        return tokens;
+    }
+
     function parse(str, numMarks, names) {
         const s = (str || '').toUpperCase().trim();
         if (!s) return { seq: null };
         const byName = names ? new Map(names.map((n, i) => [n.toUpperCase(), i + 1])) : null;
-        const labelled = !!names && names.some(n => /[A-Z]/i.test(n));
-        let tokens;
-        if (/[\s,\-]/.test(s)) tokens = s.split(/[\s,\-]+/).filter(t => t);
-        else if (labelled) {
-            // no separators: the longest name at each point ("S1A2A3F" is S 1A 2A 3 F)
-            const all = [...byName.keys(), 'S', 'F'].sort((a, b) => b.length - a.length);
-            tokens = [];
-            for (let i = 0; i < s.length;) {
-                const t = all.find(n => s.startsWith(n, i)) || s[i];
-                tokens.push(t);
-                i += t.length;
-            }
-        } else tokens = s.split('');
+        const labelled = isLabelled(names);
+        const tokens = tokenize(s, names);
         const seq = [];
         for (const t of tokens) {
             if (t === 'S' || t === 'F') { seq.push(t); continue; }
@@ -167,9 +177,11 @@ const CourseOrder = (() => {
     // names: as shown to people, with marks' labels (dashes between them when any name is
     // longer than a character, "S-1a-2a-3-F"); without, the stored form
     function format(seq, names) {
-        if (names) {
+        if (isLabelled(names)) {
+            // compact ("SXAF") only when every name in the course is one character: with longer
+            // names (1a, XA, 12) it could read back as other marks
             const t = seq.map(k => typeof k === 'number' ? names[k - 1] || String(k) : k);
-            return t.some(x => x.length > 1) ? t.join('-') : t.join('');
+            return names.every(n => n.length === 1) ? t.join('') : t.join('-');
         }
         return seq.some(k => typeof k === 'number' && k > 9) ? seq.join(' ') : seq.join('');
     }
@@ -209,7 +221,8 @@ const CourseOrder = (() => {
                 if (words.length > 1 && !orderWord(words[words.length - 1], names) && !explicit)
                     return spaced(`${words[words.length - 1]} ${next}`);
                 // on one line the order must end at F, so where it stops and the next name starts is clear
-                if (strict && !explicit && !/F$/i.test(trimSep(body)) && trimSep(body))
+                const toks = tokenize(trimSep(body), names);
+                if (strict && !explicit && toks[toks.length - 1] !== 'F' && trimSep(body))
                     return { error: `${name || '?'}: end the order with F before "${next}:" (or put each order on its own line)` };
             } else {
                 // still typing the next name: "Div2: S12F Div4"
@@ -1237,7 +1250,8 @@ const CourseOrder = (() => {
     function markIcon(number, color, label) {
         color = color || '#f97316';
         const strokeColor = darkenColor(color);
-        const fs = String(number).length > 2 ? 9 : 11;
+        const len = String(number).length;
+        const fs = len > 4 ? 6.5 : len > 3 ? 7.5 : len > 2 ? 9 : 11;
         // white number unless it's hard to read on this fill (WCAG contrast < 2.5:1, e.g.
         // yellow or bright green) and dark text reads better
         const lin = i => { const c = parseInt(color.slice(i, i + 2), 16) / 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
