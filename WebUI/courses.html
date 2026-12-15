@@ -208,7 +208,12 @@
             box-shadow: 0 2px 10px rgba(0,0,0,0.3);
             min-width: 200px;
             display: none;
-            overflow: hidden;
+            overflow-x: hidden;
+            /* short screens (a tablet in landscape): scroll rather than run off the top */
+            max-height: calc(100vh - 85px);
+            max-height: calc(100dvh - 85px);
+            overflow-y: auto;
+            overscroll-behavior: contain;
         }
         .menu-panel.visible {
             display: block;
