@@ -834,6 +834,8 @@
                 <button class="tf-small-btn" onclick="tfNudge('tfRotate', -1)">−1°</button>
                 <button class="tf-small-btn" onclick="tfNudge('tfRotate', 1)">+1°</button>
                 <button class="tf-small-btn" onclick="tfNudge('tfRotate', 5)">+5°</button>
+                <label class="tf-wind-manual" id="tfAroundStartLabel" title="Turn the course about its start boat instead of its centre">
+                    <input type="checkbox" id="tfAroundStart" onchange="tfAroundStartChanged()"> Around start</label>
             </div>
             <div class="tf-row" id="tfWindRow" style="display:none">
                 <button class="tf-small-btn" id="tfWindBtn" onclick="tfAlignToWind()">🧭 Align to wind</button>
@@ -3590,6 +3592,7 @@
             document.getElementById('tfCourseName').textContent = `"${tfSession.name}"`;
             document.getElementById('tfCount').value = n;
             tfUpdateTargets();
+            tfSetFields(null);
             resetTransform();
             document.getElementById('transformPanel').classList.add('visible');
             tfUpdateWindBtn();
@@ -3770,11 +3773,31 @@
             updateTransformPreview();
         }
 
+        const tfAroundStart = () => document.getElementById('tfAroundStart').checked;
         const tfFields = () => ({ rot: tfNum('tfRotate', 0), north: tfNum('tfNorth', 0), east: tfNum('tfEast', 0),
-                                  scale: Math.max(1, tfNum('tfScale', 100)), pivot: 'centre' });
+                                  scale: Math.max(1, tfNum('tfScale', 100)), pivot: tfAroundStart() ? 'start' : 'centre' });
+
+        // Rotate (and grow/shrink) about the start boat, e.g. for a wind shift during racing.
+        // Remembered on this device; a course without a start turns about its centre.
+        function tfAroundStartChanged() {
+            localStorage.setItem('coursesTfAroundStart', tfAroundStart() ? '1' : '0');
+            updateTransformPreview();
+        }
+
+        function tfUpdateAroundStart() {
+            const c = tfSession ? CourseOrder.subCourse(tfResized(), tfSession.target) : null;
+            const has = !!(c && c.start);
+            document.getElementById('tfAroundStart').disabled = !has;
+            document.getElementById('tfAroundStartLabel').title = has
+                ? 'Turn the course about its start boat instead of its centre'
+                : 'This course has no start: it turns about its centre';
+        }
 
         function tfSetFields(p) {
-            p = p || { rot: 0, north: 0, east: 0, scale: 100, pivot: 'centre' };
+            document.getElementById('tfAroundStart').checked = p ? p.pivot === 'start'
+                : localStorage.getItem('coursesTfAroundStart') === '1';
+            tfUpdateAroundStart();
+            p = p || { rot: 0, north: 0, east: 0, scale: 100 };
             ['tfRotate', 'tfRotateSlider'].forEach(id => document.getElementById(id).value = p.rot);
             document.getElementById('tfNorth').value = p.north;
             document.getElementById('tfEast').value = p.east;
