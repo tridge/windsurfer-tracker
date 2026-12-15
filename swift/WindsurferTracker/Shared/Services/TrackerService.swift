@@ -420,7 +420,7 @@ public actor TrackerService {
             lon: nil,
             spd: 0.0,
             hdg: 0,
-            ast: false,
+            ast: assistRequested,
             bat: battery.level,
             role: preferences.role.rawValue,
             ver: appVersion,
@@ -492,8 +492,8 @@ public actor TrackerService {
         assistRequested.toggle()
 
         // Send immediate position update when assist is requested
-        if assistRequested, let position = locationManager.lastPosition {
-            await sendPosition(position, forceImmediate: true)
+        if assistRequested {
+            await sendAssistNow()
         }
     }
 
@@ -503,8 +503,17 @@ public actor TrackerService {
         assistRequested = enabled
 
         // Send immediate position update when assist is newly requested
-        if enabled && !wasEnabled, let position = locationManager.lastPosition {
+        if enabled && !wasEnabled {
+            await sendAssistNow()
+        }
+    }
+
+    /// Send the assist straight away, with the last fix or as a no-fix packet
+    private func sendAssistNow() async {
+        if let position = locationManager.lastPosition {
             await sendPosition(position, forceImmediate: true)
+        } else if isRunning && !isInIdleMode {
+            await sendGpsWaitPacket()
         }
     }
 
