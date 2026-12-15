@@ -577,7 +577,7 @@
 <div class="toast" id="toast"></div>
 
 <script src="js/battery_cal.js?v=a78de02a"></script>
-<script src="js/course-order.js?v=cd604106"></script>
+<script src="js/course-order.js?v=b3e2cc1a"></script>
 <script>
 // ── URL params & API paths ──────────────────────────────────
 const urlParams = new URLSearchParams(window.location.search);
@@ -732,6 +732,12 @@ function computeFinishLine() {
     const fin = course.finish;
     // a finish with a pin is the line from the finish mark to the pin
     const pl = CourseOrder.pinLine(course, 'F');
+    if (!pl && CourseOrder.pinMarkNum(course, 'F')) {
+        // its pin mark is on the finish mark: no line, rather than sorting against another one
+        finishLine = null;
+        document.getElementById('btnSort').disabled = true;
+        return;
+    }
     if (pl) {
         finishLine = { p1: { lat: pl.mark.lat, lon: pl.mark.lon }, p2: { lat: pl.pin.lat, lon: unwrapLon(pl.pin.lon, pl.mark.lon) } };
         document.getElementById('btnSort').disabled = false;

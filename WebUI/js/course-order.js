@@ -377,8 +377,10 @@ const CourseOrder = (() => {
             const c = sc.course;
             if (finishAtStart(c)) { c.finish.lat = c.start.lat; c.finish.lon = c.start.lon; }
             for (const w of ['S', 'F']) {
-                const pl = pinMarkNum(c, w) ? pinLine(c, w) : null;
+                if (!pinMarkNum(c, w)) continue;
+                const pl = pinLine(c, w), pin = (w === 'S' ? c.start : c.finish).pin;
                 if (pl) pinToPoint(c, w, pl.pin, true);
+                else { delete pin.dist; delete pin.side; delete pin.skew; }   // no line, as drawn
             }
         }
         return course;
@@ -672,12 +674,21 @@ const CourseOrder = (() => {
             const pl = pinLine(course, w);
             const n = Number.isInteger(pt.pin.mark) ? fn(pt.pin.mark) : 0;
             if (n) { pt.pin.mark = n; continue; }
-            delete pt.pin.mark;
-            if (pl) pending.push({ w, pt, pos: { lat: pl.pin.lat, lon: pl.pin.lon } });
-            else if (!(pt.pin.dist > 0)) delete pt.pin;
+            // a pin mark on its line's other end has no line to keep (its dist/side are stale)
+            if (pl) { delete pt.pin.mark; pending.push({ w, pt, pos: { lat: pl.pin.lat, lon: pl.pin.lon } }); }
+            else delete pt.pin;
         }
-        return () => pending.filter(p => p.pt === (p.w === 'S' ? course.start : course.finish) && p.pt.pin)
-            .filter(p => pinToPoint(course, p.w, p.pos, false) !== 'exact').map(p => p.w === 'S' ? 'start' : 'finish');
+        // messages for the lines that couldn't be kept as they were
+        return () => pending.filter(p => p.pt === (p.w === 'S' ? course.start : course.finish) && p.pt.pin).map(p => {
+            const name = p.w === 'S' ? 'start' : 'finish';
+            const base = p.w === 'F' && finishAtStart(course) ? course.start : p.pt;
+            if (distanceKm(base, p.pos) * 1000 <= 0.5) {      // e.g. the pin mark became the start boat
+                delete p.pt.pin;
+                return `The ${name} line's pin mark is now its ${p.w === 'F' && finishAtStart(course) ? 'start boat' : `${name} mark`}, so the line was removed: check the ${name}`;
+            }
+            return pinToPoint(course, p.w, p.pos, false) === 'exact' ? ''
+                : `The ${name} pin couldn't stay exactly where the mark was: check the line`;
+        }).filter(x => x);
     }
 
     // Visiting sequence: [{key, pt, mark}] where mark is the 0-based mark index or null.

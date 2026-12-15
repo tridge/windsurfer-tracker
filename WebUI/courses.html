@@ -995,7 +995,7 @@
 
     <script src="js/map-utils.js?v=4c62e6e7"></script>
     <script src="js/wmm.js?v=b995cae3"></script>
-    <script src="js/course-order.js?v=cd604106"></script>
+    <script src="js/course-order.js?v=b3e2cc1a"></script>
     <script src="js/course-time.js?v=d7202d30"></script>
     <script src="js/zip.js?v=3ef60fa5"></script>
     <script src="js/wind.js?v=53ed53ca"></script>
@@ -3174,7 +3174,7 @@
                 if (!cd.marks) return;
                 moved = CourseOrder.deleteMark(cd, markIndex + 1);
             }
-            if (moved.length) alert(`The ${moved.join(' and ')} pin couldn't stay exactly where the mark was: check the line`);
+            if (moved.length) alert(moved.join('\n'));
 
             await saveSelectedCourse();
         }
@@ -3620,7 +3620,7 @@
                 if (!isFinite(p.lat) || !isFinite(p.lon) || Math.abs(p.lat) > 85) ok = false;
             });
             for (const p of [out.start, out.finish]) {
-                if (p && p.pin && p.pin.dist > 0 && k !== 1) p.pin.dist = Math.round(p.pin.dist * k * 1000) / 1000;
+                if (p && p.pin && p.pin.dist > 0 && k !== 1) p.pin.dist = Math.max(0.1, Math.round(p.pin.dist * k * 1000) / 1000);
             }
             return ok ? out : null;
         }
