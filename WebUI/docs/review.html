@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Race replays and wind — Windsurfer Tracker guide</title>
+<link rel="icon" type="image/svg+xml" href="../favicon.svg">
+<link rel="stylesheet" href="docs.css">
+<style>
+    figure img.menu { max-width: 300px; }
+    .pair figure.menufig { flex: 0 0 auto; }
+    .pair > div { flex: 1 1 300px; }
+    .pair > div table { margin-top: 14px; }
+</style>
+</head>
+<body>
+<header class="top"><div class="bar">
+    <img src="../logo.svg" alt=""><a class="name" href="../">Windsurfer Tracker</a>
+    <nav><a href="index.html">Guides</a><a class="opt" href="../faq.html">FAQ</a><a class="opt" href="../support.html">Support</a></nav>
+</div></header>
+<main>
+    <div class="crumbs"><a href="index.html">Guides</a> › Race replays and wind</div>
+    <h1>Race replays and wind</h1>
+    <p class="lead">The positions trackers send are recorded, so after the racing anyone can replay a day on the
+        <b>Track Review</b> page: watch the boats sail again, compare speeds and headings, share a link to a race
+        and download the tracks. The <b>Wind</b> page shows the event's weather station and forecast.</p>
+    <div class="toc"><b>On this page</b><ol>
+        <li><a href="#open">Opening Track Review</a></li>
+        <li><a href="#day">Choosing a day and a race</a></li>
+        <li><a href="#boats">Choosing boats</a></li>
+        <li><a href="#map">Reading the map</a></li>
+        <li><a href="#range">Choosing a time range</a></li>
+        <li><a href="#playback">Playing a race back</a></li>
+        <li><a href="#graphs">Graphs</a></li>
+        <li><a href="#options">Options and map types</a></li>
+        <li><a href="#search">Finding a sailor or race</a></li>
+        <li><a href="#share">Sharing a link</a></li>
+        <li><a href="#export">Downloading tracks</a></li>
+        <li><a href="#phone">On a phone</a></li>
+        <li><a href="#admin">For organisers: races and marks as laid</a></li>
+        <li><a href="#wind">The wind page</a></li>
+    </ol></div>
+
+    <h2 id="open">Opening Track Review</h2>
+    <p>Open your event's home page and choose <span class="ui">Track Review</span>, or choose
+        <span class="ui">Track Review</span> from the menu on the live map. No password is needed: replays are public.</p>
+    <figure><img src="img/review/overview.png" alt="Track Review showing a race on a satellite map, the speed graph and the playback bar" loading="lazy">
+        <figcaption>Track Review: the header with the date and menus, the map, a graph, the races and sailors on the right and the
+            playback bar along the bottom.</figcaption></figure>
+    <p>The page has four parts:</p>
+    <ul>
+        <li>The <b>header</b>: 🏠 (back to the event home), the event name (click it for the event description), the date,
+            the <span class="ui">Options</span>, <span class="ui">Graphs</span> and <span class="ui">Export</span> menus,
+            🔍 search and ⟳ (reload the map tiles).</li>
+        <li>The <b>map</b>, with the tracks, the course and a speed colour key.</li>
+        <li>The <b>side panel</b>: the logs and races of the day, and the sailors.</li>
+        <li>The <b>playback bar</b>: the time range sliders and the playback buttons.</li>
+    </ul>
+
+    <h2 id="day">Choosing a day and a race</h2>
+    <ol class="steps">
+        <li>Click the date in the header and pick a day in the calendar. It opens at today.</li>
+        <li>The side panel lists the day's logs under <span class="ui">Select Log</span>. Click one to load it.</li>
+        <li>If the organisers have marked the races, they are listed under the log. Click a race to load just that race.</li>
+    </ol>
+    <div class="pair">
+        <figure><img src="img/review/date.png" alt="The calendar open under the date box" loading="lazy">
+            <figcaption>Pick the day in the calendar.</figcaption></figure>
+        <figure><img src="img/review/sidebar.png" alt="The side panel with a log, two races and the list of sailors" loading="lazy">
+            <figcaption>A log with two races marked, and the sailors in it.</figcaption></figure>
+    </div>
+    <p>A <b>log</b> is a stretch of recorded tracking. Usually there is one per day; there can be more if the organisers
+        cleared the tracks during the day. Each shows its start and end time, how long it ran, how many sailors were
+        in it and how many position reports were received (one report can hold several positions).</p>
+    <p>A <b>race</b> is a named time range within a log, such as "Race 1", set up by the organisers. Choosing a race
+        makes the time sliders cover just that race, so you don't need to find it yourself. Click the log again to go
+        back to the whole log.</p>
+    <div class="note"><b>Note:</b> times are shown in the event's time zone (shown at the top of the side panel), not
+        your own. If the list says <span class="ui">No logs found</span>, nothing was tracked that day, or the organisers
+        have hidden that day's logs.</div>
+
+    <h2 id="boats">Choosing boats</h2>
+    <p>When a log first loads, no tracks are drawn: choose the boats you want under <span class="ui">Users</span>.</p>
+    <ul>
+        <li>Click a sailor to show or hide their track. A selected sailor has a green outline.</li>
+        <li><span class="ui">Show All</span> selects everyone in the list; <span class="ui">Hide All</span> clears the selection.</li>
+        <li>Double-click a sailor to show only that sailor and zoom the map to their track.</li>
+    </ul>
+    <p>Each entry has the sailor's colour, the number of positions recorded, and their top and average speed for the
+        whole log. When you choose another log of the same day, the boats you had selected stay selected (if none of
+        them are in the new log, everyone is selected).</p>
+    <p>If the event has divisions, a funnel button appears next to <span class="ui">Users</span>. Click it and untick
+        divisions to leave them out of the list (their boats are deselected too). Your choice is remembered in this
+        browser, so check it if someone's boat seems to be missing.</p>
+
+    <h2 id="map">Reading the map</h2>
+    <p>Each selected track is drawn from the start to the end of the chosen time range, with the boat's marker at
+        its last position. Tracks are coloured by speed: the key at the bottom left shows the scale, which adjusts to the
+        fastest speed shown (in steps of 5 knots).</p>
+    <figure><img src="img/review/trackhover.png" alt="A track with a popup showing the time, speed, heading, battery and GPS accuracy at a point" loading="lazy">
+        <figcaption>Point at a track (or tap it on a phone) to see where the boat was at that moment.</figcaption></figure>
+    <ul>
+        <li>Move the mouse along a track to see the time, speed, heading and battery at each point, the GPS accuracy
+            if the tracker reports it, and heart rate from a watch. A marker also appears on any graphs at that time.</li>
+        <li>Click a boat's marker for its details at the end of the range.</li>
+        <li>A faint dashed part of a track means the GPS was poor there (worse than 100 m).</li>
+        <li>The popup shows <b>🆘 ASSIST REQUESTED</b> at points where the sailor had asked for assistance.</li>
+    </ul>
+    <h3>The course</h3>
+    <p>The course that was set at the time of the race (or log) is drawn on the map. If the organisers recorded where
+        the marks were actually laid for a race, that race shows the <b>marks as laid</b> instead, and it is labelled
+        <span class="ui">marks as laid</span> in the race list. If the course has more than one mark order (for example one
+        per division), buttons at the top of the map choose which order to draw. To hide the course, untick
+        <span class="ui">Show course</span> in the <span class="ui">Options</span> menu. See
+        <a href="courses.html">Courses and marks</a> for how courses are set up.</p>
+
+    <h2 id="range">Choosing a time range</h2>
+    <p>The playback bar has two handles: green for the start and red for the end. Drag them to choose the part of the
+        day to show. The line above them shows the start and end times and the duration. The tracks and graphs show
+        only that range.</p>
+    <figure><img src="img/review/timeline.png" alt="The playback bar with start and end handles, an orange playhead and the playback buttons" loading="lazy">
+        <figcaption>The playback bar, paused part way through a race (the orange dot is the playhead).</figcaption></figure>
+    <p>Other ways to choose the range:</p>
+    <ul>
+        <li>Drag across any graph to zoom into that part of the time. You can do it again to zoom further.</li>
+        <li>Double-click a graph (double-tap on a phone), or click <span class="ui">⟲</span> in the playback bar, to go back
+            to the full range: the whole race if a race is chosen, otherwise the time span of the selected boats.</li>
+    </ul>
+    <figure><img src="img/review/select.png" alt="Dragging across the speed graph: the part outside the selection is greyed" loading="lazy">
+        <figcaption>Dragging across a graph to choose a time range.</figcaption></figure>
+
+    <h2 id="playback">Playing a race back</h2>
+    <ol class="steps">
+        <li>Choose a race (or a time range) and select at least one boat.</li>
+        <li>Choose a speed: <span class="ui">1x</span> is real time, <span class="ui">5x</span> and
+            <span class="ui">20x</span> are five and twenty times faster. You can change speed while it plays.</li>
+        <li>Click <span class="ui">▶ Play</span>. The boats sail from the start of the range, and the line above the
+            sliders shows the time being played in orange.</li>
+        <li>Click <span class="ui">⏸ Pause</span> to stop. While paused, drag the orange playhead to move backwards or
+            forwards. Click <span class="ui">▶ Play</span> to carry on from there.</li>
+    </ol>
+    <figure><img src="img/review/playback.png" alt="Playback paused with one sailor followed, showing a dark label with their speed" loading="lazy">
+        <figcaption>Playback paused, with one sailor followed: their label stays with the boat.</figcaption></figure>
+    <p>During playback:</p>
+    <ul>
+        <li>Point at a boat on the map to see its name, speed, and GPS accuracy and heart rate where reported.</li>
+        <li>To <b>follow</b> a boat, click it on the map, or tick the box next to the sailor in the list (the boxes appear
+            while playing or paused). A followed boat keeps that label showing as it sails.
+            Click again or untick to stop following.</li>
+        <li>If a tracker stops sending (for example it lost signal), its marker fades and the label says how long it
+            has had no position. (With <span class="ui">Playback full track</span> off, the boat disappears instead
+            until it reports again.)</li>
+    </ul>
+    <p>By default the whole track sailed so far is drawn. To see just a short tail behind each boat (the last 30
+        seconds), untick <span class="ui">Playback full track</span> in the <span class="ui">Options</span> menu. That is
+        often clearer at a crowded start.</p>
+    <figure><img src="img/review/tail.png" alt="Playback with only a short tail behind each boat" loading="lazy">
+        <figcaption>Playback with <span class="ui">Playback full track</span> off: a short tail behind each boat.</figcaption></figure>
+    <p>When playback reaches the end of the range it stops, the full tracks are drawn again and any boats you followed
+        are cleared.</p>
+
+    <h2 id="graphs">Graphs</h2>
+    <p>Open the <span class="ui">Graphs</span> menu and tick the graphs you want. They stack above the playback bar
+        and cover the same time range as the map, with one line per selected boat. Speed, heading, battery, signal and
+        latency lines are in each boat's colour; heart rate, accuracy, satellites and distance draw all boats in one
+        colour. The wind graph shows the station's readings, whichever boats are selected.</p>
+    <div class="pair">
+        <figure class="menufig"><img class="menu" src="img/review/graphsmenu.png" alt="The Graphs menu" loading="lazy">
+            <figcaption>The <span class="ui">Graphs</span> menu.</figcaption></figure>
+        <div>
+            <table>
+                <tr><th>Graph</th><th>Shows</th></tr>
+                <tr><td>Speed</td><td>Speed in knots</td></tr>
+                <tr><td>Heading</td><td>Direction of travel, 0–360°</td></tr>
+                <tr><td>Distance</td><td>Distance sailed from the start of the range, in metres (an estimate, from positions at least 5 seconds apart)</td></tr>
+                <tr><td>Battery</td><td>Tracker battery; click <span class="ui">[show voltage]</span> for volts where reported</td></tr>
+                <tr><td>Signal</td><td>Mobile signal strength, 0–4</td></tr>
+                <tr><td>Latency</td><td>How late positions reached the server, in seconds</td></tr>
+                <tr><td>Heart Rate</td><td>From a watch, where the sailor wears one</td></tr>
+                <tr><td>Accuracy</td><td>GPS accuracy in metres (lower is better)</td></tr>
+                <tr><td>Satellites</td><td>GPS satellites in use</td></tr>
+                <tr><td>Wind</td><td>The event's wind station; only offered on days with readings</td></tr>
+            </table>
+        </div>
+    </div>
+    <figure><img src="img/review/graphs.png" alt="Speed and heading graphs for two sailors, with a cursor and matching markers on the map" loading="lazy">
+        <figcaption>Speed and heading for two sailors. Pointing at a graph marks every selected boat's position at
+            that time on the map.</figcaption></figure>
+    <ul>
+        <li>Point at a graph to read the values at that time. The same time is marked on the other graphs, and each
+            selected boat appears on the map at its nearest recorded position to that moment (if a tracker had a gap,
+            that can be some time away). The distance graph doesn't show this cursor itself, and pointing at it
+            shows the distance of only one of the boats (in its title).</li>
+        <li>Drag across a graph to zoom in on that time; double-click to zoom back out (see <a href="#range">Choosing a time range</a>).</li>
+        <li>On a computer, drag the small bar at the top edge of a graph to make it taller or shorter. The size is remembered.</li>
+    </ul>
+    <p>The <span class="ui">Wind</span> graph shows the station's wind speed and gusts, with arrows for the direction.
+        It appears in the menu only if the event has a wind station and it recorded readings that day.</p>
+    <figure><img src="img/review/windgraph.png" alt="The speed graph above the wind graph for the same race" loading="lazy">
+        <figcaption>Boat speeds and the wind during a race. On the wind graph the bright line is the wind speed, the
+            shaded band above it reaches up to the gusts, and the arrows show the direction.</figcaption></figure>
+
+    <h2 id="options">Options and map types</h2>
+    <figure><img class="menu" src="img/review/options.png" alt="The Options menu" loading="lazy">
+        <figcaption>The <span class="ui">Options</span> menu.</figcaption></figure>
+    <table>
+        <tr><th>Option</th><th>What it does</th></tr>
+        <tr><td><span class="ui">Color by speed</span></td><td>On: tracks coloured by speed. Off: each boat's track in its own colour.</td></tr>
+        <tr><td><span class="ui">Show markers</span></td><td>Show each boat's marker at the end of its track (and during playback).</td></tr>
+        <tr><td><span class="ui">Filter outliers</span></td><td>Leave out GPS jumps that would mean moving much faster (over 20 knots more) than the boat's reported speed.</td></tr>
+        <tr><td><span class="ui">Show outliers (red)</span></td><td>Show the points left out by the filter as red dots.</td></tr>
+        <tr><td><span class="ui">Show course</span></td><td>Draw the course on the map.</td></tr>
+        <tr><td><span class="ui">Playback full track</span></td><td>During playback, draw the whole track so far rather than a 30 second tail.</td></tr>
+        <tr><td><span class="ui">Filter bad GPS</span></td><td>Leave out points with GPS accuracy worse than 100 m.</td></tr>
+        <tr><td><span class="ui">Map Type</span></td><td>The background map: <span class="ui">OpenStreetMap</span> or <span class="ui">Esri Satellite</span>
+            (and Google maps, where the site has them). Your choice is remembered in this browser.</td></tr>
+        <tr><td><span class="ui">Admin Mode</span></td><td>For organisers: see <a href="#admin">below</a>.</td></tr>
+    </table>
+    <div class="tip"><b>Tip:</b> if map tiles go blank or grey, click <span class="ui">⟳</span> in the header to load them again.</div>
+
+    <h2 id="search">Finding a sailor or race</h2>
+    <p>Click 🔍 in the header and type at least two characters of a sailor's or race's name (or a tracker ID).
+        The results cover every day of the event (apart from hidden logs and races). Click a result to open that day: a sailor result loads the log with just that sailor
+        selected; a race result loads the race.</p>
+    <div class="pair">
+        <figure><img src="img/review/search.png" alt="Search results for a sailor's name" loading="lazy">
+            <figcaption>A sailor: the date and how long they were tracked.</figcaption></figure>
+        <figure><img src="img/review/search-race.png" alt="Search results for race names" loading="lazy">
+            <figcaption>Races: the date, the log, the times and the length.</figcaption></figure>
+    </div>
+
+    <h2 id="share">Sharing a link</h2>
+    <p>Set the page up the way you want it seen, then click <span class="ui">📋</span> in the playback bar. The button
+        shows <span class="ui">✓ Copied!</span> and a link is on your clipboard, ready to paste into a message or
+        social media post. (If your browser won't allow copying, the link is shown in a box for you to copy.)</p>
+    <p>The link opens the same view for anyone: the day, log and race, the selected boats, the time range, the map
+        position and zoom, the graphs shown, the options you changed and the mark order chosen.</p>
+    <div class="note"><b>Note:</b> the time range is saved as a share of the whole log, so share links to a log
+        that has finished: while a log is still recording, the range in the link moves as the log grows. The link
+        doesn't include the playback position or the boats being followed, and the map type is each viewer's own
+        choice. Someone who has divisions switched off in their division filter won't see those boats, and a link to a hidden
+        log or race doesn't open it (an organiser can turn on <span class="ui">Admin Mode</span> and choose it from the
+        list).</div>
+
+    <h2 id="export">Downloading tracks</h2>
+    <p>The <span class="ui">Export</span> menu downloads the selected boats' tracks for the chosen time range. Select the
+        boats and set the range (or choose a race) first.</p>
+    <figure><img class="menu" src="img/review/export.png" alt="The Export menu with FIT, GPX, CSV, GeoJSON and JSONL" loading="lazy">
+        <figcaption>The <span class="ui">Export</span> menu.</figcaption></figure>
+    <table>
+        <tr><th>Format</th><th>Use it for</th></tr>
+        <tr><td><span class="ui">FIT (Garmin/Waterspeed)</span></td><td>Garmin Connect, Waterspeed and other sports apps.
+            One boat gives one <code>.fit</code> file; several boats give a <code>.zip</code> with a file for each.</td></tr>
+        <tr><td><span class="ui">GPX (GPS Exchange)</span></td><td>Most mapping and GPS programs. One file with a track per boat.</td></tr>
+        <tr><td><span class="ui">CSV (Spreadsheet)</span></td><td>Excel or other spreadsheets: one row per position, with time, position, speed,
+            heading, battery, signal, accuracy and heart rate.</td></tr>
+        <tr><td><span class="ui">GeoJSON (Mapping)</span></td><td>GIS and web mapping tools.</td></tr>
+        <tr><td><span class="ui">JSONL (all track data)</span></td><td>Your own analysis. The first line describes the export
+            (event, time zone, time range, race name, units and the sailors in it); then one line per position, in time
+            order, with the sailor's name and division and the recorded values: role, position, speed, heading, GPS
+            accuracy and satellites, battery, signal, heart rate, assist and receive times.</td></tr>
+    </table>
+    <div class="note"><b>Note:</b> exports contain all the recorded positions in the range. The
+        <span class="ui">Filter outliers</span> and <span class="ui">Filter bad GPS</span> options only change what is
+        drawn on the map.</div>
+    <div class="warn"><b>Privacy:</b> the JSONL export leaves out the tracker and device ID fields, but every export
+        names each boat as it appears in the list. A tracker that was never given a sailor name appears under its
+        tracker ID.</div>
+
+    <h2 id="phone">On a phone</h2>
+    <p>On a small screen the page rearranges to give the map the most room:</p>
+    <ul>
+        <li>The ☰ button opens the races and sailors as a sheet over the map; close it with ×.</li>
+        <li>The ⋯ button holds <span class="ui">Options</span>, <span class="ui">Graphs</span>, <span class="ui">Export</span>,
+            search, reload, <span class="ui">Reset time range</span>, <span class="ui">Copy link</span> and
+            <span class="ui">About</span>.</li>
+        <li>A single speed button steps through 1x, 5x and 20x.</li>
+        <li>One graph is shown at a time; close it with its ×.</li>
+        <li>The button at the corner of the map switches to a full-screen map with the playback bar floating over it.</li>
+    </ul>
+    <div class="pair">
+        <figure><img class="phone" src="img/review/phone.png" alt="Track Review on a phone with the speed graph" loading="lazy">
+            <figcaption>A race on a phone.</figcaption></figure>
+        <figure><img class="phone" src="img/review/phone-sheet.png" alt="The races and sailors sheet open on a phone" loading="lazy">
+            <figcaption>The races and sailors sheet.</figcaption></figure>
+    </div>
+
+    <h2 id="admin">For organisers: races and marks as laid</h2>
+    <p>Organisers with the event admin password can mark races, tidy the list and record where marks were actually laid.</p>
+    <ol class="steps">
+        <li>Open <span class="ui">Options</span> and tick <span class="ui">Admin Mode</span>.</li>
+        <li>Enter the event admin password. The browser remembers it for this event, even after you untick
+            <span class="ui">Admin Mode</span>, so don't do this on a shared computer you don't control.</li>
+    </ol>
+    <figure><img src="img/review/admin-races.png" alt="The log list in admin mode with plus, minus, Hide and Rename buttons" loading="lazy">
+        <figcaption>In admin mode: <span class="ui">+</span> adds a race, <span class="ui">−</span> deletes one, and
+            each log and race has <span class="ui">Hide</span>; races also have <span class="ui">Rename</span>.</figcaption></figure>
+    <h3>Marking a race</h3>
+    <ol class="steps">
+        <li>Load the log and select a few boats.</li>
+        <li>Use the sliders (or drag across a graph) so the range covers the race, from the start sequence to the last finisher.</li>
+        <li>Click <span class="ui">+</span> next to the log, and type a name such as "Race 3".</li>
+    </ol>
+    <p>The race appears under the log for everyone, and in search. To change it:</p>
+    <ul>
+        <li><span class="ui">Rename</span> changes the name.</li>
+        <li><span class="ui">−</span> deletes the race marker, and its marks as laid if it had any. The tracks are not deleted.</li>
+        <li><span class="ui">Hide</span> leaves a log or race out of the list for people who aren't in admin mode, and
+            <span class="ui">Unhide</span> brings it back. The track data itself stays public.</li>
+    </ul>
+    <h3>Recording the marks as laid</h3>
+    <p>Marks are rarely exactly where the course plan put them. Recording where they really were makes replays and
+        analysis more accurate.</p>
+    <ol class="steps">
+        <li>In admin mode, choose the race. A bar at the top of the map shows the race name and
+            <span class="ui">planned course</span> or <span class="ui">marks as laid</span>.</li>
+        <li>Click <span class="ui">Edit marks</span>. Drag the marks, start, finish and pin ends to where they were laid
+            (the tracks show where the boats rounded).</li>
+        <li>Or use <span class="ui">Copy marks from…</span> to start from the <span class="ui">Current course</span> or
+            another race's marks as laid from the same day. This copies the whole layout (marks, mark order, start and
+            finish lines and pins) over the edit; you are asked first if you have unsaved changes.</li>
+        <li>Click <span class="ui">Save</span>, or <span class="ui">Cancel</span> to drop the changes.</li>
+    </ol>
+    <div class="warn"><b>Save before moving on:</b> choosing another race or log drops unsaved mark changes.</div>
+    <figure><img src="img/review/admin-markedit.png" alt="Editing the marks as laid for Race 1, with the Copy marks from, Save and Cancel controls" loading="lazy">
+        <figcaption>Editing the marks as laid for a race.</figcaption></figure>
+    <p><span class="ui">Reset to planned</span> removes a race's marks as laid, so it shows the planned course again.
+        Admin mode also shows each sailor's tracker ID in brackets after their name, where the name was set by the organisers.</p>
+
+    <h2 id="wind">The wind page</h2>
+    <p>If the event has a weather station connected, the live map shows a wind box at the bottom left (if it is
+        hidden, turn on <span class="ui">Live wind</span> in the map's menu). Click the box to open the <b>Wind</b> page,
+        with today's readings and the forecast (see <a href="tracking.html#wind">Live tracking</a>). Setting up a station and forecast is done by
+        the site operator; ask them if your club's station isn't shown.</p>
+    <figure><img src="img/review/wind-today.png" alt="The wind page for today: the current reading, the wind speed and direction charts, station statistics and sources" loading="lazy">
+        <figcaption>The wind page for today.</figcaption></figure>
+    <ul>
+        <li><b>Now</b> (today only): an arrow showing which way the wind is blowing, the wind speed and gust in knots,
+            the direction it comes from in degrees true, and how old the reading is.</li>
+        <li><b>Wind speed (kt)</b>: the station's wind and gusts through the day (5am to 9pm), with the ECMWF
+            forecast wind and gusts as dashed lines. Click a name in the key to hide or show that line.</li>
+        <li><b>Wind direction</b>: the station's direction as dots (its 10 minute average where the station gives
+            one), the forecast as triangles.</li>
+        <li><b>Station</b>: the average and highest wind, the highest gust and the number of readings between 5am and 9pm.</li>
+        <li>At the bottom: where the readings and forecast come from.</li>
+    </ul>
+    <p>Use <span class="ui">←</span> and <span class="ui">→</span> to go to other days (past days show the recorded
+        readings, future days the forecast only), and <span class="ui">Today</span> to come back. The page refreshes
+        itself every couple of minutes.</p>
+    <figure><img src="img/review/wind-weekly.png" alt="The weekly forecast table with weather, temperature, rain, wind, gusts and direction every 3 hours" loading="lazy">
+        <figcaption>The <span class="ui">Weekly</span> view.</figcaption></figure>
+    <p><span class="ui">Weekly</span> shows the forecast from now through the coming week as a table: weather,
+        temperature, rain, wind, gusts (coloured by strength) and direction, every 3 hours or every hour
+        (<span class="ui">3h</span> / <span class="ui">1h</span>). In the 3 hour view, the rain is the total and the gust
+        the highest over those hours. The table opens scrolled to the current time; scroll sideways for later days, and
+        click a day's name to see that day's charts.</p>
+    <div class="tip"><b>Tip:</b> to see the wind during a race next to the boats' speeds, use the <span class="ui">Wind</span>
+        graph in Track Review (see <a href="#graphs">Graphs</a>). The live map also has a wind graph for the last few
+        hours: see <a href="tracking.html">Live tracking</a>.</div>
+
+    <div class="next"><a href="index.html">← All guides</a><a href="courses.html">Next: Courses and marks →</a></div>
+</main>
+<footer>Windsurfer Tracker guides</footer>
+</body>
+</html>

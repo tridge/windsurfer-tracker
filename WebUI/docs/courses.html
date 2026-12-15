@@ -1,0 +1,506 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Courses and marks — Windsurfer Tracker guide</title>
+<link rel="icon" type="image/svg+xml" href="../favicon.svg">
+<link rel="stylesheet" href="docs.css">
+<style>
+    figure img.dialog { max-width: 340px; }
+    figure img.small { max-width: 240px; }
+</style>
+</head>
+<body>
+<header class="top"><div class="bar">
+    <img src="../logo.svg" alt=""><a class="name" href="../">Windsurfer Tracker</a>
+    <nav><a href="index.html">Guides</a><a class="opt" href="../faq.html">FAQ</a><a class="opt" href="../support.html">Support</a></nav>
+</div></header>
+<main>
+    <div class="crumbs"><a href="index.html">Guides</a> › Courses and marks</div>
+    <h1>Courses and marks</h1>
+    <p class="lead">The Courses page is where race officers lay out courses on a map: marks, start and finish
+        lines, rounding orders for each division, and race information. Anyone can view the courses, print a
+        course sheet or share a link; changing them needs the event's admin password.</p>
+    <div class="toc"><b>On this page</b><ol>
+        <li><a href="#open">Opening the Courses page</a></li>
+        <li><a href="#view">Viewing a course</a></li>
+        <li><a href="#infobox">The course info box</a></li>
+        <li><a href="#raceinfo">Race information</a></li>
+        <li><a href="#times">Estimated race times and the Wind menu</a></li>
+        <li><a href="#display">Map type and display options</a></li>
+        <li><a href="#share">Sharing a link to a course</a></li>
+        <li><a href="#print">Printing a course sheet</a></li>
+        <li><a href="#admin">Admin mode</a></li>
+        <li><a href="#live">Which course is live</a></li>
+        <li><a href="#new">Creating a course</a></li>
+        <li><a href="#marks">Editing marks</a></li>
+        <li><a href="#lines">Start and finish lines</a></li>
+        <li><a href="#order">Mark orders and divisions</a></li>
+        <li><a href="#transform">Moving, turning and resizing a course</a></li>
+        <li><a href="#manage">Rename, copy, delete, export and import</a></li>
+        <li><a href="#restore">Restoring deleted courses and earlier versions</a></li>
+        <li><a href="#laying">Mark Laying: steering a boat to the marks</a></li>
+    </ol></div>
+
+    <h2 id="open">Opening the Courses page</h2>
+    <p>From the live tracking map, open the <span class="ui">☰</span> menu and choose
+        <span class="ui">Courses Preview</span>. Admins can also use <span class="ui">✏️ Create / edit courses</span>
+        in the tracking map's admin panel (see <a href="tracking-admin.html">Managing trackers</a>).</p>
+    <p>The page has three parts:</p>
+    <ul>
+        <li>the <b>course list</b> down the left (on a phone, a drop-down list at the top of the map),</li>
+        <li>the <b>map</b>, showing the selected course, and</li>
+        <li>the <span class="ui">☰</span> <b>menu</b> button at the bottom right.</li>
+    </ul>
+    <figure><img src="img/courses/overview.png" alt="The Courses page: course list on the left, the Slalom course on the map, info box at the top right" loading="lazy">
+        <figcaption>The Courses page on a computer. The list shows each course's length and an estimated race time.
+            The live wind box sits at the bottom left when the event has a wind station.</figcaption></figure>
+    <p>The list puts the most recently saved course first. Opening the page without a link to a particular
+        course shows that one, so a bookmark to the page always opens the latest course. Click a course in the
+        list to show it. The page checks for changes every 20 seconds, so a course edited by someone else
+        updates by itself. <span class="ui">Refresh</span> in the menu reloads the list straight away (it also closes an open Transform
+        panel without saving it, so apply that first).</p>
+    <p>The <span class="ui">🏠</span> button at the top left goes to the event's home page. In the menu,
+        <span class="ui">Live Tracking</span> goes back to the live map.</p>
+
+    <h2 id="view">Viewing a course</h2>
+    <p>On the map:</p>
+    <ul>
+        <li>the <b>start</b> is a green <b>S</b>; the <b>marks</b> are numbered circles in their own colours;
+            the <b>finish</b> is a chequered flag, or a coloured <b>F</b> if it has been given a colour;</li>
+        <li>a start or finish line drawn with a pin end shows as a dotted line to a small pin marker;</li>
+        <li>a mark's comment shows as a dark label under it (for example "Red buoy");</li>
+        <li>legs are drawn in sailing order. When the course has a <a href="#order">mark order</a>, the line
+            goes round each mark on the side it is rounded, with arrows showing the direction;</li>
+        <li>leg labels give each leg's bearing (true and magnetic, e.g. <code>277°T / 265°M</code>) and its
+            length (metres, or km for longer legs, and nautical miles).</li>
+    </ul>
+    <p>Click any mark for its details: its position and the length of the legs sailed into it. When the course has a
+        <a href="#order">mark order</a>, it also shows the side the mark is rounded (and whether that was set by hand
+        or worked out automatically) and how many times the course visits it.</p>
+
+    <div class="pair">
+        <figure><img class="phone" src="img/courses/phone.png" alt="The Courses page on a phone, with the course drop-down at the top and the info box at the bottom" loading="lazy">
+            <figcaption>On a phone the course list is a drop-down at the top, and the info box sits at the bottom.</figcaption></figure>
+    </div>
+
+    <h2 id="infobox">The course info box</h2>
+    <p>The box at the top right (bottom on a phone) sums up the course shown: the number of marks, its length,
+        an <a href="#times">estimated race time</a> and its mark order.</p>
+    <div class="pair">
+        <figure><img class="dialog" src="img/courses/info-box.png" alt="Course info box for Slalom with Div2, Div3 and Div4 buttons" loading="lazy">
+            <figcaption>A course with an order for each division has a button for each. The orange one is the order shown.</figcaption></figure>
+        <figure><img class="small" src="img/courses/info-min.png" alt="The info box minimised to just the course name" loading="lazy">
+            <figcaption>Minimised: just the name.</figcaption></figure>
+    </div>
+    <ul>
+        <li>If the course has different orders for different divisions, click a division's button
+            (<span class="ui">Div2</span>, <span class="ui">Div3</span>…) to show that division's course.</li>
+        <li><span class="ui">–</span> minimises the box to the course name; <span class="ui">+</span> opens it again.</li>
+        <li>Drag the box to move it anywhere on the map, for example off the course. Double-click its name to put
+            it back in the corner.</li>
+        <li>To hide it altogether, open the menu, <span class="ui">Features ▼</span>, and untick
+            <span class="ui">Course info box</span>.</li>
+    </ul>
+    <p>Minimising, moving and hiding the box are remembered on your device, and the box prints where you put it.
+        The division you pick is kept in the page's address (see <a href="#share">Sharing</a>).</p>
+
+    <h2 id="raceinfo">Race information</h2>
+    <p>Each course can carry free text for the sailors: start times, which division sails which order, the race
+        officer's phone, a VHF channel. When a course has race information, it opens by itself for sailors visiting
+        the page. Close it with <span class="ui">✕</span> (or <kbd>Esc</kbd>): it then stays closed in that browser tab
+        until you open it again with the <span class="ui">i</span> button under the zoom buttons.</p>
+    <div class="pair">
+        <figure><img class="dialog" src="img/courses/race-info.png" alt="Race Information panel with start time and division orders" loading="lazy">
+            <figcaption>What a sailor sees.</figcaption></figure>
+        <figure><img class="dialog" src="img/courses/race-info-edit.png" alt="Race Information panel being edited, with Cancel and Save buttons" loading="lazy">
+            <figcaption>Editing in admin mode.</figcaption></figure>
+    </div>
+    <p>To write or change it, in <a href="#admin">admin mode</a>: click <span class="ui">i</span>, then
+        <span class="ui">✏️ Edit</span>, type the text and click <span class="ui">Save</span>. It is saved with the
+        course (up to 4000 characters). Clearing all the text removes it.</p>
+
+    <h2 id="times">Estimated race times and the Wind menu</h2>
+    <p>The course list, the info box and the Transform panel show a rough race time for a middle-of-the-fleet
+        sailor, e.g. <code>Wind 14kn (live), 26min</code>. It is worked out from the length and direction of each
+        leg and the wind speed, assuming the first leg is upwind. Treat it as a guide for choosing a course length,
+        not a promise. With no wind chosen and no recent live reading, no estimate is shown.</p>
+    <figure><img class="dialog" src="img/courses/menu-wind.png" alt="The menu with the Wind section open: a wind speed slider showing Live 14 kn, an Off button and a First leg upwind tick box" loading="lazy">
+        <figcaption>The Wind section of the menu.</figcaption></figure>
+    <p>Open the menu and <span class="ui">Wind ▼</span> to choose the wind used:</p>
+    <ul>
+        <li><b>Live</b> (the default): the event's live wind speed, if it has a wind station.</li>
+        <li>Drag the <b>slider</b> to try a speed from 1 to 25 knots. <span class="ui">Live</span> goes back to the
+            live wind. Your choice is remembered on this device.</li>
+        <li><span class="ui">Off</span> hides the estimates.</li>
+        <li>For a course that doesn't start upwind (a marathon, say), untick <span class="ui">First leg upwind</span>
+            and enter the direction the wind blows from, in degrees true.</li>
+    </ul>
+    <p>A file holding <a href="#transform">several courses</a> shows a time for each in the info box, but none
+        in the course list. The phone's drop-down list shows lengths only. Live wind above 25 knots is worked out
+        as 25 knots.</p>
+
+    <h2 id="display">Map type and display options</h2>
+    <div class="pair">
+        <figure><img class="small" src="img/courses/menu.png" alt="The menu with Map Type open, showing OpenStreetMap ticked and Esri Satellite" loading="lazy">
+            <figcaption>The menu in admin mode, with <span class="ui">Map Type</span> open.</figcaption></figure>
+        <figure><img class="small" src="img/courses/menu-features.png" alt="The Features section: Course info box, Live wind, Leg bearings and Leg distances, each with a tick" loading="lazy">
+            <figcaption>The <span class="ui">Features</span> section.</figcaption></figure>
+    </div>
+    <ul>
+        <li><span class="ui">Map Type ▼</span>: <span class="ui">OpenStreetMap</span> or
+            <span class="ui">Esri Satellite</span>, plus <span class="ui">Google Roads</span>,
+            <span class="ui">Google Satellite</span> and <span class="ui">Google Hybrid</span> on sites set up
+            for Google maps. Your choice is remembered.</li>
+        <li><span class="ui">Features ▼</span> turns on or off the <span class="ui">Course info box</span>, the
+            <span class="ui">Live wind</span> box (when the event has a wind station), and the
+            <span class="ui">Leg bearings</span> and <span class="ui">Leg distances</span> in the leg labels.
+            With both leg options off there are no leg labels, which can make a busy course easier to read.</li>
+    </ul>
+
+    <h2 id="share">Sharing a link to a course</h2>
+    <p>When you pick a course from the list, the page's address changes to name it (it ends with
+        <code>course=</code> and the course name). Picking a division button adds <code>order=</code> too. Copy the
+        address from the browser and send it: whoever opens it sees that course, with that division's order.</p>
+    <p>If you send the plain page address instead (without <code>course=</code>), people see the most recently
+        <i>saved</i> course whenever they open it. That isn't always the race course: a copy, import or restore
+        also counts as a save, and choosing the active course on the live tracking map doesn't.</p>
+    <div class="tip"><b>Tip:</b> for a race, share a link with the course name in it, and check the name before
+        you send it. If that course is later renamed or deleted, the link shows the newest course instead.</div>
+
+    <h2 id="print">Printing a course sheet</h2>
+    <p>The page prints the map as you see it, on one A4 page: the same area, the same map type, and the info box,
+        race information and wind boxes if they are showing. Buttons and the menu are left off.</p>
+    <ol class="steps">
+        <li>Choose the course (and the division button, if any) and zoom and pan so the course fills the
+            screen the way you want it.</li>
+        <li>Move the info box off the course if it's in the way, or hide the boxes you don't want printed.</li>
+        <li>Open the menu and choose <span class="ui">Print Course</span>, or press <kbd>Ctrl</kbd>+<kbd>P</kbd>
+            (<kbd>Cmd</kbd>+<kbd>P</kbd> on a Mac).</li>
+        <li>Pick <span class="ui">Landscape</span> or <span class="ui">Portrait</span> and click
+            <span class="ui">Print</span>. The page waits for the map to load at the page size, then opens your
+            browser's print dialog, where you can print or save as PDF.</li>
+    </ol>
+    <figure><img class="small" src="img/courses/print-choice.png" alt="Print Course dialog with Landscape and Portrait choices" loading="lazy">
+        <figcaption>The last choice is remembered for next time.</figcaption></figure>
+    <div class="pair">
+        <figure><img src="img/courses/print-landscape.png" alt="A landscape course sheet: the course with race information and the info box" loading="lazy">
+            <figcaption>Landscape.</figcaption></figure>
+        <figure><img src="img/courses/print-portrait.png" alt="A portrait course sheet" loading="lazy" style="max-width:300px">
+            <figcaption>Portrait.</figcaption></figure>
+    </div>
+    <div class="note"><b>Note:</b> you can't print in the middle of an edit (drawing, moving a mark, Transform,
+        editing race information or previewing a restore): finish or cancel it first. The browser's own Print menu
+        also uses this layout, but can't wait for the map, so some map tiles may be missing; Print Course or
+        <kbd>Ctrl</kbd>+<kbd>P</kbd> is better.</div>
+
+    <h2 id="admin">Admin mode</h2>
+    <p>To change courses:</p>
+    <ol class="steps">
+        <li>Open the <span class="ui">☰</span> menu and choose <span class="ui">🔒 Admin</span>.</li>
+        <li>Enter the event's admin password.</li>
+    </ol>
+    <p>A row of buttons appears at the top of the map, and each mark's popup gets edit buttons. The menu adds
+        <span class="ui">Export Courses</span>, <span class="ui">Import Courses</span> and
+        <span class="ui">Undo delete / restore…</span>.</p>
+    <figure><img src="img/courses/admin.png" alt="Courses page in admin mode with the toolbar across the top of the map" loading="lazy">
+        <figcaption>Admin mode: <span class="ui">+ New</span>, <span class="ui">✏️ Draw</span>,
+            <span class="ui">✎ Rename</span>, <span class="ui">⧉ Copy</span>, <span class="ui">⟲ Transform</span>,
+            <span class="ui">↻ Mark Order</span> and <span class="ui">🗑 Delete</span>. They all act on the course selected in the list.</figcaption></figure>
+    <p>The password is remembered on this device, so admin mode comes back on by itself when you return. To leave
+        admin mode, choose <span class="ui">Admin</span> in the menu again. That keeps admin off in that browser tab,
+        but the password is still saved, so a new tab or visit turns admin mode back on.</p>
+    <div class="warn"><b>Shared computers:</b> don't use admin mode on a shared or public device unless you are
+        happy for the next person to have it too.</div>
+
+    <h2 id="live">Which course is live</h2>
+    <p>The <b>live</b> (active) course is the one drawn on the live tracking map and used by
+        <a href="#laying">Mark Laying</a> when no course is named. It can be set in two ways:</p>
+    <ul>
+        <li>on the live tracking map, in the admin panel's <span class="ui">Active course</span> list
+            (see <a href="tracking-admin.html">Managing trackers</a>), or</li>
+        <li>by saving a change to a course on this page.</li>
+    </ul>
+    <div class="warn"><b>Important:</b> every change you save to a course on the Courses page (drawing it, moving or
+        editing a mark, a new mark order, Transform, race information, or creating one from a template) also makes
+        that course the live course. During a race, don't edit a different course unless you mean to switch
+        everyone's map to it. Copying, renaming, importing and restoring a course don't change the live course.</div>
+    <p>If a save works but the live course can't be updated (a dropped connection, say), the page says so: the
+        course is saved, but the live map still has the old one. Set it with <span class="ui">Active course</span>
+        on the live tracking map, or save the course again.</p>
+
+    <h2 id="new">Creating a course</h2>
+    <p>In admin mode, click <span class="ui">+ New</span>. Give the course a name (it must not already be used),
+        then either pick a template or draw it yourself.</p>
+    <figure><img class="dialog" src="img/courses/new-course.png" alt="New course dialog with a name and a Template list showing Triangle Starboard" loading="lazy">
+        <figcaption>The New course dialog.</figcaption></figure>
+
+    <h3>From a template</h3>
+    <p>Templates give a ready-made <b>Triangle</b>, <b>Trapezoid</b> or <b>Slalom</b>, each in a
+        <b>Starboard</b> (marks rounded to the right) or <b>Port</b> (to the left) version. In the slalom
+        templates one mark (mark 3) is rounded the other way, and the mid-race start crossing may be turned
+        either way. Check the roundings before you use a template.</p>
+    <ol class="steps">
+        <li>First pan the map so its centre is where the course should go. If you want the first leg to point
+            into a particular wind, set it in the menu's <span class="ui">Wind ▼</span> section (untick
+            <span class="ui">First leg upwind</span> and enter the direction); otherwise the live wind is used,
+            or north if there is none.</li>
+        <li>Click <span class="ui">+ New</span>, type a name, choose the template and click
+            <span class="ui">Create</span>.</li>
+    </ol>
+    <p>The course appears at the map centre and is saved straight away, with its marks' roundings, a start line
+        with a pin and a mark order already filled in. The first leg is 1 km for the triangles and trapezoids and
+        100 m for slalom; start and finish lines are 50 m and 25 m (15 m and 10 m for slalom). Then use
+        <a href="#transform">Transform</a> to move, turn or resize it, and edit the marks as needed.</p>
+    <figure><img src="img/courses/template.png" alt="A triangle course made from the Triangle Port template, with its rounding order S-1-2-3-1-3-F" loading="lazy">
+        <figcaption>A course made from a triangle template, with its first leg into a 215° wind.</figcaption></figure>
+
+    <h3>Drawing it on the map</h3>
+    <ol class="steps">
+        <li>Click <span class="ui">+ New</span>, type a name, leave the template as
+            <span class="ui">(none: draw it on the map)</span> and click <span class="ui">Create</span>.</li>
+        <li>A blue bar shows you're drawing. Click (or tap) the map at the start, then at each mark in turn.
+            Leg bearings and distances, and the total length, show as you go. You can drag any point you've
+            placed to adjust it.</li>
+        <li>Finish by <b>double-clicking</b> (or double-tapping) where the finish goes, or <b>long-press</b>
+            anywhere to make the last point you placed the finish.</li>
+    </ol>
+    <figure><img src="img/courses/drawing.png" alt="Drawing a course: start S and marks 1, 2 and 3 joined by dashed lines, with a blue bar showing the total length" loading="lazy">
+        <figcaption>Drawing: the bar at the top shows the total length so far. <span class="ui">❌ Cancel</span>
+            stops without saving.</figcaption></figure>
+    <p>A course needs at least a start and a finish. The course is saved when you finish drawing.</p>
+    <p>To redraw an existing course from scratch, select it and click <span class="ui">✏️ Draw</span>. Drawing
+        replaces the course completely: it keeps its mark order (if that still fits the new marks), but mark colours,
+        comments, roundings, start and finish lines and race information are lost. <span class="ui">⧉ Copy</span>
+        it first if you might want them back.</p>
+
+    <h2 id="marks">Editing marks</h2>
+    <p>In admin mode, click a mark to open its popup.</p>
+    <figure><img class="small" src="img/courses/mark-popup.png" alt="Popup for Mark 2 with Edit, Move, Split and Del buttons" loading="lazy">
+        <figcaption>A mark's popup in admin mode.</figcaption></figure>
+    <table>
+        <tr><th>Button</th><th>What it does</th></tr>
+        <tr><td><span class="ui">Edit</span></td><td>Opens the mark's settings: colour, rounding and comment
+            (below).</td></tr>
+        <tr><td><span class="ui">Move</span></td><td>Pick the mark up: the course is redrawn as you move the
+            pointer, with the angles at the nearby turns. Click to put it down, or press <kbd>Esc</kbd> to cancel.</td></tr>
+        <tr><td><span class="ui">Split</span></td><td>Adds a new mark halfway along the leg sailed <i>into</i> this
+            mark (with a mark order: the leg into its first visit, in the order shown). The marks after it are
+            renumbered, and every order that sails that leg, in every division, goes through the new mark. Not offered
+            for a mark the order never visits.</td></tr>
+        <tr><td><span class="ui">Del</span></td><td>Deletes the mark at once (the order is updated to leave it out).
+            Deleting the start makes the first mark the new start, and deleting the finish makes the last mark the
+            new finish; both clear the mark order. A course with only a start and finish left is deleted entirely,
+            after asking.</td></tr>
+    </table>
+    <figure><img src="img/courses/move-mark.png" alt="Moving mark 2: the course redrawn with the mark at the pointer, turn angles shown, and an orange bar reading Click to place marker, Esc to cancel" loading="lazy">
+        <figcaption>Moving mark 2. The blue angle is at the mark being moved; the grey ones at its neighbours.</figcaption></figure>
+
+    <h3>Mark settings</h3>
+    <figure><img class="dialog" src="img/courses/edit-mark.png" alt="Edit Mark 2 dialog with Color, Rounding and Comment" loading="lazy">
+        <figcaption>Edit a mark: <span class="ui">Color</span>, <span class="ui">Rounding</span> and
+            <span class="ui">Comment</span>.</figcaption></figure>
+    <ul>
+        <li><span class="ui">Color</span>: the colour of the mark on the map, to match the real buoy
+            (orange unless you choose another; in a file with <a href="#transform">several courses</a>, the default
+            is that course's colour).</li>
+        <li><span class="ui">Rounding</span>: <span class="ui">Auto (from course layout)</span> works out the side
+            from the way the course turns. Set <span class="ui">Left (mark to port)</span> or
+            <span class="ui">Right (mark to starboard)</span> when it matters, or <span class="ui">Both</span> for a
+            mark that may be rounded either way (you choose which way it is drawn). Rounding sides are drawn when
+            the course has a <a href="#order">mark order</a>.</li>
+        <li><span class="ui">Comment</span>: shown as a label under the mark, e.g. "Yellow can". Keep it short.</li>
+    </ul>
+    <p>Click <span class="ui">Save</span>.</p>
+    <div class="warn"><b>Two people editing:</b> the page catches some clashes (it refuses a change if it has
+        already seen a newer version of the course), but it can't catch them all. If two admins edit the same course
+        at once, one can overwrite the other's changes. Agree who is editing.</div>
+
+    <h2 id="lines">Start and finish lines</h2>
+    <p>The start and finish can be a single point or a <b>line</b> between the mark (or boat) and a <b>pin</b>.
+        Click the start (or finish), then <span class="ui">Edit</span>.</p>
+    <div class="pair">
+        <figure><img class="dialog" src="img/courses/edit-start.png" alt="Edit start dialog with mid-race turn, pin end, pin distance, side, angle and colour" loading="lazy">
+            <figcaption>Edit start.</figcaption></figure>
+        <figure><img class="dialog" src="img/courses/edit-finish.png" alt="Edit finish dialog with colour, Finish line from the start boat, pin end settings and comment" loading="lazy">
+            <figcaption>Edit finish.</figcaption></figure>
+    </div>
+    <ul>
+        <li>Tick <span class="ui">Pin end (line)</span> to make it a line, then set:
+            <ul>
+                <li><span class="ui">Pin distance (m)</span>: the line's length;</li>
+                <li><span class="ui">Pin side</span>: left or right, looking from the start towards the first mark
+                    (for the finish: looking from the finish back towards the previous mark);</li>
+                <li><span class="ui">Pin angle</span>: 0 lays the line square to the first (or last) leg; enter
+                    degrees to turn it clockwise from square;</li>
+                <li><span class="ui">Pin colour</span>.</li>
+            </ul>
+            The first leg is then measured from the middle of the start line, and the last leg to the middle
+            of the finish line. The lines are always laid using the course's first mark order, whichever division
+            is shown.</li>
+        <li>The finish can be the chequered flag (default) or a coloured <b>F</b> mark: choose a
+            <span class="ui">Color</span>.</li>
+        <li><span class="ui">Finish line from the start boat</span>: for courses that finish at the start boat. The
+            finish is laid from the start mark, so there is no separate finish mark; tick
+            <span class="ui">Pin end (line)</span> too to make it a line. With the same distance, side and angle as
+            the start pin it is the start line; an angle 90° away from the start pin's (within −90° to 90°, e.g. −84° for
+            a start pin at 6°) turns it square to the start line. Its
+            settings are then reached with <span class="ui">Edit finish</span> in the start's popup, and moving its
+            pin turns the line about the start boat.</li>
+    </ul>
+    <p>A line's popup has a <span class="ui">Move pin</span> button (and the pin marker its own
+        <span class="ui">Move</span>): the line turns about its middle, so the pin goes where you click and the
+        mark moves to the opposite end.</p>
+    <h3>Crossing the start line mid-race</h3>
+    <p>Slalom-style courses go back through the start line during the race (an order like
+        <code>S123S1234F</code>, see <a href="#order">Mark orders</a>). For the start, the dialog then has:</p>
+    <ul>
+        <li><span class="ui">Turn after crossing mid-race</span>: which way sailors turn after crossing the line
+            (or <span class="ui">Auto</span>);</li>
+        <li><span class="ui">Mid-race S</span> (with a pin): sailors <span class="ui">Cross the line</span>, or
+            instead <span class="ui">Round the S mark</span> or <span class="ui">Round the start pin</span>.</li>
+    </ul>
+    <p>Crossing the line just before the finish (<code>…S F</code>) is drawn as sailing straight through.</p>
+
+    <h2 id="order">Mark orders and divisions</h2>
+    <p>Without an order, a course is sailed start, mark 1, mark 2 … finish. A <b>mark order</b> lets marks be
+        visited more than once, in any order, and lets different divisions sail different courses on the same marks.</p>
+    <ol class="steps">
+        <li>In admin mode, select the course and click <span class="ui">↻ Mark Order</span>.</li>
+        <li>Type the order under <span class="ui">Rounding order</span>. As you type, the course it describes shows
+            underneath in green, or an error in red.</li>
+        <li>Click <span class="ui">Save</span> (or press <kbd>Ctrl</kbd>+<kbd>Enter</kbd>).</li>
+    </ol>
+    <figure><img class="dialog" src="img/courses/mark-order.png" alt="Mark order dialog with Div2, Div3 and Div4 orders, each checked and spelt out in green" loading="lazy">
+        <figcaption>One order per division, one per line.</figcaption></figure>
+    <table>
+        <tr><th>Write</th><th>Means</th></tr>
+        <tr><td><code>S12313F</code></td><td>Start, 1, 2, 3, 1, 3, finish (a triangle and a windward return).</td></tr>
+        <tr><td><code>S123S1234F</code></td><td>The course goes back through the start line after mark 3.</td></tr>
+        <tr><td><code>S 1 10 2 F</code></td><td>Use spaces when there are marks numbered above 9.</td></tr>
+        <tr><td><i>(blank)</i></td><td>The default: S, 1, 2, 3 … F.</td></tr>
+        <tr><td><code>Div2: S123S1234SF</code><br><code>Div4: S123SF</code></td><td>A different order for each
+            division (or fleet): a one-word name, a colon, then the order. Put them on separate lines or on one
+            line. Up to 8 names.</td></tr>
+    </table>
+    <p>When there is more than one named order, the info box has a button for each name; the first is shown to begin with. The same
+        buttons appear on the live tracking map. When a course has several courses in one file (see
+        <a href="#transform">Transform</a>), the dialog has a <span class="ui">Course</span> list to choose which
+        one's order you're editing. Save each one before switching: switching drops an unsaved change.</p>
+    <div class="tip"><b>Tip:</b> use the same division names as in your sailor list (for example
+        <code>Div2</code>), so each sailor can find their course at a glance.</div>
+
+    <h2 id="transform">Moving, turning and resizing a course</h2>
+    <p>When the wind shifts, Transform turns and moves the whole course in one go, keeping its shape. Select the
+        course and click <span class="ui">⟲ Transform</span>. The map previews the result as you change things;
+        nothing is saved until you click <span class="ui">Apply</span>.</p>
+    <figure><img src="img/courses/transform.png" alt="Transform panel with rotate set to 25 degrees and grow/shrink 120 percent; the map shows the turned, bigger course" loading="lazy">
+        <figcaption>The Transform panel. The course is turned 25° clockwise and made 20% bigger; the panel shows the
+            new length and time.</figcaption></figure>
+    <ul>
+        <li><b>Rotate (clockwise °)</b>: drag the slider, type an angle, or use <span class="ui">−5°</span>
+            <span class="ui">−1°</span> <span class="ui">+1°</span> <span class="ui">+5°</span>. The course turns about
+            its centre.</li>
+        <li><span class="ui">🧭 Align to wind</span> turns the course so the first leg points straight into the live
+            wind (shown on the button, e.g. 215°T). To use a different direction, tick <span class="ui">from</span>,
+            type the wind direction in degrees true, then click the button (it then reads e.g.
+            <span class="ui">Align to 200°T</span>).</li>
+        <li><span class="ui">✋ Drag course</span>: the panel shrinks out of the way; drag anywhere on the map to slide
+            the whole course. Click <span class="ui">Done</span> (or press <kbd>Esc</kbd>) to get the panel back.</li>
+        <li><b>Grow / shrink (%)</b>: make the course bigger or smaller (start and finish lines change in proportion).</li>
+        <li><span class="ui">Reset</span> puts the rotation, position and size of the course being transformed back
+            to how they were; <span class="ui">Cancel</span> (or <kbd>Esc</kbd>) closes the panel and throws away
+            everything done in it; <span class="ui">Apply</span> saves the course.</li>
+    </ul>
+    <h3>Several courses in one</h3>
+    <p>The <span class="ui">Courses</span> list in the Transform panel (1 to 6) puts several courses, A to F, in one
+        course file, for example an inner and an outer course run at the same time. Each gets its own colour, and
+        marks are named <b>A1</b>, <b>B2</b> and so on. A new course starts as a copy of course A; choose it in the
+        <span class="ui">Transform</span> list next to it, then drag, turn or resize it into place before clicking
+        <span class="ui">Apply</span>. Lowering the number removes the last courses when you apply (after asking).
+        Each course has its own marks and mark order; <span class="ui">✏️ Draw</span> asks which one you're drawing.</p>
+
+    <h2 id="manage">Rename, copy, delete, export and import</h2>
+    <ul>
+        <li><span class="ui">✎ Rename</span>: give the selected course a new name.</li>
+        <li><span class="ui">⧉ Copy</span>: save a copy under a new name, e.g. to make a variant without touching the
+            original.</li>
+        <li><span class="ui">🗑 Delete</span>: deletes the selected course after asking. The warning says it can't be
+            undone, but deleted courses are kept and can be brought back (see <a href="#restore">below</a>).</li>
+        <li><span class="ui">Export Courses</span> (menu): downloads all the event's courses as a zip file, one file
+            per course. Useful as a backup or to take courses to another event.</li>
+        <li><span class="ui">Import Courses</span> (menu): choose a zip made by Export. If some courses already exist,
+            you're asked whether to overwrite them (<span class="ui">OK</span>) or skip them
+            (<span class="ui">Cancel</span>). Overwritten courses go to the deleted courses list.</li>
+    </ul>
+
+    <h2 id="restore">Restoring deleted courses and earlier versions</h2>
+    <p>In admin mode, open the menu and choose <span class="ui">Undo delete / restore…</span>.</p>
+    <figure><img class="dialog" src="img/courses/restore.png" alt="Restore a course panel listing a deleted course and earlier saved versions, each with Preview and Restore buttons" loading="lazy">
+        <figcaption>Deleted courses at the top, earlier saved versions below.</figcaption></figure>
+    <ul>
+        <li><b>Deleted courses</b> lists courses deleted (or replaced by an import or restore), newest first. The
+            newest 200 are kept.</li>
+        <li><b>Earlier saved versions</b> lists versions of the live course, newest first (including the current
+            one). Because every save in the course editor also saves the live course, this holds the earlier versions
+            of courses edited here. Each says which course it matches, if any.</li>
+    </ul>
+    <ol class="steps">
+        <li>Click <span class="ui">Preview</span> to see a version on the map and in the info box. (The race
+            information panel still shows the selected course's text, not the preview's.)</li>
+        <li>Click <span class="ui">Restore</span> and give the name to save it under. If a course with that name
+            exists, you're asked before it is replaced (the one replaced goes to the deleted list).</li>
+    </ol>
+    <p>The restored course is then selected, but not made live. To leave without restoring anything, click
+        <span class="ui">Close</span>: the map goes back to the course you had selected.</p>
+
+    <h2 id="laying">Mark Laying: steering a boat to the marks</h2>
+    <p>The Mark Laying page is for the crew of the boat putting the marks out. It runs on a phone in the boat, and
+        uses the phone's GPS (and compass, if it has one) to steer to each mark's position, one at a time.</p>
+    <ol class="steps">
+        <li>On the Courses page, show the course (and division) to lay, then open the menu and choose
+            <span class="ui">🎯 Mark Laying</span>. It opens the course as last saved; you can also send the crew
+            a link to it.</li>
+        <li>Tap <span class="ui">Start</span> if asked and allow the location (and, on an iPhone, motion and
+            orientation) access.</li>
+        <li>If the course file holds several courses (A, B…), tap the course's letter first.</li>
+        <li>Choose the mark in the list at the top, or step through with <span class="ui">◀</span>
+            <span class="ui">▶</span>. The list has every mark (including any a division doesn't use), then the
+            start, and the start pin, finish and finish pin where the course has them (a finish from the start boat
+            only adds its pin).</li>
+        <li>Steer by the distance and the magnetic bearing to the mark. <b>ON STATION</b> shows when the phone's GPS
+            puts you within about 5 m of the mark, with a reasonable, recent fix.</li>
+    </ol>
+    <div class="pair">
+        <figure><img class="phone" src="img/courses/marks-compass.png" alt="Mark Laying in compass mode: Mark 1, 173 m, 303°M and an arrow" loading="lazy">
+            <figcaption>Compass mode. With no compass (as here) the arrow is drawn dashed and north-up; when the boat is
+                moving it follows the boat's track instead.</figcaption></figure>
+        <figure><img class="phone" src="img/courses/marks-map.png" alt="Mark Laying in map mode: the course with the boat and a ring round mark 1" loading="lazy">
+            <figcaption>Map mode: the course and the boat, with the mark being laid ringed. Once the boat moves, its
+                track is drawn too.</figcaption></figure>
+    </div>
+    <ul>
+        <li>The two buttons at the bottom right switch between <b>compass</b> mode (a big arrow pointing to the mark)
+            and <b>map</b> mode (north-up map). For the arrow, hold the phone flat, screen up, with its top towards
+            the bow.</li>
+        <li>The page checks for course changes every minute. If the race officer moves the mark you're heading for,
+            a banner shows the old and new positions and waits for <span class="ui">OK, steer to the new
+            position</span>.</li>
+        <li><span class="ui">☀</span> switches between light and dark display. The page tries to keep the screen
+            awake; if it can't, it says "Screen may sleep".</li>
+        <li><span class="ui">◀ Course</span> goes back to the Courses page.</li>
+    </ul>
+    <div class="warn"><b>GPS limits:</b> a phone's GPS is usually good to a few metres, but can be out by more. The
+        page shows the reading in amber when the fix is weak or old, hides the bearing when you're closer to the mark
+        than the GPS error, and says so if it hasn't been able to check the course for several minutes (it carries
+        on with the course it has). The arrow can only follow the boat's track when you're moving at about a knot or
+        more. Treat ON STATION as "about here", especially for short slalom legs and line ends.</div>
+    <div class="note"><b>Note:</b> opened without a course name in its address, Mark Laying shows the
+        <a href="#live">live course</a>.</div>
+
+    <div class="next"><a href="tracking-admin.html">← Managing trackers</a><a href="signon.html">Next: Running sign-on →</a></div>
+</main>
+<footer>Windsurfer Tracker guides</footer>
+</body>
+</html>

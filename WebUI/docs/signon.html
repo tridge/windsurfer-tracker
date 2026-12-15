@@ -1,0 +1,441 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sign-on — Windsurfer Tracker guide</title>
+<link rel="icon" type="image/svg+xml" href="../favicon.svg">
+<link rel="stylesheet" href="docs.css">
+<style>
+    .pair figure img.phone { max-width: 100%; }
+    .badge { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 13px; font-weight: 600; }
+</style>
+</head>
+<body>
+<header class="top"><div class="bar">
+    <img src="../logo.svg" alt=""><a class="name" href="../">Windsurfer Tracker</a>
+    <nav><a href="index.html">Guides</a><a class="opt" href="../faq.html">FAQ</a><a class="opt" href="../support.html">Support</a></nav>
+</div></header>
+<main>
+    <div class="crumbs"><a href="index.html">Guides</a> › Sign-on</div>
+    <h1>Sign-on</h1>
+    <p class="lead">Safety sign-on and sign-off on a phone, replacing the paper sheet. Sailors sign on before they go
+        out and sign off when they are back; the race office sees at a glance who is still on the water.</p>
+    <div class="toc"><b>On this page</b><ol>
+        <li><a href="#sailors">For sailors: signing on and off</a>
+            <ol>
+                <li><a href="#open">Opening the sign-on page</a></li>
+                <li><a href="#on">Signing on</a></li>
+                <li><a href="#off">Signing off</a></li>
+                <li><a href="#new">Not on the list?</a></li>
+                <li><a href="#problems">If something goes wrong</a></li>
+            </ol></li>
+        <li><a href="#admin">For organisers: Sign-On Admin</a>
+            <ol>
+                <li><a href="#setup">Getting started</a></li>
+                <li><a href="#lists">Sailor lists</a></li>
+                <li><a href="#sailor-table">Finding, adding and editing sailors</a></li>
+                <li><a href="#duplicates">The same sailor in two lists</a></li>
+                <li><a href="#sessions">Sessions</a></li>
+                <li><a href="#link">The sign-on link, code and poster</a></li>
+                <li><a href="#board">The sign-on board: who is still out</a></li>
+                <li><a href="#export">Print, export and log</a></li>
+                <li><a href="#kiosks">Kiosks (shared tablets)</a></li>
+                <li><a href="#after">After the event</a></li>
+            </ol></li>
+    </ol></div>
+
+    <!-- ============================== SAILORS ============================== -->
+    <h2 id="sailors">For sailors: signing on and off</h2>
+    <p>Sign on before you go on the water, and sign off as soon as you are back on shore. It takes a few seconds on
+        your phone. No app or account is needed.</p>
+
+    <h3 id="open">Opening the sign-on page</h3>
+    <p>Use any of these:</p>
+    <ul>
+        <li><b>Scan the QR code</b> on the sign-on poster (usually on the clubhouse wall) with your phone camera.
+            The code is built into the link, so you go straight to the list.</li>
+        <li><b>Tap the sign-on link</b> the organisers sent you (for example in the event message).</li>
+        <li><b>Open the event's home page</b> and tap <span class="ui">Sign On / Sign Off</span>. The button shows
+            whether sign-on is open, and until when.</li>
+    </ul>
+    <div class="pair">
+        <figure><img class="phone" src="img/signon/home-link.png" alt="Event home page buttons, with a green Sign On / Sign Off button" loading="lazy">
+            <figcaption>On the event home page, the green button says which session is open.</figcaption></figure>
+        <figure><img class="phone" src="img/signon/phone-code.png" alt="Sign-on page asking for the sign-on code" loading="lazy">
+            <figcaption>Asked for a code? It is on the poster and in the event message.</figcaption></figure>
+    </div>
+    <p>If the page asks for the <b>sign-on code</b>, type it in and tap <span class="ui">Continue</span>. Your phone
+        remembers it, so you only type it once. The line under the title tells you which session is open and when
+        sign-on closes.</p>
+    <p>If no session is open, the page says so (and, if one opens within the next day, when). Tap
+        <span class="ui">Check again</span> later.</p>
+
+    <h3 id="on">Signing on</h3>
+    <ol class="steps">
+        <li>Type the start of your first or last name, or your sail number, in the search box.</li>
+        <li>Tap your name.</li>
+        <li>Check the <b>sail number</b> you are using today. Your sail numbers are shown as buttons, the one you
+            used last first. Tap the right one, or type a different one in the box under them.</li>
+        <li>Tap the green <span class="ui">Sign On</span> button.</li>
+        <li>Wait for the big tick and <b>Signed ON</b>. That is your confirmation. It shows the time and a short
+            receipt code.</li>
+    </ol>
+    <div class="pair">
+        <figure><img class="phone" src="img/signon/phone-search.png" alt="Searching for 'sam' finds Sam Sample" loading="lazy">
+            <figcaption>Search by name or sail number.</figcaption></figure>
+        <figure><img class="phone" src="img/signon/phone-card.png" alt="Sailor card with sail number buttons, Sign On and Sign Off" loading="lazy">
+            <figcaption>Pick the sail number, then tap Sign On.</figcaption></figure>
+        <figure><img class="phone" src="img/signon/phone-signed-on.png" alt="Signed ON confirmation with a receipt code" loading="lazy">
+            <figcaption>Signed on. Tick “Remember me” to save time next time.</figcaption></figure>
+    </div>
+    <p>Tick <span class="ui">Remember me on this phone</span> on the confirmation screen and, next time, your name is
+        at the top of the page as <b>Me: <i>your name</i></b>, so you don't have to search. Tap
+        <span class="ui">Forget</span> next to it to undo this.</p>
+    <div class="note"><b>Signing on for someone else?</b> If the phone has already signed on or off for one person in
+        this session, choosing another name asks <i>“Are you …?”</i> first. This stops you tapping the wrong name by
+        mistake. You can go ahead, but the organisers see that one phone was used for more than one sailor.</div>
+    <figure><img class="phone" src="img/signon/phone-other-person.png" alt="Warning: This phone has already signed for Sam Sample. Are you Drew Imaginary?" loading="lazy">
+        <figcaption>The check when one phone is used for a second sailor.</figcaption></figure>
+    <p>Sign-on is only open between the times the organisers set. After it closes, the
+        <span class="ui">Sign On</span> button is no longer shown and the page says
+        <i>“Sign-on closed at …. Late? See the race office.”</i></p>
+
+    <h3 id="off">Signing off</h3>
+    <ol class="steps">
+        <li>Open the sign-on page again (or tap <span class="ui">Me: <i>your name</i></span> if you ticked Remember me).</li>
+        <li>Find and tap your name. It says <b>Signed on at …</b>.</li>
+        <li>Tap the orange <span class="ui">Sign Off</span> button and wait for <b>Signed OFF</b>.</li>
+    </ol>
+    <div class="pair">
+        <figure><img class="phone" src="img/signon/phone-me.png" alt="Sign-on page with a Me: Sam Sample button at the top" loading="lazy">
+            <figcaption>“Remember me” puts your name at the top.</figcaption></figure>
+        <figure><img class="phone" src="img/signon/phone-signoff.png" alt="Sailor card showing Signed on at a time, with a Sign Off button" loading="lazy">
+            <figcaption>Once you are signed on, Sign Off is the button shown.</figcaption></figure>
+        <figure><img class="phone" src="img/signon/phone-signed-off.png" alt="Signed OFF confirmation" loading="lazy">
+            <figcaption>Signed off: you are no longer on the “still out” list.</figcaption></figure>
+    </div>
+    <p>Signing off still works after sign-on has closed, and after the next session has opened. If you were still
+        signed on from an earlier session (say yesterday afternoon), the page tells you, and one tap of
+        <span class="ui">Sign Off</span> signs you off from every session you were still signed on in.</p>
+    <figure><img class="phone" src="img/signon/phone-still-out.png" alt="Card saying Still signed on from Mon 14 Dec PM, with Sign Off and Sign On buttons" loading="lazy">
+        <figcaption>Still signed on from an earlier session: Sign Off is first.</figcaption></figure>
+    <p>Signing off after the session's “due ashore” time is still recorded, but it is marked as late.</p>
+    <div class="tip"><b>Came ashore without signing on?</b> You can still tap <span class="ui">Sign Off</span>
+        while you are on the list. It is recorded in the current session (even if its sign-on has closed), and the organisers see that you
+        signed off without signing on. If a later session has opened since you went out, tell the race office
+        too.</div>
+
+    <h3 id="new">Not on the list?</h3>
+    <p>If you can't find yourself, try the start of your first or last name, or your sail number. If you really aren't
+        there, you can add yourself while sign-on is open:</p>
+    <ol class="steps">
+        <li>Tap <span class="ui">New sailor</span> under the search results.</li>
+        <li>Fill in your <span class="ui">Full name</span>, <span class="ui">Sail number</span> and
+            <span class="ui">Mobile phone</span> (all three are needed). An emergency contact name and phone are
+            optional, but please add them.</li>
+        <li>Tap <span class="ui">Add me</span>. You then see your card: tap <span class="ui">Sign On</span> as usual.</li>
+    </ol>
+    <figure><img class="phone" src="img/signon/phone-new-sailor.png" alt="New sailor form with name, sail number, mobile and emergency contact" loading="lazy">
+        <figcaption>Adding yourself. Your phone and emergency contact are seen only by the organisers.</figcaption></figure>
+    <p>If someone of the same name is already on the list, the page asks <i>“Is this you?”</i>. Tap your name if it
+        is you, or <span class="ui">No, I'm a different person</span>. If the page says new sailors can't be added,
+        go to the race office.</p>
+
+    <h3 id="problems">If something goes wrong</h3>
+    <ul>
+        <li><b>“NOT confirmed: no connection”</b>: the page doesn't know whether your sign-on or sign-off got
+            through. <b>Stay on that screen</b>: it keeps retrying for two minutes, and you can tap
+            <span class="ui">Retry now</span> at any time. A retry can never count twice. You are only done when you
+            see the big tick. If it keeps failing, tell the race office.</li>
+        <li><b>“Wrong code”</b>: the page asks for the code again. Check it on the poster or in the event message.
+            (To clear a saved code yourself, tap <span class="ui">Forget code</span> at the bottom of the search
+            page.)</li>
+        <li><b>“You are marked as withdrawn”</b>: see the race office.</li>
+        <li><b>“Not on this session's list”</b>: see the race office.</li>
+    </ul>
+    <p>Anyone with the sign-on code can see the names and sail numbers on the list, and whether a sailor is signed
+        on. Your phone number and emergency contact are seen only by the event organisers.</p>
+
+    <!-- ============================== ADMIN ============================== -->
+    <h2 id="admin">For organisers: Sign-On Admin</h2>
+    <p>Sign-On Admin is where you load the sailor lists, set up a session for each racing session, print the poster,
+        and watch the board on the day.</p>
+
+    <h3 id="setup">Getting started</h3>
+    <ol class="steps">
+        <li><b>Switch sign-on on</b> for the event. On the event home page open the menu (☰), choose
+            <span class="ui">⚙️ Admin</span> and log in, then open <span class="ui">🔧 Event Settings</span>, tick
+            <span class="ui">Sign-on</span> and click <span class="ui">Save</span>
+            (see <a href="event-admin.html">Event admin</a>). The site manager can also switch it on with
+            <span class="ui">Enable Sign-on</span> on the Manage page, but a setting made in Event Settings wins.
+            While it is off, the sign-on page refuses sailors, but everything in Sign-On Admin still works, so you
+            can set up in advance.</li>
+        <li><b>Open Sign-On Admin</b>: on the event home page in admin mode, tap <span class="ui">🛠️ Sign-On Admin</span>,
+            or use <span class="ui">✍️ Sign-On Admin</span> in the admin panel of live tracking. Log in with your event
+            admin password (if you are already logged in on another admin page, you won't be asked).</li>
+        <li><b>Load your sailors</b> on the <span class="ui">Sailors</span> tab.</li>
+        <li><b>Create a session</b> for each racing session on the <span class="ui">Sessions</span> tab.</li>
+        <li><b>Download the poster</b> and put it up, and share the sign-on link.</li>
+    </ol>
+    <p>The page has three tabs: <span class="ui">Sessions</span>, <span class="ui">Sailors</span> and
+        <span class="ui">Kiosks</span>. If sign-on is switched off for the event, the Sessions tab shows a warning.</p>
+
+    <h3 id="lists">Sailor lists</h3>
+    <p>Sailors come from <b>lists</b>. Only sailors in lists that are <b>ticked</b> can sign on. A club might keep a
+        members list and tick it for club racing, and tick a different list for a regatta.</p>
+    <figure><img src="img/signon/lists.png" alt="Sailor lists table with two ticked lists, and the Add a list from a CSV form" loading="lazy">
+        <figcaption>The Sailors tab: the lists, and the form to add a list from a CSV file.</figcaption></figure>
+
+    <p><b>Adding a list from a CSV file</b></p>
+    <ol class="steps">
+        <li>Under <span class="ui">Add a list from a CSV</span>, type a name for the list (for example your club's
+            members), then choose the CSV file. Most member and entry exports work, including spreadsheets saved as
+            CSV from Excel.</li>
+        <li>A preview appears. The name, sail number, AS number, phone and emergency contact columns are found
+            automatically. If any are wrong, pick the right column from its drop-down: the preview updates. If most
+            names are written “Last, First”, they are turned round. Rows that can't be used (no name, or a repeat) are listed as
+            skipped.</li>
+        <li>Check the rows, then click <span class="ui">Add list</span>.</li>
+    </ol>
+    <p>If no name column is found, no preview is shown: rename that column's heading to <i>Name</i> (or
+        <i>First Name</i> and <i>Last Name</i>) and try again.</p>
+    <figure><img src="img/signon/import-preview.png" alt="Import preview with column choices and twelve new sailors" loading="lazy">
+        <figcaption>The preview: check the columns it chose, then Add list. Other columns in the file are not kept.</figcaption></figure>
+    <div class="tip"><b>Starting from scratch?</b> <span class="ui">Download template</span> gives an empty CSV with
+        the columns Name, Sail Number, AS Number, Phone, Emergency Contact and Emergency Phone.</div>
+    <div class="warn"><b>Everyone in the file can sign on.</b> The import doesn't read columns such as a status or
+        the days entered. If you use an entry list (for example the CSV export from the event's registrations
+        page), delete pending or unconfirmed entries before you upload it.</div>
+
+    <p><b>Updating a list</b></p>
+    <p>When you have a newer export, click <span class="ui">Upload update</span> on that list's row and choose the
+        file. The preview marks each row as <i>new</i>, <i>update</i> (with what changed) or <i>no change</i>
+        (rows with no change aren't listed, only counted). A row is matched to an existing sailor by AS number, or by
+        the same name and sail number. If a row only partly matches (same name or same sail number), it is shown as a
+        <i>possible match</i>: choose <span class="ui">Same as …</span>, <span class="ui">New sailor</span> or
+        <span class="ui">Skip</span> for each one. Tick <i>Withdraw the … sailor(s) of this list not in the file</i>
+        if people missing from the new file should no longer be able to sign on. Then click
+        <span class="ui">Update list</span>.</p>
+    <div class="note"><b>An update overwrites.</b> For every sailor matched, the columns used from the file replace
+        what was there, even when the cell in the file is empty (an empty emergency contact column clears the
+        emergency contacts). A matched sailor who was withdrawn becomes active again.</div>
+
+    <p><b>Other list controls</b></p>
+    <ul>
+        <li><b>Tick box</b>: ticked lists can sign on. Untick a list to stop its sailors signing on, without
+            deleting anything.</li>
+        <li><span class="ui">Rename</span> and <span class="ui">Delete</span>. Deleting a list removes its sailors,
+            but anyone who has signed on or off keeps their record.</li>
+        <li><b>Shared lists</b> (marked <i>Shared list, kept up to date automatically</i>), for example a state
+            association's members list, are kept up to date for you and can be used by any event. They start
+            unticked: tick one to use it. You can't upload into, rename or delete a shared list. People who drop off
+            the shared file show as <i>no longer listed</i> and can't sign on.</li>
+        <li><b>Added at sign-on</b>: sailors can add themselves on the sign-on page while sign-on is open (see
+            <a href="#new">Not on the list?</a>). This is allowed by default, so for an event where only entered
+            sailors may race, keep an eye on this list. It appears when the first sailor adds themselves. Untick it
+            to stop those sailors signing on <i>and</i> to stop anyone else adding themselves.</li>
+    </ul>
+    <div class="note"><b>Which sessions do list changes reach?</b> The session taking sign-ons and upcoming sessions
+        follow changes to the lists. Older sessions keep the list they had, so the record of a past session doesn't
+        change. And a sailor who has already signed on or off (or been marked) in a session stays on that session's
+        list, even if you untick their list or withdraw them. Change their state on the <a href="#board">board</a>
+        instead, once you know they are ashore.</div>
+
+    <h3 id="sailor-table">Finding, adding and editing sailors</h3>
+    <p>Below the lists is every sailor. Use the list drop-down (<span class="ui">All lists</span>) and
+        <span class="ui">Find sailor</span> (name, sail number or AS number) to narrow it down.</p>
+    <figure><img src="img/signon/sailors.png" alt="Table of sailors with name, sail, AS number, phone, emergency contact, list and Edit buttons" loading="lazy">
+        <figcaption>The Sailors table. “also …” shows other sail numbers a sailor has used.</figcaption></figure>
+    <ul>
+        <li><span class="ui">Add sailor</span> opens a form: name, sail number, AS number, phone, emergency contact
+            and phone, status (<i>active</i> or <i>withdrawn</i>), which list to put them in, and other sail numbers
+            they use (these are offered as buttons when they sign on). Click <span class="ui">Add</span>.</li>
+        <li><span class="ui">Edit</span> on a row opens the same form; click <span class="ui">Save</span>. For a
+            sailor from a shared list, the name, sail number and phone come from the shared file and can't be
+            changed here (nor can the AS number). You can add an emergency contact, but if the shared file has emergency contact
+            columns, the file's values replace yours when it changes.</li>
+        <li>Set a sailor's status to <i>withdrawn</i> to take them off the sign-on list for the current and upcoming
+            sessions (unless they are also in another ticked list). To withdraw someone from just one session, mark
+            them on that session's <a href="#board">board</a> instead.</li>
+    </ul>
+    <figure><img src="img/signon/add-sailor.png" alt="Add sailor form filled in for a made-up sailor" loading="lazy">
+        <figcaption>Adding a sailor by hand. Hover over a box to see what it is for.</figcaption></figure>
+
+    <h3 id="duplicates">The same sailor in two lists</h3>
+    <p>A sailor can be in more than one ticked list, for example your club list and a shared association list. On
+        the sign-on page and the board they appear <b>once</b>. Two entries count as the same person when they have
+        the same AS number, or (without one) the same name and a sail number in common. “AUS 808” and “808” count as
+        the same sail number.</p>
+    <p>The Sailors table still shows one row per list entry, so you may see a name twice there (Sam Sample in the
+        picture above). On the board, a phone or emergency contact missing from one entry is filled in from the
+        other.</p>
+
+    <h3 id="sessions">Sessions</h3>
+    <p>A <b>session</b> is one racing session, such as Saturday morning. It has three times, in the event's time
+        zone:</p>
+    <ul>
+        <li><b>Sign-on opens</b> and <b>closes</b>: when sailors can sign on.</li>
+        <li><b>Due ashore</b>: when everyone should be back. After this the board shows a red warning if anyone is
+            still signed on, and sign-offs are marked late.</li>
+    </ul>
+    <p>To create one, fill in the <span class="ui">New session</span> card on the <span class="ui">Sessions</span>
+        tab: the date, <span class="ui">AM</span>, <span class="ui">PM</span> or <span class="ui">other</span>, an
+        optional label (otherwise it is named like “Sat 19 Dec AM”), and the times. Choosing AM or PM fills in the
+        usual times (AM 07:00, 12:30, due 18:00; PM 11:30, 17:00, due 20:00), which you can change. Click
+        <span class="ui">Create session</span>. Sign-on must close before or at the due ashore time.</p>
+    <figure><img src="img/signon/new-session.png" alt="New session form with date, AM, label and the three times" loading="lazy">
+        <figcaption>A new session. The note explains that it will take over sign-on from the current session when
+            it opens.</figcaption></figure>
+    <p><b>Only one session takes sign-ons at a time</b>: the latest one that has opened. Older sessions keep taking
+        sign-offs until you archive them, so a sailor still out from the morning can sign off in the afternoon. Each
+        session's card shows its state:</p>
+    <div class="note"><b>Two sessions on one day?</b> A new session takes over sign-on as soon as it opens. With the
+        usual times, the PM session opens at 11:30, so from then on sailors sign on to PM even though AM's sign-on
+        would close at 12:30. Change the times if that isn't what you want.</div>
+    <table>
+        <tr><th>Badge</th><th>Meaning</th></tr>
+        <tr><td><span class="badge" style="background:#d6eaf8;color:#1b4f72">Upcoming</span></td><td>Sign-on hasn't opened yet.</td></tr>
+        <tr><td><span class="badge" style="background:#d5f5e3;color:#186a3b">Taking sign-ons</span></td><td>The current session, sign-on open.</td></tr>
+        <tr><td><span class="badge" style="background:#d5f5e3;color:#186a3b">Sign-on closed, sign-off open</span></td><td>The current session, after sign-on closed.</td></tr>
+        <tr><td><span class="badge" style="background:#fdebd0;color:#7e5109">Sign-off only</span></td><td>An older session, replaced by a newer one. Sailors can still sign off.</td></tr>
+        <tr><td><span class="badge" style="background:#e5e8eb;color:#566573">Archived</span></td><td>Finished: no more sign-ons, sign-offs or changes.</td></tr>
+    </table>
+    <figure><img src="img/signon/sessions.png" alt="Four session cards: Upcoming, Taking sign-ons, Sign-off only and Archived" loading="lazy">
+        <figcaption>Session cards, newest first, with counts of who is on, off and not signed on.</figcaption></figure>
+    <ul>
+        <li><span class="ui">Open board</span>: the live board for that session (below).</li>
+        <li><span class="ui">Archive</span>: finish a session once everyone is ashore. If anyone is still signed on,
+            you must type a reason first. <span class="ui">Unarchive</span> undoes it.</li>
+        <li><span class="ui">Delete</span>: for a session created by mistake. A session in which anyone has ever
+            signed on or off, or been marked, can't be deleted: archive it instead.</li>
+    </ul>
+    <div class="warn"><b>Archiving matters.</b> If you archive the session that is taking sign-ons, nobody can sign
+        on until a newer session opens. Archive a session when racing is over and everyone is ashore.</div>
+
+    <h3 id="link">The sign-on link, code and poster</h3>
+    <p>The <span class="ui">Sign-on link</span> card at the top of the Sessions tab has the event's sign-on code and
+        link. There is <b>one link and code for every session</b>: the link always goes to whichever session is
+        taking sign-ons, so a poster can stay up all season.</p>
+    <figure><img src="img/signon/link-card.png" alt="Sign-on link card with code 2468, Change code, Download poster and Copy link" loading="lazy">
+        <figcaption>The sign-on code and link.</figcaption></figure>
+    <ul>
+        <li><span class="ui">Download poster (PDF)</span>: an A4 poster with the QR code, link and code, to print
+            and put on the clubhouse wall.</li>
+        <li><span class="ui">Copy link</span>: copy the link (it includes the code) to send to sailors.</li>
+        <li><span class="ui">Change code</span>: enter a new code of 4 to 8 digits, or leave it blank for a random
+            one. Printed posters and links already shared stop working, so print a new poster.</li>
+    </ul>
+    <figure><img src="img/signon/poster.png" alt="The A4 sign-on poster with QR code and code" loading="lazy" style="max-width:300px">
+        <figcaption>The poster. The code is printed on it, so it keeps out only people who have never seen the
+            poster or the link.</figcaption></figure>
+
+    <h3 id="board">The sign-on board: who is still out</h3>
+    <p>Click <span class="ui">Open board</span> on a session. The board updates itself every 10 seconds; the time of
+        the last update is shown under the counts. If it can't update for over 30 seconds, a brown
+        <b>NOT UPDATING</b> warning appears, so you know the list may be out of date.</p>
+    <figure><img src="img/signon/board.png" alt="Sign-on board showing counts and the sailors signed on, not off" loading="lazy">
+        <figcaption>The board opens on “Signed on, not off”: the people who are still out. Pat's emergency contact
+            is opened.</figcaption></figure>
+    <p>At the top are the counts: <b>Signed on, not off</b>, <b>Signed off</b>, <b>Not signed on</b> and (if any)
+        <b>Withdrawn</b>. Below them are the filter buttons:</p>
+    <ul>
+        <li><span class="ui">Signed on, not off</span> (the default): who is still on the water.</li>
+        <li><span class="ui">Not signed on</span>, <span class="ui">Signed off</span> and <span class="ui">All</span>.</li>
+        <li><span class="ui">Find sailor</span>: type a name or sail number. It searches everyone in the session,
+            whichever filter is chosen.</li>
+    </ul>
+    <figure><img src="img/signon/board-find.png" alt="Board search for 'aus 11' finding three sailors" loading="lazy">
+        <figcaption>Find sailor finds sailors in every state, even with “Signed on, not off” selected.</figcaption></figure>
+    <p>In each row:</p>
+    <ul>
+        <li>Click the name (or ▸) to show the <b>emergency contact</b>. Phone numbers are links, so on a phone you
+            can tap to call.</li>
+        <li><b>Sail</b> is the sail number they signed on with. If it differs from their list entry, the list one is
+            shown underneath (“list: …”).</li>
+        <li><b>Status</b> shows the state and time, plus:
+            <span class="badge" style="background:#fadbd8;color:#922b21">late</span> (signed off after the due time),
+            <span class="badge" style="background:#fadbd8;color:#922b21">shared phone</span> (signed from a phone that
+            also signed for someone else),
+            <span class="badge" style="background:#fadbd8;color:#922b21">no sign-on</span> (signed off without
+            signing on), <i>(staff)</i> if a staff member marked it, or the kiosk name if it was done on a kiosk. Any
+            note is shown underneath.</li>
+    </ul>
+    <figure><img src="img/signon/board-all.png" alt="Board with the All filter, showing signed off, ashore, withdrawn and not signed on sailors" loading="lazy">
+        <figcaption>All sailors, including ones marked by staff (Ashore, Withdrawn) with their notes.</figcaption></figure>
+
+    <p><b>Marking a sailor</b></p>
+    <p>Use the <span class="ui">Mark…</span> drop-down on a row to change a sailor's state yourself, for example
+        when someone comes to the desk, or you can see they are ashore but they forgot to sign off:</p>
+    <ul>
+        <li><b>Signed on</b> (you are asked for the sail number they are on), <b>Signed off</b>,
+            <b>Ashore (staff)</b>, <b>Withdrawn</b> or <b>Not signed on</b>.</li>
+        <li>You are then asked for an optional reason or note, which is shown on the board and kept in the log.</li>
+    </ul>
+    <div class="warn"><b>Only mark someone Signed off, Ashore, Withdrawn or Not signed on once you know they are
+        ashore.</b> Any of these takes them off the “Signed on, not off” list straight away.</div>
+    <p>Sailors marked <b>Withdrawn</b> can't sign on from their phone in that session. You can't mark sailors in an
+        archived session.</p>
+    <p>When the due ashore time has passed and anyone is still signed on, a red banner says how many:</p>
+    <figure><img src="img/signon/board-overdue.png" alt="Red banner: 1 sailor(s) signed on and not signed off after the due time" loading="lazy">
+        <figcaption>Past the due time with someone still out. Find them, call them, or mark them once you know
+            they are safe.</figcaption></figure>
+    <div class="tip"><b>On the day:</b> keep the board open on a laptop or tablet in the race office. As boats come
+        in, the “Signed on, not off” list gets shorter.</div>
+    <div class="warn"><b>One board is one session.</b> Before you decide everyone is ashore, clear
+        <span class="ui">Find sailor</span>, check that the <b>Signed on, not off</b> count is 0, then go back to
+        <span class="ui">← Sessions</span> and check the other sessions that aren't archived: an older one (its card
+        says <i>Sign-off only</i>) can still have someone signed on, and a board left open stays on its own session
+        even after a newer session has opened.
+        The board only knows who signed on; it can't know about anyone who went out without signing on.</div>
+
+    <h3 id="export">Print, export and log</h3>
+    <p>The buttons at the top of the board:</p>
+    <ul>
+        <li><span class="ui">← Sessions</span>: back to the list of sessions.</li>
+        <li><span class="ui">Print</span>: prints the board as shown (the current filter), without the buttons.</li>
+        <li><span class="ui">Export CSV</span>: downloads a spreadsheet with one row per sailor whose state is now
+            signed on, signed off or ashore, with the columns Name, Sail Number, State, Time, Late, By, Phone,
+            Emergency Contact, Emergency Phone and Flags. It is the current state only, not the full history:
+            sailors not signed on or withdrawn aren't included, and staff notes are not in it (they are in the
+            log).</li>
+        <li><span class="ui">Show log</span>: every change in the session, newest first: time, sailor, the change,
+            who made it (<i>self</i>, <i>admin</i> or a kiosk), any note, and the address it came from. Below it,
+            <b>Session changes</b> lists when the session was created, archived and so on.</li>
+    </ul>
+    <figure><img src="img/signon/board-log.png" alt="The session log listing each sign-on, sign-off and staff change" loading="lazy">
+        <figcaption>The log: “device_shared” in the Note column is the shared phone flag.</figcaption></figure>
+
+    <h3 id="kiosks">Kiosks (shared tablets)</h3>
+    <p>A kiosk is a tablet or phone left at the clubhouse for anyone to sign on or off. It needs no code, never
+        remembers who used it, and goes back to an empty search a few seconds after each sign-on or sign-off (and
+        after 90 seconds of no use).</p>
+    <ol class="steps">
+        <li>On the <span class="ui">Kiosks</span> tab, type a name such as “Clubhouse tablet 1” and click
+            <span class="ui">Create kiosk</span>.</li>
+        <li>Copy the link shown and open it once on the tablet. The tablet remembers it.</li>
+    </ol>
+    <figure><img src="img/signon/kiosks.png" alt="Kiosks tab after creating a kiosk, with its private link" loading="lazy">
+        <figcaption>The kiosk link is shown only once.</figcaption></figure>
+    <div class="warn"><b>Keep the kiosk link private.</b> Anyone with it can sign sailors on or off without a code.
+        If it gets out, or a tablet goes missing, click <span class="ui">Revoke</span>: it stops working straight
+        away.</div>
+    <div class="warn"><b>Don't log in as admin on the kiosk tablet.</b> The browser remembers the event admin
+        password, which would give anyone using the tablet the sailors' phone numbers. Set the kiosk up from your
+        own device and only open the kiosk link on the tablet.</div>
+
+    <h3 id="after">After the event</h3>
+    <ul>
+        <li>Archive the last session once everyone is ashore.</li>
+        <li>Export the CSV of any session you want to keep (see <a href="#export">what it contains</a>).</li>
+        <li><span class="ui">Delete contact data</span> (on the Sailors tab) removes every sailor's phone number and
+            emergency contact for this event. Names, sail numbers and the sign-on records stay. It also switches off
+            shared lists, so they don't bring the phone numbers back. You have to type <code>DELETE</code> to confirm,
+            and it can't be undone.</li>
+    </ul>
+
+    <div class="next"><a href="index.html">← All guides</a><a href="finish.html">Next: Finish recorder →</a></div>
+</main>
+<footer>Windsurfer Tracker guides</footer>
+</body>
+</html>

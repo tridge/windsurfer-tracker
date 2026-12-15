@@ -1,0 +1,346 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Managing trackers — Windsurfer Tracker guide</title>
+<link rel="icon" type="image/svg+xml" href="../favicon.svg">
+<link rel="stylesheet" href="docs.css">
+</head>
+<body>
+<header class="top"><div class="bar">
+    <img src="../logo.svg" alt=""><a class="name" href="../">Windsurfer Tracker</a>
+    <nav><a href="index.html">Guides</a><a class="opt" href="../faq.html">FAQ</a><a class="opt" href="../support.html">Support</a></nav>
+</div></header>
+<main>
+    <div class="crumbs"><a href="index.html">Guides</a> › Managing trackers</div>
+    <h1>Managing trackers</h1>
+    <p class="lead">For race officers and event admins: how to name the trackers on the live map, sort them into
+        divisions, start and stop them remotely, and deal with a request for assistance.</p>
+    <div class="toc"><b>On this page</b><ol>
+        <li><a href="#passwords">Admin password or tracker password?</a></li>
+        <li><a href="#admin-mode">Turning on admin mode</a></li>
+        <li><a href="#panel">The admin controls</a></li>
+        <li><a href="#popup">A tracker's popup</a></li>
+        <li><a href="#edit">Naming a tracker, its role and division</a></li>
+        <li><a href="#users">The Edit Users page</a></li>
+        <li><a href="#start-stop">Starting and stopping trackers remotely</a></li>
+        <li><a href="#assist">Assistance requests</a></li>
+        <li><a href="#new-log">Starting a new log</a></li>
+        <li><a href="#list">Reading the tracking list</a></li>
+        <li><a href="#gt06">Dedicated GPS trackers</a></li>
+    </ol></div>
+
+    <h2 id="passwords">Admin password or tracker password?</h2>
+    <p>Each event has two kinds of password:</p>
+    <ul>
+        <li>The <b>tracker password</b> is for sailors. When the event has one, the phone app sends it with every
+            position report, so only people who know it can show up on your event's map. It is also needed to upload
+            a GPX or FIT track through <span class="ui">Upload Track</span> in the ☰ menu. An event can have more than one.</li>
+        <li>The <b>admin password</b> is for race officers. It unlocks everything on this page: renaming trackers,
+            remote start and stop, cancelling assistance, starting a new log, choosing the course, and the
+            Finish Recorder.</li>
+    </ul>
+    <p>Don't give the admin password to sailors. The site manager sets the admin password; event admins can change
+        the tracker password in Event Settings — see <a href="event-admin.html#passwords">Admin and tracker passwords</a>.</p>
+
+    <h2 id="admin-mode">Turning on admin mode</h2>
+    <p>Admin mode is turned on from the live tracking map itself.</p>
+    <ol class="steps">
+        <li>Open your event's live tracking map.</li>
+        <li>Tap the <span class="ui">☰</span> menu button (bottom right) and choose <span class="ui">Admin</span>.</li>
+        <li>Type your admin password and tap <span class="ui">OK</span>.</li>
+    </ol>
+    <div class="pair">
+        <figure><img class="phone" src="img/tracking-admin/menu-admin.png" alt="The ☰ menu with the Admin item" loading="lazy">
+            <figcaption><span class="ui">Admin</span> is near the bottom of the ☰ menu.</figcaption></figure>
+        <figure><img class="phone" src="img/tracking-admin/password.png" alt="The Enter admin password box" loading="lazy">
+            <figcaption>The password box shows what you type, so you can check it before tapping OK.</figcaption></figure>
+    </div>
+    <p>Once you're in, a few extra things appear:</p>
+    <ul>
+        <li>an orange <span class="ui">⚙</span> button next to ☰, which opens the <a href="#panel">admin controls</a>;</li>
+        <li>the 🏁 Finish Recorder button under the zoom buttons (if the event uses it — see
+            the <a href="finish.html">Finish Recorder guide</a>);</li>
+        <li>a search button (magnifier) in the tracking list header;</li>
+        <li><span class="ui">Edit</span>, <span class="ui">Stop</span> and other buttons in each tracker's popup.</li>
+    </ul>
+    <figure><img class="phone" src="img/tracking-admin/admin-map.png" alt="The live map in admin mode on a phone" loading="lazy">
+        <figcaption>Admin mode on a phone: the orange ⚙ button is next to ☰, the 🏁 button is under the zoom
+            buttons, and where a tracker has been given a name, its original ID is shown after it in grey.</figcaption></figure>
+    <p>The browser remembers the password for that event, so the next time you open the map on the same device it
+        goes straight into admin mode. To leave admin mode, choose <span class="ui">Admin</span> in the ☰ menu again
+        (the password is still remembered for next time). If the password has been changed, the map opens in the
+        normal view; choosing <span class="ui">Admin</span> then says <i>Invalid password</i>, and asks for the new
+        one the next time you choose it.</p>
+    <div class="warn"><b>Shared devices:</b> because the password is remembered, don't turn on admin mode on someone
+        else's phone or a public computer.</div>
+
+    <h2 id="panel">The admin controls</h2>
+    <p>Tap the orange <span class="ui">⚙</span> button to open the admin controls. Tap anywhere on the map to close them.</p>
+    <figure><img class="phone" src="img/tracking-admin/admin-panel.png" alt="The Admin Controls panel" loading="lazy">
+        <figcaption>The admin controls.</figcaption></figure>
+    <table>
+        <tr><th>Control</th><th>What it does</th></tr>
+        <tr><td><span class="ui">Show hidden trackers</span></td><td>Shows trackers you've marked as hidden (see
+            <a href="#edit">below</a>). They appear with a grey HIDDEN badge. The number is how many are hidden.</td></tr>
+        <tr><td><span class="ui">Show track outliers (red)</span></td><td>On tracks you've turned on with
+            <i>Display Track</i>, also shows in red the GPS points that were left out as impossible jumps.</td></tr>
+        <tr><td><span class="ui">Show accuracy circles</span></td><td>Draws a circle round trackers whose GPS position
+            is poor (worse than 50&nbsp;m), showing how far out it could be.</td></tr>
+        <tr><td><span class="ui">📄 Start New Log</span></td><td>Clears today's tracks from the map — see
+            <a href="#new-log">Starting a new log</a>.</td></tr>
+        <tr><td><span class="ui">⏹ All IDLE</span>, <span class="ui">▶ All START</span></td><td>Puts every active tracker into
+            idle, or starts every idle tracker — see <a href="#start-stop">Starting and stopping</a>.</td></tr>
+        <tr><td><span class="ui">💤 All SLEEP</span></td><td>Only shown if the event has manual sleep controls turned
+            on. See <a href="#sleep">Overnight sleep</a>.</td></tr>
+        <tr><td><span class="ui">Active course</span>, <span class="ui">✏️ Create / edit courses</span></td><td>Chooses
+            which course is shown on the map, and opens the Courses page. See <a href="courses.html">Courses</a>.</td></tr>
+        <tr><td><span class="ui">👥 Edit Users</span></td><td>Opens the <a href="#users">Edit Users</a> page in a new tab.</td></tr>
+        <tr><td><span class="ui">📋 View Registrations</span></td><td>Only shown if the event takes registrations.</td></tr>
+        <tr><td><span class="ui">✍️ Sign-On Admin</span></td><td>Opens sign-on administration — see <a href="signon.html">Sign-on</a>.</td></tr>
+        <tr><td><span class="ui">Start Simulator</span></td><td>Only shown if the event has simulator controls turned
+            on. Adds pretend sailors sailing the active course, for practice or testing.</td></tr>
+    </table>
+
+    <h2 id="popup">A tracker's popup</h2>
+    <p>Tap a tracker on the map, or its row in the tracking list, to open its popup. In admin mode the popup has
+        extra buttons next to the name.</p>
+    <figure><img src="img/tracking-admin/popup.png" alt="A sailor's popup with Edit and Stop buttons" loading="lazy">
+        <figcaption>A tracker's popup in admin mode, with <span class="ui">Edit</span> and <span class="ui">Stop</span>.</figcaption></figure>
+    <ul>
+        <li><span class="ui">Edit</span> — change its name, role or division (next section).</li>
+        <li><span class="ui">Stop</span> — tell the tracker to stop tracking.</li>
+        <li><span class="ui">Start</span> (green) — only for an idle tracker: tell it to start tracking again.</li>
+        <li><span class="ui">Cancel Assist</span> — only when it is asking for assistance.</li>
+        <li><span class="ui">💤 SLEEP</span> — only if the event has manual sleep controls turned on.</li>
+    </ul>
+    <p>The popup also shows the tracker's speed, battery (with how fast it's draining, when known), phone signal,
+        GPS accuracy, when it last reported and the app version. Admins also see the phone's operating system.
+        A tracker that hasn't sent a position (for example one that has been idle all day) opens a small info box
+        instead of a map popup, with the same buttons.</p>
+
+    <h2 id="edit">Naming a tracker, its role and division</h2>
+    <p>Sailors choose their own ID in the app, and dedicated trackers have a code like G123456. You can give any
+        tracker a better display name, and change how it is shown, without touching the device.</p>
+    <ol class="steps">
+        <li>In admin mode, open the tracker's popup and tap <span class="ui">Edit</span>.</li>
+        <li>Fill in what you want to change, then tap <span class="ui">Save</span>.</li>
+    </ol>
+    <figure><img class="phone" src="img/tracking-admin/edit-user.png" alt="The Edit User dialog" loading="lazy">
+        <figcaption>The Edit User dialog. Blank fields keep the tracker's own values.</figcaption></figure>
+    <table>
+        <tr><th>Field</th><th>What it does</th></tr>
+        <tr><td><span class="ui">Display Name</span></td><td>The name shown on the map, in the list and elsewhere.
+            Leave blank to use the tracker's own ID (or a dedicated tracker's default name, if the site manager has
+            given it one).</td></tr>
+        <tr><td><span class="ui">Role</span></td><td>Sailor, Support Boat, Spectator or Buoy. This changes the icon
+            and which group the tracker is listed in. <span class="ui">Default</span> uses whatever the app says.
+            Handy when someone has picked the wrong role in the app, or when a tracker is fixed to a mark. A tracker
+            set as a buoy doesn't get the assistance banner or beep on the live map, and in the Android app the role also decides whether the assist
+            button is shown, so check that sailors are set as sailors.</td></tr>
+        <tr><td><span class="ui">Division</span></td><td>Any short label, such as a fleet or weight division. Divisions
+            you've used before are offered as you type. Once trackers have divisions, everyone gets a division
+            filter (the funnel) in the tracking list header.</td></tr>
+        <tr><td><span class="ui">Hidden (not shown on map)</span></td><td>Takes the tracker off the map and list for
+            everyone, for example a test phone or a unit left on charge. Admins can still see it with
+            <span class="ui">Show hidden trackers</span>. On the live map, a hidden tracker's assistance request is not
+            shown or sounded unless that box is ticked, so don't hide anyone who is out on the water.</td></tr>
+        <tr><td><span class="ui">Info</span></td><td>A short note shown under the name in the popup, such as a
+            sail number or a club.</td></tr>
+    </table>
+    <p><span class="ui">Remove Override</span> (shown once a tracker has changes) removes this event's changes.
+        The tracker goes back to its own values (or, for a dedicated tracker, to any default name the site manager
+        has given it).</p>
+    <div class="note"><b>Note:</b> the changes are for this event only. The device itself isn't changed, and the
+        sailor doesn't need to do anything. If the phone app sends a device ID, the change stays with that phone
+        even if the sailor later changes the ID typed in the app.</div>
+
+    <h2 id="users">The Edit Users page</h2>
+    <p>To set up many trackers at once — say, divisions for the whole fleet before a regatta — use the Edit Users
+        page. Open it from <span class="ui">👥 Edit Users</span> in the admin controls.</p>
+    <figure><img src="img/tracking-admin/users.png" alt="The Edit Users page in admin mode, a table of trackers" loading="lazy">
+        <figcaption>Edit Users: one row per tracker the event knows about. A dedicated tracker's device number is
+            shown in grey under its ID.</figcaption></figure>
+    <ul>
+        <li>If you're already in admin mode on this device, the page opens ready to edit. Otherwise, type the admin
+            password in the box at the top and tap <span class="ui">Admin</span>. Without the password you can only
+            look.</li>
+        <li>Each row has the same fields as the <a href="#edit">Edit dialog</a>: display name, role, division, hidden
+            and info. A grey name in an empty box is the tracker's current name.</li>
+        <li>Rows you've changed are outlined in orange. Nothing is saved until you click <span class="ui">Save</span>
+            at the top (or load a divisions file, below), which saves every changed row at once.</li>
+        <li>Click a column heading to sort by it; use the search box to find a tracker by ID, name, device ID,
+            division or info.</li>
+        <li>Clearing every field in a row and saving removes that tracker's changes completely.</li>
+        <li>On a narrow screen (such as a phone) the Info column is not shown.</li>
+    </ul>
+    <div class="warn"><b>Reload the map afterwards.</b> A live map that is already in admin mode keeps the names
+        and divisions it loaded when admin mode was turned on. If you then use <span class="ui">Edit</span> on that
+        map, it can put back the old values for that tracker. After bulk changes on the Edit Users page, reload any
+        open live map before editing there.</div>
+    <h3>Loading divisions from a spreadsheet</h3>
+    <p><span class="ui">Load Divisions</span> reads a CSV file (save your spreadsheet as CSV). The first row must be
+        headings, with a <code>division</code> column and an <code>id</code> column, a <code>name</code> column, or
+        both. Other columns are ignored.</p>
+    <ul>
+        <li>Each row is matched to a tracker by its exact ID, or failing that by its display name (ignoring case and
+            extra spaces).</li>
+        <li>A row that matches no tracker, by ID or name, but has an ID is added, ready for when that tracker turns up.</li>
+        <li>The divisions are saved straight away, together with any other unsaved changes on the page. Any names that couldn't be matched are listed at the top of the page.</li>
+    </ul>
+    <div class="note"><b>Check the result:</b> after loading a file, reload the Edit Users page and check that the
+        divisions are there before racing.</div>
+
+    <h2 id="start-stop">Starting and stopping trackers remotely</h2>
+    <p>Trackers can be put into <b>idle</b> between races or at the end of the day. An idle tracker stops recording
+        its position (which saves battery) but keeps checking in, so it stays in the list marked
+        <b style="color:#2563eb">IDLE</b> and you can start it again from shore.</p>
+    <ul>
+        <li><span class="ui">⏹ All IDLE</span> (admin controls) sends every active tracker on the event (any not already
+            stopped or idle) to idle —
+            all of them, whatever division filter or search you have on.
+            Dedicated trackers that connect later start in idle too; phones that join later don't, so check the
+            list for late arrivals.</li>
+        <li><span class="ui">▶ All START</span> starts every idle tracker on the event, again ignoring any filter.
+            Dedicated trackers that connect later start tracking.</li>
+        <li><span class="ui">Stop</span> and <span class="ui">Start</span> in a tracker's popup do the same for just
+            that one.</li>
+    </ul>
+    <figure><img src="img/tracking-admin/idle-popup.png" alt="An idle tracker's info box with Edit and Start buttons" loading="lazy">
+        <figcaption>An idle tracker has a green <span class="ui">Start</span> button.</figcaption></figure>
+    <p>Each button asks you to confirm first. The command reaches a tracker the next time it talks to the server.
+        For a phone it is only kept for a short time (30 seconds for a stop, 90 seconds for a start), so a phone
+        with no signal can miss it. Always check that the tracker's status has changed in the list, and send the
+        command again if it hasn't. For a dedicated tracker the list changes to IDLE or back straight away, even
+        before the unit has heard the command, so before racing check that it is sending fresh positions (its
+        <i>Updated</i> time keeps going back to a few seconds ago, and it moves on the map).</p>
+    <div class="note"><b>Phones and idle:</b> a phone only goes into idle if the site manager has turned idle on for
+        the event (an <i>Idle Interval</i> in the event's settings). Otherwise a stopped phone stops completely and
+        shows <b style="color:#c00">STOPPED</b>: it no longer checks in, so <span class="ui">Start</span> can't reach
+        it, and the sailor has to start tracking again in the app.</div>
+    <div class="tip"><b>Tip:</b> sailors can still start and stop tracking themselves in the app. The remote
+        controls are for when they forget — for example a phone left tracking in a bag after racing.</div>
+    <h3 id="sleep">Overnight sleep</h3>
+    <p>If the event has <i>Show manual sleep controls</i> turned on in <a href="event-admin.html#settings">Event
+        Settings</a>, there is also <span class="ui">💤 All SLEEP</span> in the admin controls and
+        <span class="ui">💤 SLEEP</span> in each popup. These are for GT06 dedicated trackers left out overnight: a
+        sleeping unit goes into a low-power state and only wakes briefly now and then (how it sleeps and how often
+        it wakes depends on the unit and the server's settings), so it uses much less battery. It shows as
+        <b style="color:#7c3aed">💤 SLEEP</b> in the list. Don't use SLEEP on phones: nothing is sent to them,
+        even though the list may show SLEEP. JT808 units just go to idle. Use <span class="ui">Start</span> or <span class="ui">▶ All START</span>
+        to wake it for racing — a sleeping unit only hears this at its next wake, so do it well before the start.</p>
+
+    <h2 id="assist">Assistance requests</h2>
+    <p>Sailors can ask for help from the Android app by pressing and holding its assist button (if the event has
+        the assist button turned on); the iPhone app from the App Store doesn't have this button. A dedicated
+        tracker's SOS button does the same. When a request comes in, on the live map:</p>
+    <ul>
+        <li>a red <b>⚠ <i>name</i> NEEDS ASSISTANCE</b> banner appears at the top of the tracking list — tap it to go
+            to the sailor;</li>
+        <li>the sailor's row moves to the top of the list with a red dot and an ASSIST badge;</li>
+        <li>the page plays a two-tone beep, and repeats it every 10 seconds until the request is cleared.</li>
+    </ul>
+    <p>Assistance requests are shown even if that sailor is outside the division filter. The banner and beep are
+        not given for hidden trackers (unless <span class="ui">Show hidden trackers</span> is ticked) or for trackers
+        set as buoys. While the
+        tracker search is in use, the banner stays but the sailor's row may be filtered out of the list.</p>
+    <div class="pair">
+        <figure><img src="img/tracking-admin/assist-list.png" alt="Tracking list with a NEEDS ASSISTANCE banner" loading="lazy">
+            <figcaption>The assistance banner and the sailor at the top of the list.</figcaption></figure>
+        <figure><img src="img/tracking-admin/assist-popup.png" alt="Popup with the ASSIST warning and the Cancel Assist button" loading="lazy">
+            <figcaption>The sailor's popup, with <span class="ui">Cancel Assist</span> for admins.</figcaption></figure>
+    </div>
+    <div class="warn"><b>The beep needs one tap first.</b> Browsers don't let a page make sound until you've
+        clicked or tapped on it. On the laptop or tablet you use for safety watch, tap the map once after opening it.
+        Keep the screen awake and the volume up. If the <span class="ui">🏠 Home</span> button at the top left
+        turns red and says <i>no connection</i>, the page has lost touch with the server and the map is not
+        updating; the <i>Last update</i> time at the bottom of the tracking list shows when it last did.</div>
+    <div class="warn"><b>Not an emergency service.</b> An assistance request only reaches people watching the live
+        map, and support boats running the app in Support Boat role (their phone sounds an alarm), and only when the
+        sailor's device has signal. Always have your normal safety cover on the water.</div>
+    <p>Once the sailor has been looked after, clear the alert:</p>
+    <ol class="steps">
+        <li>Open the sailor's popup (tap the banner or their row).</li>
+        <li>Tap <span class="ui">Cancel Assist</span> and confirm.</li>
+    </ol>
+    <p>The request is cleared on the device itself; the phone shows the sailor that an admin cancelled it. The
+        banner and beep stop when it clears. As with <a href="#start-stop">Stop and Start</a>, a phone with no signal
+        can miss the cancel, so check that the alert has gone and try again if not. A sailor can also cancel the
+        request in the app.</p>
+
+    <h2 id="new-log">Starting a new log</h2>
+    <p><span class="ui">📄 Start New Log</span> in the admin controls gives you a clean map, for example after
+        practice and before the first race.</p>
+    <ul>
+        <li>The tracks drawn on the map are cleared, and the tracking list is emptied. Trackers come back as they next
+            report.</li>
+        <li>Nothing is deleted: earlier tracks are still on the <a href="review.html">Track Review</a> page.</li>
+    </ul>
+    <p>It asks you to confirm first. You don't need to do this every day: a new day starts a new log by itself.</p>
+
+    <h2 id="list">Reading the tracking list</h2>
+    <p>The tracking list shows a few extra things that help admins spot problems:</p>
+    <table>
+        <tr><th>You see</th><th>Meaning</th></tr>
+        <tr><td><span style="color:#999">[ID]</span> after a name</td><td>The tracker's own ID, when you've given it a
+            display name (admins only).</td></tr>
+        <tr><td>Green dot</td><td>The tracker has been heard from in the last 2 minutes. This doesn't always mean
+            its position is new: an idle tracker, or one with no GPS fix, keeps showing its last known position.</td></tr>
+        <tr><td>Orange dot, faded marker</td><td>No report for over 2 minutes.</td></tr>
+        <tr><td><b style="color:#2563eb">IDLE</b>, <b style="color:#c00">STOPPED</b>, <b style="color:#7c3aed">💤 SLEEP</b></td>
+            <td>Not tracking: idle, stopped by the sailor or an admin, or in overnight sleep.</td></tr>
+        <tr><td><b style="color:#d97706">NOGPS</b>, <b style="color:#f97316">BADGPS</b></td><td>The tracker is reporting
+            but has no GPS fix, or a poor one.</td></tr>
+        <tr><td>Orange ⚡ badge</td><td>The phone's power saver or battery optimisation is on, which can stop it
+            reporting in the background. Ask the sailor to turn it off for the app.</td></tr>
+        <tr><td>Purple OLDVER badge</td><td>An old version of the app. Ask the sailor to update.</td></tr>
+        <tr><td>Red battery percentage</td><td>Battery below 20%.</td></tr>
+    </table>
+    <p>The <span class="ui">⚙</span> button in the list header sorts the list by name, last updated or battery.</p>
+    <h3>Finding a tracker</h3>
+    <p>In admin mode, the magnifier in the list header opens a search box. Type part of a name or ID. For a
+        dedicated tracker you can type the number printed on its label: <code>123456</code> finds G123456 even when it
+        has been renamed. Press Enter to jump to the first match; press Esc to clear the search.</p>
+    <figure><img class="phone" src="img/tracking-admin/search.png" alt="The tracker search finding a renamed tracker by its number" loading="lazy">
+        <figcaption>Searching for 123456 finds the tracker renamed “Tom R”.</figcaption></figure>
+
+    <h2 id="gt06">Dedicated GPS trackers</h2>
+    <p>As well as phones, the system works with small dedicated GPS trackers (GT06-type and JT808-type units) that
+        a sailor can carry in a pouch.</p>
+    <ul>
+        <li>They appear on the map just like phones. Their ID is a letter and the last six digits of the unit's
+            device number: <b>G</b> for GT06 units and <b>J</b> for JT808 units, for example <code>G123456</code>.
+            The six digits are usually printed on the unit's label.</li>
+        <li>Give them names, roles and divisions in exactly the same way as phones: with <a href="#edit">Edit</a> in
+            the popup, or on the <a href="#users">Edit Users</a> page. Renaming a unit for one event doesn't affect
+            other events.</li>
+        <li><span class="ui">Stop</span>, <span class="ui">Start</span>, <span class="ui">⏹ All IDLE</span>,
+            <span class="ui">▶ All START</span> and <span class="ui">💤 SLEEP</span> work on them too. Idle units
+            don't record their position.</li>
+        <li>An SOS press shows as an <a href="#assist">assistance request</a>; clear it with
+            <span class="ui">Cancel Assist</span>.</li>
+    </ul>
+    <h3>For the site manager: the GT06 Trackers tab</h3>
+    <p>Which event a GT06 unit reports to is set by the site manager, on the <i>Event Management</i> page (manage.html),
+        which uses the separate manager password. Event admins don't need it day to day.</p>
+    <figure><img src="img/tracking-admin/manage-gt06.png" alt="The GT06 Trackers tab of the Event Management page" loading="lazy">
+        <figcaption>The GT06 Trackers tab, with one (simulated) unit online.</figcaption></figure>
+    <ul>
+        <li>The <span class="ui">Event</span> column chooses which event each unit reports to. The change is saved as
+            soon as you pick it and applies from the unit's next check-in.</li>
+        <li>The <span class="ui">Name</span> column sets the unit's default name, used by every event unless the
+            event gives it its own name. Type the names, then click <span class="ui">Save</span>.</li>
+        <li>Select units with the tick boxes to <span class="ui">Hide</span> or <span class="ui">Unhide</span> them
+            in every event (an event's own Hidden setting still wins), or to <span class="ui">Register</span> new units
+            that are online (each is given its own login and reboots; it shows <i>prov ✓</i> once it has reconnected
+            with that login).</li>
+        <li>The tab also shows each unit's battery, firmware and when it was last seen, with buttons to refresh,
+            reboot or update a unit that is online.</li>
+    </ul>
+
+    <div class="next"><a href="tracking.html">← Tracking</a><a href="courses.html">Next: Courses →</a></div>
+</main>
+<footer>Windsurfer Tracker guides</footer>
+</body>
+</html>

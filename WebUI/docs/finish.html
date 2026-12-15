@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Finishes and results — Windsurfer Tracker guide</title>
+<link rel="icon" type="image/svg+xml" href="../favicon.svg">
+<link rel="stylesheet" href="docs.css">
+</head>
+<body>
+<header class="top"><div class="bar">
+    <img src="../logo.svg" alt=""><a class="name" href="../">Windsurfer Tracker</a>
+    <nav><a href="index.html">Guides</a><a class="opt" href="../faq.html">FAQ</a><a class="opt" href="../support.html">Support</a></nav>
+</div></header>
+<main>
+    <div class="crumbs"><a href="index.html">Guides</a> › Finishes and results</div>
+    <h1>Finishes and results</h1>
+    <p class="lead">The Finish Recorder lets a race officer at the finish line start a race and tap each sailor
+        as they cross. The Results page then shows everyone the finishing order and times.</p>
+    <div class="toc"><b>On this page</b><ol>
+        <li><a href="#how">How it works</a></li>
+        <li><a href="#open">Opening the Finish Recorder</a></li>
+        <li><a href="#race">Creating and starting a race</a></li>
+        <li><a href="#list">The sailor list</a></li>
+        <li><a href="#record">Recording finishes, DNF and DNS</a></li>
+        <li><a href="#manual">Sailors without a tracker</a></li>
+        <li><a href="#fix">Fixing mistakes</a></li>
+        <li><a href="#end">Ending, resetting and deleting a race</a></li>
+        <li><a href="#results">The Results page</a></li>
+        <li><a href="#export">Downloading results</a></li>
+    </ol></div>
+
+    <h2 id="how">How it works</h2>
+    <ul>
+        <li>The race's start time is the moment you tap <span class="ui">START</span>. Each finish time is the
+            moment you tap that sailor's 🏁 button. Both come from the phone's clock.</li>
+        <li>Finishes are <b>not</b> worked out from GPS. The trackers are used to list the sailors, show how they
+            are going, and sort them by how close they are to the finish line. The finish itself is always your tap.</li>
+        <li>Places are in the order you record the finishes. Times are elapsed time from the start (line honours).
+            There's no handicap or division scoring.</li>
+        <li>Each tap is sent to the server straight away, so the Results page can show it.</li>
+    </ul>
+
+    <h2 id="open">Opening the Finish Recorder</h2>
+    <p>The Finish Recorder is turned on for an event unless an event admin has switched it off. It's the
+        <span class="ui">Finish Recorder &amp; Results</span> setting in <span class="ui">Event Settings</span>
+        (see <a href="event-admin.html">Setting up an event</a>). Turning it off hides both the 🏁 button and the
+        Results menu item.</p>
+    <ol class="steps">
+        <li>Open the event's live tracking page on your phone.</li>
+        <li>If there's no 🏁 button under the map's zoom buttons, switch on admin mode: tap
+            <span class="ui">☰</span>, then <span class="ui">⚙️ Admin</span>, and enter your admin password if asked
+            (see <a href="tracking-admin.html">Managing trackers</a>). A phone that has used admin mode before
+            usually turns it on by itself.</li>
+        <li>Tap the 🏁 button.</li>
+    </ol>
+    <figure><img class="phone" src="img/finish/live-flag.png" alt="Live tracking on a phone in admin mode, with the chequered flag button on the left below the zoom buttons" loading="lazy">
+        <figcaption>In admin mode the 🏁 button appears under the zoom buttons.</figcaption></figure>
+    <p>The Finish Recorder opens over the map. Tap <span class="ui">← Live</span> at the top left to go back to the
+        map. If tapping 🏁 again then shows the map instead of the recorder, reload the page and tap 🏁 (reloading loses any <a href="#manual">hand-added sailors</a>).</p>
+    <p>You can also open the recorder on its own page, for example as a bookmark on the finish boat's phone. Take
+        the address of the event's live tracking page and change <code>event.html</code> to
+        <code>finish.html</code>, keeping the rest (such as <code>?eid=…</code>) so it opens the right event. It asks
+        for the event's admin password the first time, and the phone remembers it.</p>
+
+    <h2 id="race">Creating and starting a race</h2>
+    <ol class="steps">
+        <li>Tap <span class="ui">+ New</span>. The name is filled in as <i>Race 1</i>, <i>Race 2</i> and so on;
+            change it if you like, then tap <span class="ui">Create</span>.</li>
+        <li>The new race is selected in the race menu at the top. Use that menu to switch between races. After a
+            reload the recorder picks the newest race, so check the menu shows the race you're recording.</li>
+        <li>When the race starts (on the gun), tap <span class="ui">START</span>. The timer at the top right
+            starts counting.</li>
+    </ol>
+    <div class="pair">
+        <figure><img class="phone" src="img/finish/new-race.png" alt="New Race box with the name Race 1 and Cancel and Create buttons" loading="lazy">
+            <figcaption>Naming a new race.</figcaption></figure>
+        <figure><img class="phone" src="img/finish/ready.png" alt="Finish Recorder for Race 1 before the start, with a green START button and the list of sailors" loading="lazy">
+            <figcaption>Before the start: the sailors are listed but there are no finish buttons yet.</figcaption></figure>
+    </div>
+    <div class="warn"><b>Tap START on the gun.</b> There's no way to type in or adjust a start time.
+        <span class="ui">RESET</span> clears the start and every result, and a new START uses the time you tap it, so
+        only reset if the race itself is being restarted. If you tapped START a little late, carry on and note the
+        difference for scoring.</div>
+    <div class="tip"><b>Tip:</b> Give each race its own name. The suggested name counts the races, so after deleting
+        one it can repeat a name that's already used.</div>
+    <div class="tip"><b>Tip:</b> Make sure the phone's clock is set automatically. The start and finish times
+        are taken from it.</div>
+
+    <h2 id="list">The sailor list</h2>
+    <p>Every tracker with the <i>sailor</i> role that has reported to the event appears in the list (support boats
+        and spectators don't). A sailor whose tracker hasn't reported yet isn't listed, so check the list against
+        your entries before the start.
+        Names are the ones set by an admin (see <a href="tracking-admin.html">Managing trackers</a>), otherwise the
+        tracker's own name. The heading shows how many sailors there are.</p>
+    <p>For each sailor still racing you see:</p>
+    <ul>
+        <li>a dot: <b>green</b> if the tracker reported in the last 2 minutes, <b>orange</b> if it's older,
+            <b>grey</b> for a sailor added by hand;</li>
+        <li>speed, battery, signal, how long ago it last reported, and any warnings such as
+            <i>ASSIST</i>, <i>IDLE</i>, <i>STOPPED</i> or <i>NOGPS</i>.</li>
+    </ul>
+    <p>The list doesn't jump around on its own: sailors who appear later are added at the bottom. Tap
+        <span class="ui">↕ Sort</span> to reorder it: sailors still racing first, closest to the finish line at the
+        top, then finishers in place order, then DNF and DNS.</p>
+    <p><span class="ui">↕ Sort</span> uses the finish line from the event's course (see
+        <a href="courses.html">Courses and marks</a>), and is greyed out if the course has no finish. If the event has
+        more than one course (A, B …), a course menu appears at the top so you can pick whose finish line to use.
+        The course is read when the recorder opens; if it changes, reload the page (see the
+        <a href="#manual">hand-added sailors</a> warning first). Sorting uses each sailor's
+        estimated position, so treat it as a guide to who is coming next.</p>
+    <figure><img class="phone" src="img/finish/racing.png" alt="Race 1 running for 20 minutes, each sailor with a blue finish flag button, DNF and DNS buttons" loading="lazy">
+        <figcaption>A race under way, sorted by distance to the finish.</figcaption></figure>
+
+    <h2 id="record">Recording finishes, DNF and DNS</h2>
+    <p>Once the race has started, each sailor still racing has three buttons:</p>
+    <table>
+        <tr><th>Button</th><th>What it does</th></tr>
+        <tr><td>🏁 (blue)</td><td>Records a finish at the moment you tap. The row turns green and shows the place
+            (1st, 2nd …) and elapsed time.</td></tr>
+        <tr><td><span class="ui">DNF</span></td><td>Did not finish. The row turns orange.</td></tr>
+        <tr><td><span class="ui">DNS</span></td><td>Did not start. The row turns orange.</td></tr>
+    </table>
+    <p>Tap 🏁 as the sailor crosses the line. An hourglass shows while the tap is being saved; then the row
+        changes. The time is taken at the moment of the tap, not when it's saved.</p>
+    <figure><img class="phone" src="img/finish/finished.png" alt="Race 1 with three finishers in green showing places and times, one DNF in orange, a fourth finisher added by hand, and two sailors still racing" loading="lazy">
+        <figcaption>Finished sailors show their place and elapsed time; the ↩ button undoes a result.</figcaption></figure>
+    <div class="warn"><b>Keep a written backup.</b> If the phone can't reach the server, a <i>Connection error</i>
+        message appears and the sailor goes back to racing. Nothing is queued to send later, and the finish may or
+        may not have been saved. Write down sail numbers, order and times as they cross, then check the Results page
+        before tapping again (a new tap gets the new time). With several sailors crossing together, also check that
+        every row you tapped has turned green and that the places match your written order.</div>
+    <div class="note"><b>One recorder per race.</b> A sailor can only have one result in a race; a second tap
+        gives <i>already has a result</i>. The recorder doesn't keep checking for results recorded on another phone
+        (it only fetches them when you record or change something, or reload), so it's simplest for one person to
+        record each race.</div>
+
+    <h2 id="manual">Sailors without a tracker</h2>
+    <p>If someone is racing without a tracker, add them by hand:</p>
+    <ol class="steps">
+        <li>Scroll to the bottom and tap <span class="ui">+ Add Sailor</span>.</li>
+        <li>Type their name or sail number and tap <span class="ui">Add</span>.</li>
+        <li>They appear at the bottom of the list (grey dot, marked <i>Manual</i>), with the same 🏁, DNF and DNS
+            buttons.</li>
+    </ol>
+    <figure><img class="phone" src="img/finish/add-sailor.png" alt="Add Sailor box with the name Visitor 42" loading="lazy">
+        <figcaption>Adding a sailor who has no tracker.</figcaption></figure>
+    <div class="warn"><b>Hand-added sailors are only on this phone.</b> Their name isn't sent to the server: on the
+        Results page and in downloads they show as <i>M01</i>, <i>M02</i> and so on, in the order you added them.
+        Write down who is who. They also vanish if the page is reloaded, and numbering starts again at M01, so a
+        sailor added after a reload can be mixed up with an earlier one's result. Add them and record their results
+        without reloading the page. If you need the map or the Results page meanwhile, open them in another browser
+        tab rather than leaving the recorder.</div>
+
+    <h2 id="fix">Fixing mistakes</h2>
+    <ul>
+        <li><b>Wrong sailor tapped, or a DNF that should be a finish:</b> tap ↩ on that row. The result is
+            removed and the sailor goes back to racing, so you can record them again.</li>
+        <li>You can't edit a finish time. Undoing and tapping 🏁 again records the time of the new tap, and puts
+            that sailor after everyone already finished.</li>
+        <li><b>Wrong start:</b> <span class="ui">RESET</span> clears the start and every result, so only use it if
+            the race itself is restarted (see <a href="#race">Creating and starting a race</a>).</li>
+    </ul>
+
+    <h2 id="end">Ending, resetting and deleting a race</h2>
+    <p>The bar under the header has these buttons (<span class="ui">END</span> and <span class="ui">RESET</span>
+        only once the race has started):</p>
+    <ul>
+        <li><span class="ui">END</span>: asks <i>End "Race 1" and stop the timer?</i>, then stops the timer at the
+            race's length. The button then reads <span class="ui">ENDED</span>. You can still record late finishers
+            after ending. Ending doesn't mark anyone DNF: sailors with no result are left out of the Results page and
+            downloads, so record a DNF or DNS for each entrant in this race who has no result (leave alone any
+            listed sailors who weren't in this race).</li>
+        <li><span class="ui">RESET</span>: after a confirmation, clears the start time, end time <b>and all results</b>,
+            ready to start again.</li>
+        <li><span class="ui">Del</span>: after a confirmation, deletes the race and all its results.</li>
+    </ul>
+    <div class="pair">
+        <figure><img class="phone" src="img/finish/end-race.png" alt="End Race confirmation box with Cancel and End Race buttons" loading="lazy">
+            <figcaption>Ending a race.</figcaption></figure>
+        <figure><img src="img/finish/ended-bar.png" alt="Race bar showing RESET, a grey ENDED button, Sort and Del" loading="lazy">
+            <figcaption>After ending, the button turns grey and reads ENDED.</figcaption></figure>
+    </div>
+    <p>Results can't be brought back after a reset or delete, so check you have the right race selected.</p>
+
+    <h2 id="results">The Results page</h2>
+    <p>Anyone can see the results: on the live tracking page tap <span class="ui">☰</span> then
+        <span class="ui">🏆 Results</span>. No password is needed. The page refreshes itself every 30 seconds.</p>
+    <figure><img src="img/finish/results.png" alt="Preliminary Results page with Race 2 in progress showing a DNS, and Race 1 with places, names and elapsed times" loading="lazy">
+        <figcaption>The latest race is at the top. A hand-added sailor shows as M01.</figcaption></figure>
+    <ul>
+        <li>Each race has a card, the most recently started first (races not started yet come after). The header shows its start and end clock times and its length, or
+            <i>In progress</i> or <i>Not started</i>. Clock times are in the viewer's own time zone.</li>
+        <li>Finishers are listed in place order with their elapsed time (minutes:seconds, or hours:minutes:seconds),
+            then DNF, then DNS.</li>
+        <li>Names come from the names an admin set for the trackers; otherwise the tracker's ID is shown. The name
+            is saved with the result when it's recorded, so set names before the race (renaming a tracker later
+            doesn't always change earlier results).</li>
+        <li>The page is headed <i>Preliminary Results</i>, and says the results are preliminary and unofficial.
+            Use them as the finish record for your own scoring, protests and handicaps.</li>
+    </ul>
+    <p>Results can't be edited on this page. Make any change in the Finish Recorder, and the Results page picks it
+        up at its next refresh.</p>
+
+    <h2 id="export">Downloading results</h2>
+    <p>Once any race has a result, two buttons appear above the races:</p>
+    <ul>
+        <li><span class="ui">Excel</span> downloads a spreadsheet with one sheet per race.</li>
+        <li><span class="ui">CSV</span> downloads a single file with each race one after the other.</li>
+    </ul>
+    <p>Both list the races oldest first, skip races with no results, and have the columns Place, Name, ID, Time
+        and Status (<i>Finished</i>, <i>DNF</i> or <i>DNS</i>). The file name ends with today's date (in UTC).</p>
+
+    <div class="next"><a href="signon.html">← Running sign-on</a><a href="tracking-admin.html">Next: Managing trackers →</a></div>
+</main>
+<footer>Windsurfer Tracker guides</footer>
+</body>
+</html>

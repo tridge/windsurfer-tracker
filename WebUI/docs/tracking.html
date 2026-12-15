@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Live tracking — Windsurfer Tracker guide</title>
+<link rel="icon" type="image/svg+xml" href="../favicon.svg">
+<link rel="stylesheet" href="docs.css">
+<style>
+    .badge { display: inline-block; font-weight: 700; font-size: 0.85em; }
+    .dot { display: inline-block; width: 11px; height: 11px; border-radius: 50%; vertical-align: -1px; }
+    figure img.small { max-width: 240px; }
+</style>
+</head>
+<body>
+<header class="top"><div class="bar">
+    <img src="../logo.svg" alt=""><a class="name" href="../">Windsurfer Tracker</a>
+    <nav><a href="index.html">Guides</a><a class="opt" href="../faq.html">FAQ</a><a class="opt" href="../support.html">Support</a></nav>
+</div></header>
+<main>
+    <div class="crumbs"><a href="index.html">Guides</a> › Live tracking</div>
+    <h1>Live tracking</h1>
+    <p class="lead">Watch a race as it happens: the sailors, support boats and spectators who are tracking show on a live map.
+        This guide is for spectators, families and race officers watching the map. No password is needed to watch.</p>
+    <div class="toc"><b>On this page</b><ol>
+        <li><a href="#open">Open an event</a></li>
+        <li><a href="#map">The map</a></li>
+        <li><a href="#markers">Markers, labels and tails</a></li>
+        <li><a href="#list">The Tracking list</a></li>
+        <li><a href="#sailor">Looking at one sailor</a></li>
+        <li><a href="#course">The course and division buttons</a></li>
+        <li><a href="#divisions">Sorting and showing only some divisions</a></li>
+        <li><a href="#wind">Live wind</a></li>
+        <li><a href="#menu">The ☰ menu</a></li>
+        <li><a href="#assist">Assistance requests</a></li>
+        <li><a href="#missing">Can't see a sailor?</a></li>
+        <li><a href="#phone">Watching on a phone</a></li>
+        <li><a href="#app">Get the app (sailors)</a></li>
+    </ol></div>
+
+    <h2 id="open">Open an event</h2>
+    <p>Each club or regatta is an <em>event</em> with its own live map.</p>
+    <ol class="steps">
+        <li>Go to the Windsurfer Tracker front page.</li>
+        <li>Type part of the club or event name in the <span class="ui">Find a club or event…</span> box and pick it from the list.
+            You can also scroll down to <span class="ui">Clubs and events</span>, or tap <span class="ui">📍 Nearest first</span> to list the events closest to you.</li>
+        <li>On the event's home page, tap <span class="ui">🗺️ Live Tracking</span>.</li>
+    </ol>
+    <figure><img src="img/tracking/front-search.png" alt="The front page with 'demo' typed in the search box and Demo Sailing Club offered below" loading="lazy">
+        <figcaption>Search for the club or event on the front page.</figcaption></figure>
+    <figure><img class="phone" src="img/tracking/event-home.png" alt="An event home page with Live Tracking, Courses, Track Review and Sign On / Sign Off" loading="lazy">
+        <figcaption>The event home page. <span class="ui">Live Tracking</span> opens the map.</figcaption></figure>
+    <div class="tip"><b>Tip:</b> Bookmark the live tracking page, or add it to your phone's home screen. Events you pick on the front page
+        also appear under <span class="ui">Recently visited</span> there next time (in the same browser).</div>
+
+    <h2 id="map">The map</h2>
+    <figure><img src="img/tracking/map.png" alt="The live tracking page: map with course and sailors, the Tracking list on the right, wind box bottom left" loading="lazy">
+        <figcaption>The live tracking page on a computer.</figcaption></figure>
+    <p>The page updates itself: it fetches the latest positions every 3 seconds and the course every 30 seconds, so you don't need to reload it.
+        How fresh each position is depends on the tracker's own connection.</p>
+    <ul>
+        <li><b>Top left:</b> the zoom buttons, and <span class="ui">🏠 Home</span>, which takes you back to the event home page.
+            Its coloured edge shows the page's connection to the server: green when it is fetching positions, red with <span class="ui">no connection</span> when it can't
+            (the map, the ages and the status dots then stay as they were at the last successful fetch, so they may all be out of date). Green doesn't mean every tracker is up to date: check each tracker's age in the <a href="#list">Tracking list</a>.</li>
+        <li><b>Event name:</b> click it to read the event information the organisers have written, such as start times or links to the sailing instructions.</li>
+        <li><b>Division buttons</b> (if the course has them): see <a href="#course">the course</a>.</li>
+        <li><b>Right:</b> the <a href="#list">Tracking list</a>.</li>
+        <li><b>Bottom left:</b> the <a href="#wind">live wind</a> (if the event has a wind station) and the map scale.</li>
+        <li><b>Bottom right:</b> the <a href="#menu">☰ menu</a>.</li>
+    </ul>
+    <figure><img src="img/tracking/event-info.png" alt="Event information box titled Demo Sailing Club, with the event description and a Back to Home link" loading="lazy" style="max-width:min(100%,500px)">
+        <figcaption>Click the event name for the event information.</figcaption></figure>
+    <p>When the page opens it zooms to fit the course and the sailors who are racing (those who have reported in the last 10 minutes), and keeps them in view as they move.
+        Support boats and spectators aren't included, so they may be off the edge of the map. If there is no course, it fits everyone instead.</p>
+    <p>Once you drag or zoom the map yourself, or click a name in the Tracking list, it stops doing that and leaves the map where you put it.
+        Reload the page to get the automatic view back.</p>
+
+    <h2 id="markers">Markers, labels and tails</h2>
+    <figure><img src="img/tracking/markers.png" alt="Close view of sailors with name labels and short pink tails, a support boat, a spectator and a sailor with a large accuracy circle" loading="lazy">
+        <figcaption>Sailors with labels and tails. The dashed circle round Chris L shows his position is only known roughly.</figcaption></figure>
+    <table>
+        <tr><th>Marker</th><th>What it is</th></tr>
+        <tr><td>Windsurfer board (blue and white)</td><td>A sailor. It points the way the sailor is heading (straight up if the tracker doesn't send a heading).</td></tr>
+        <tr><td>Orange powerboat</td><td>A support or rescue boat.</td></tr>
+        <tr><td>Binoculars</td><td>A spectator who is sharing their position.</td></tr>
+        <tr><td>Orange buoy</td><td>A mark carrying a tracker.</td></tr>
+    </table>
+    <ul>
+        <li><b>Labels:</b> the name under each marker.</li>
+        <li><b>Tails:</b> a short line behind each marker showing where it went in the 20 seconds before its latest position
+            (pink for sailors, blue for support boats, purple for spectators, orange for buoys).</li>
+        <li><b>Faded marker:</b> nothing heard from that tracker for more than 2 minutes, so it may have moved.</li>
+        <li><b>Dashed orange circle:</b> the tracker's GPS reckons its position may be out by more than about 50 m. The circle shows that estimate;
+            the sailor is probably near the middle but could be anywhere in it, or even outside it.</li>
+        <li><b>Red dashed ring:</b> the sailor has asked for help. See <a href="#assist">assistance requests</a>.</li>
+    </ul>
+    <p>Labels and tails can be turned off in the <a href="#menu">☰ menu</a> if the map gets crowded.</p>
+
+    <h2 id="list">The Tracking list</h2>
+    <p>The panel on the right lists the trackers in the event, in groups: <span class="ui">⛵ Sailors</span>, <span class="ui">🚤 Support</span>,
+        <span class="ui">🔭 Spectators</span> and <span class="ui">🛟 Buoys</span>. A group only shows when it has someone in it.
+        The numbers in brackets are how many are listed (trackers that have stopped can stay in the list, so this isn't always the number on the water).</p>
+    <ul>
+        <li>Click a name to zoom the map to that tracker and open its details.</li>
+        <li>Click a group heading to fold that group away, and again to open it.</li>
+        <li>Click the <span class="ui">Tracking</span> heading to fold the whole list away (handy on a small screen).</li>
+    </ul>
+    <figure><img src="img/tracking/tracking-list.png" alt="The Tracking list: sailors with status dots, speed, battery, signal bars, satellites, time since update and NOGPS, BADGPS and STOPPED labels" loading="lazy" style="max-width:min(100%,310px)">
+        <figcaption>The Tracking list, with the key and course length at the bottom.</figcaption></figure>
+    <p>Each line shows:</p>
+    <ul>
+        <li><b>Status dot:</b> <span class="dot" style="background:#22c55e"></span> green, the tracker has been in touch in the last 2 minutes;
+            <span class="dot" style="background:#f97316"></span> orange, nothing heard for more than 2 minutes (the marker is faded);
+            <span class="dot" style="background:#ef4444"></span> red, asking for assistance.</li>
+        <li><b>Speed</b> in knots.</li>
+        <li><b>Battery</b> of the phone or tracker. Red when under 20%. A green ⚡ after it means it is charging. <b>?</b> means it isn't known.</li>
+        <li><b>Signal</b> bars: the mobile signal at the tracker (<b>?</b> if the tracker doesn't report it, as with iPhones).</li>
+        <li><b>🛰 Satellites</b> the GPS can see (only for trackers that report it).</li>
+        <li><b>How long ago:</b> the time of the tracker's latest report (for a tracker with no GPS fix, this can be the time of its last fix).</li>
+    </ul>
+    <p>Speed and satellites only show for trackers that send them.</p>
+    <p>Words at the end of the line show a tracker that isn't tracking normally:</p>
+    <table>
+        <tr><th>Label</th><th>Meaning</th></tr>
+        <tr><td><span class="badge" style="color:#d97706">NOGPS</span></td><td>The tracker's last report said it had no GPS fix (check the status dot for recent contact). If it never had one it isn't on the map; if it lost its fix, its marker stays at the <b>last known position</b>, which may be old.</td></tr>
+        <tr><td><span class="badge" style="color:#f97316">BADGPS ~160m</span></td><td>The GPS reckons its position is poor: accurate only to more than 100 m (here about 160 m). The small orange <span class="badge" style="color:#f97316">~160m</span> tag by the name says the same.</td></tr>
+        <tr><td><span class="badge" style="color:#c00">STOPPED</span></td><td>Tracking has been stopped, by the sailor in their app or by a race officer.</td></tr>
+        <tr><td><span class="badge" style="color:#2563eb">IDLE</span></td><td>The tracker last reported that it was idle: switched on but not sending positions, for example a dedicated tracker waiting between races.</td></tr>
+        <tr><td><span class="badge" style="color:#7c3aed">💤 SLEEP</span></td><td>A dedicated tracker in overnight sleep.</td></tr>
+    </table>
+    <div class="warn"><b>Old positions:</b> for a tracker showing NOGPS, STOPPED, IDLE or SLEEP, the marker on the map is where it last had a GPS fix.
+        The status dot can still be green, because the tracker is in touch, even though the position is not current.</div>
+    <p>You may also see small coloured tags next to a name: an orange <span class="badge" style="color:#f97316">⚡</span> means the phone's power saver
+        or battery optimisation is on, which can stop tracking in the background; a purple <span class="badge" style="color:#7c3aed">OLDVER</span> means the app is out of date and should be updated.</p>
+    <p>At the bottom of the list are the time of the last update, a key to the dots and the length of the course.</p>
+
+    <h2 id="sailor">Looking at one sailor</h2>
+    <p>Click a sailor's marker on the map, or their name in the Tracking list. Clicking the name also zooms the map in on them (and stops the automatic view).</p>
+    <figure><img src="img/tracking/popup.png" alt="A sailor's details: speed, heading, position, battery, signal, heart rate, accuracy, updated, version, and a ticked Display Track box" loading="lazy">
+        <figcaption>A sailor's details, with <span class="ui">Display Track</span> ticked.</figcaption></figure>
+    <p>The details show speed, heading, position, battery (with how fast it is going down and roughly how long it will last, when known),
+        signal, the GPS satellites and accuracy, and <span class="ui">Updated</span> (the same age as in the Tracking list). Sailors tracking from a watch may also show a heart rate.
+        Notes the organisers have added about a sailor appear in blue under the name.</p>
+    <p>Tick <span class="ui">Display Track</span> to draw the line the sailor has sailed recently (about the last 20 minutes) in a colour of its own.
+        You can do this for several sailors at once. To see whole races afterwards, use <a href="review.html">Track Review</a>.</p>
+    <p>If a tracker has no position at all (for example it shows <span class="badge" style="color:#d97706">NOGPS</span>), clicking its name opens a box with its details instead.</p>
+    <div class="note"><b>Note:</b> There is no "follow this sailor" mode. After you click a sailor's name in the Tracking list the map stays where it is; click the name again to re-centre on them.</div>
+
+    <h2 id="course">The course and division buttons</h2>
+    <p>The course set by the race officer is drawn on the map: the start (green <b>S</b>), the numbered marks, and the finish
+        (a chequered flag, or a coloured <b>F</b> as in these pictures; when the finish is at the start boat there may be no separate finish marker).
+        When the race officer has set the order the marks are sailed, arrows on the line show that order and the line goes round each mark on the side it is rounded;
+        otherwise a dashed line simply joins the marks. A start or finish line laid between a boat and a pin shows both ends.
+        Some events show two or more courses at once, with lettered marks such as A1 and B1.
+        Click a mark to see its name and any note on it, such as "Port rounding".
+        If the race officer changes the course, the map picks up the new one within 30 seconds.</p>
+    <p>When the race officer has set more than one named mark order (usually one per division), buttons with those names appear under the event name.
+        Click one to draw that course. The chosen button is orange.
+        The course length at the bottom of the Tracking list changes to match.
+        These buttons only change which course is drawn; to show only some divisions' sailors, see <a href="#divisions">below</a>.</p>
+    <div class="pair">
+        <figure><img class="small" src="img/tracking/division-buttons.png" alt="Div2, Div3 and Div4 buttons under the event name, Div2 selected" loading="lazy">
+            <figcaption>Division buttons under the event name.</figcaption></figure>
+        <figure><img src="img/tracking/course.png" alt="The map with Div4 selected, showing the shorter course S, 1, 2, 3, S, F" loading="lazy">
+            <figcaption>With <span class="ui">Div4</span> chosen, the map shows the Div4 course.</figcaption></figure>
+    </div>
+    <p>To look at or print the event's courses, open <span class="ui">Courses Preview</span> from the ☰ menu (see <a href="courses.html">Courses</a>).</p>
+
+    <h2 id="divisions">Sorting and showing only some divisions</h2>
+    <p>Click <span class="ui">⚙</span> next to <span class="ui">Tracking</span> to open <span class="ui">Tracking — Sort &amp; Filter</span>.</p>
+    <figure><img src="img/tracking/sort-filter.png" alt="Sort & Filter box: sort by Name, Last updated or Battery with up and down arrows; Divisions Div2, Div3, Div4 and No division ticked" loading="lazy" style="max-width:min(100%,380px)">
+        <figcaption>Sort the list, and choose which divisions to show.</figcaption></figure>
+    <ul>
+        <li><b>Sort by:</b> <span class="ui">Name</span>, <span class="ui">Last updated</span> or <span class="ui">Battery</span>, with ↑ or ↓ for the direction.
+            For <span class="ui">Last updated</span>, ↓ puts the most recent first and ↑ the longest silent first, handy for spotting trackers that have gone quiet.
+            The sort applies within each group, and anyone asking for assistance is always at the top of their group.</li>
+        <li><b>Divisions</b> (only when trackers have been given divisions): untick a division to hide its trackers from both the list and the map.
+            <span class="ui">No division</span> covers everyone without one, which usually includes support boats and spectators.
+            A track you turned on with <span class="ui">Display Track</span> stays drawn; untick it first if you don't want it.
+            There is also a funnel button next to <span class="ui">Tracking</span> that opens the same box; it turns orange while some divisions are hidden.
+            Someone asking for assistance is always shown, whatever you untick.</li>
+    </ul>
+    <p>Your choices are remembered in your browser for next time.</p>
+
+    <h2 id="wind">Live wind</h2>
+    <p>If the event has a wind station, a wind box sits at the bottom left of the map.</p>
+    <figure><img class="small" src="img/tracking/wind-box.png" alt="Wind box: arrow, 14.2 kn, gust 18.5, 215°T" loading="lazy">
+        <figcaption>Wind 14.2 knots gusting 18.5, from 215° true.</figcaption></figure>
+    <ul>
+        <li>The arrow points the way the wind is blowing <em>to</em>; the bearing underneath is where it comes <em>from</em>, in degrees true (°T).</li>
+        <li>If the reading is old, the box fades and says how many minutes old it is.</li>
+        <li>Hover over the box (on a computer) for more detail, such as the magnetic bearing and the 10 minute average.</li>
+        <li>Click the box to open the wind page, with today's wind (and a forecast, where one is available).</li>
+    </ul>
+
+    <h2 id="menu">The ☰ menu</h2>
+    <figure><img src="img/tracking/menu.png" alt="The menu: Features (Labels, Tails, Live wind), Map Type (OpenStreetMap, Esri Satellite), Track Review, Courses Preview, Upload Track, Admin, Results, About" loading="lazy" style="max-width:min(100%,230px)">
+        <figcaption>The ☰ menu with <span class="ui">Features</span> and <span class="ui">Map Type</span> opened.</figcaption></figure>
+    <table>
+        <tr><th>Item</th><th>What it does</th></tr>
+        <tr><td><span class="ui">Features ▼</span></td><td>Turn on or off: <span class="ui">🏷 Labels</span> (names on the map), <span class="ui">〰️ Tails</span> (the 20 second tails) and
+            <span class="ui">🌬️ Live wind</span> (the wind box). <span class="ui">📈 Wind graph</span> shows a graph of the wind over the last 1 to 24 hours.
+            <span class="ui">Live wind</span> only appears when the event has a wind station, and <span class="ui">Wind graph</span> only once that day's wind has been logged. A ✓ shows what is on; your choice is remembered.</td></tr>
+        <tr><td><span class="ui">Map Type ▼</span></td><td>Choose the background map: <span class="ui">OpenStreetMap</span> (streets) or <span class="ui">Esri Satellite</span> (aerial photos).
+            Where the site has Google maps set up there are also <span class="ui">Google Roads</span>, <span class="ui">Google Satellite</span> and <span class="ui">Google Hybrid</span>.</td></tr>
+        <tr><td><span class="ui">Track Review</span></td><td>Replay earlier races. See <a href="review.html">Track Review</a>.</td></tr>
+        <tr><td><span class="ui">Courses Preview</span></td><td>The event's courses, to look at or print. See <a href="courses.html">Courses</a>.</td></tr>
+        <tr><td><span class="ui">Upload Track</span></td><td>For sailors who recorded on a GPS watch or another app: upload a GPX or FIT file to add the track to the event's tracks for that day, so it can be seen in Track Review.
+            Give a display name and the event's tracker password, if it has one (the one the app uses).</td></tr>
+        <tr><td><span class="ui">Admin</span></td><td>For race officers, with the event admin password. See <a href="tracking-admin.html">Managing trackers</a>.</td></tr>
+        <tr><td><span class="ui">Results</span></td><td>Race results, if the event uses the finish recorder.</td></tr>
+        <tr><td><span class="ui">About</span></td><td>Links to install the app, support, and the source code.</td></tr>
+    </table>
+
+    <h2 id="assist">Assistance requests</h2>
+    <p>A sailor who needs help on the water can ask for it from their tracker: in the Android app by pressing and holding <span class="ui">Request Assistance</span>,
+        on a Wear OS watch with its assist slider, or with the SOS button of a dedicated tracker.
+        The request reaches the map with the tracker's next report, and the map shows it within a few seconds of that:</p>
+    <div class="pair">
+        <figure><img src="img/tracking/assist-list.png" alt="Red banner 'Chris L NEEDS ASSISTANCE' at the top of the Tracking list, and Chris L first in the list with a red dot and ASSIST tag" loading="lazy" style="max-width:min(100%,310px)">
+            <figcaption>The alert at the top of the Tracking list.</figcaption></figure>
+        <figure><img class="small" src="img/tracking/assist-marker.png" alt="A sailor marker with a red dashed ring" loading="lazy">
+            <figcaption>The sailor's marker gets a red dashed ring.</figcaption></figure>
+    </div>
+    <ul>
+        <li>A red <span class="ui">⚠ NAME NEEDS ASSISTANCE</span> banner appears at the top of the Tracking list. Click it to zoom to the sailor.</li>
+        <li>The sailor moves to the top of the list with a red dot and an <span class="badge" style="color:#dc2626">ASSIST</span> tag.</li>
+        <li>The page plays a double beep, then again every 10 seconds while anyone needs assistance.</li>
+        <li>The alert shows even if you have hidden that sailor's division, and even when the Tracking list is folded away.
+            (Trackers the organisers have hidden don't show or raise alerts on the public map.)</li>
+    </ul>
+    <div class="warn"><b>Sound:</b> browsers only allow a page to make sounds after you have clicked or tapped on it.
+        If you are on safety watch, click anywhere on the map once after opening the page so the alarm can sound. Keep the volume up and the screen awake.</div>
+    <p>The alert clears when the sailor cancels it in their app, when they stop tracking, or when a race officer cancels it (see <a href="tracking-admin.html">Managing trackers</a>). An SOS from a dedicated tracker can only be cleared by a race officer.
+        The iPhone and Apple Watch apps have no assistance button, and an event can turn the button off.</p>
+    <div class="warn"><b>Safety:</b> the map is an aid, not a safety system. A request only gets through if the tracker can reach the tracking server,
+        and an alert that disappears doesn't mean the sailor is safe or that anyone has gone to help. Keep a lookout on the water as well.</div>
+
+    <h2 id="missing">Can't see a sailor?</h2>
+    <ol class="steps">
+        <li>Check you have the right event, and that the <span class="ui">🏠 Home</span> button has a green edge (a red edge means no connection).</li>
+        <li>If the funnel button next to <span class="ui">Tracking</span> is orange, some divisions are hidden: open it and tick them again (including <span class="ui">No division</span>).</li>
+        <li>Open the right group in the Tracking list (Sailors, Support, Spectators) and click the name to zoom to them.</li>
+        <li>Look at the line under their name: the status dot, the age, and any NOGPS, STOPPED or IDLE label (the marker may then be at an old position).</li>
+        <li>If you have moved the map and lost the fleet, reload the page to get the automatic view back.</li>
+        <li>Not in the list at all? They may not have started tracking, may have chosen a different event in their app, or the organisers may have hidden their tracker.</li>
+    </ol>
+
+    <h2 id="phone">Watching on a phone</h2>
+    <p>The live map works in the phone's web browser; there's nothing to install to watch.</p>
+    <div class="pair">
+        <figure><img class="phone" src="img/tracking/phone-map.png" alt="Live tracking on a phone with the Tracking list open over the map" loading="lazy">
+            <figcaption>On a phone the list covers part of the map…</figcaption></figure>
+        <figure><img class="phone" src="img/tracking/phone-collapsed.png" alt="Live tracking on a phone with the Tracking list folded to a small bar at the top right" loading="lazy">
+            <figcaption>…tap <span class="ui">Tracking</span> to fold it away (here also zoomed in a step).</figcaption></figure>
+    </div>
+    <ul>
+        <li>Tap the <span class="ui">Tracking</span> heading to fold the list down to a small bar, and tap it again to bring it back.</li>
+        <li>Pinch to zoom and drag to move the map. Tap a marker for the sailor's details.</li>
+        <li>The event name is shortened to an <span class="ui">i</span> button: tap it for the event information.</li>
+        <li>The page asks to use your location. If you allow it, a blue dot shows where you are; this is only on your own screen and does not put you on the map for others
+            (you don't need to allow it to watch). On an iPhone or iPad an <span class="ui">Enable Compass</span> button may appear: tap it to add an arrow showing which way you are facing.</li>
+        <li>Turn the phone sideways for a wider view of the course.</li>
+    </ul>
+
+    <h2 id="app">Get the app (sailors)</h2>
+    <p>To appear on the map, sailors (and support boats or spectators who want to be seen) run the Windsurfer Tracker app while on the water.
+        It is free for Android phones, iPhones, Wear OS watches and Apple Watch; clubs can also use dedicated GPS trackers.</p>
+    <ol class="steps">
+        <li>Ask the race organisers which event to choose and for its password.</li>
+        <li>Follow the steps for your phone or watch on the <a href="../install/">Get the App</a> page.</li>
+        <li>In the app, select the event, enter your name or sail number, your role (sailor, support or spectator) and the password, then start tracking.</li>
+        <li>Open the live map and check you appear within a few seconds.</li>
+    </ol>
+    <div class="tip"><b>Tip:</b> Allow location access "all the time" (Android) or "Always" (iPhone) so tracking carries on with the screen locked,
+        and take a charged phone: the battery level shows on the live map.</div>
+
+    <div class="next"><a href="index.html">← All guides</a><a href="tracking-admin.html">Next: Managing trackers →</a></div>
+</main>
+<footer>Windsurfer Tracker guides</footer>
+</body>
+</html>

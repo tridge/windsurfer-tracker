@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Setting up an event — Windsurfer Tracker guide</title>
+<link rel="icon" type="image/svg+xml" href="../favicon.svg">
+<link rel="stylesheet" href="docs.css">
+</head>
+<body>
+<header class="top"><div class="bar">
+    <img src="../logo.svg" alt=""><a class="name" href="../">Windsurfer Tracker</a>
+    <nav><a href="index.html">Guides</a><a class="opt" href="../faq.html">FAQ</a><a class="opt" href="../support.html">Support</a></nav>
+</div></header>
+<main>
+    <div class="crumbs"><a href="index.html">Guides</a> › Setting up an event</div>
+    <h1>Setting up an event</h1>
+    <p class="lead">How a club or regatta gets its own event, how sailors find it, and how the club's
+        admins look after it: the event home page, Event Settings, passwords and registrations.
+        The last part is for the site manager.</p>
+    <div class="toc"><b>On this page</b><ol>
+        <li><a href="#what">What an event is</a></li>
+        <li><a href="#finding">How sailors find your event</a></li>
+        <li><a href="#home">The event home page</a></li>
+        <li><a href="#passwords">Admin and tracker passwords</a></li>
+        <li><a href="#settings">Event Settings</a></li>
+        <li><a href="#registrations">Registrations</a></li>
+        <li><a href="#manager">For the site manager</a></li>
+    </ol></div>
+
+    <h2 id="what">What an event is</h2>
+    <p>Everything in Windsurfer Tracker belongs to an <b>event</b>. An event can be a club, used week
+        after week for club racing, or a single regatta that runs for a few days. Each event has its own
+        live map, courses and marks, sign-on, finishes and results, track logs and passwords.</p>
+    <p>Events are created by the site manager. To get one for your club or regatta, ask through the
+        <a href="../support.html">support page</a>. You will be asked for the event's name, a short
+        description, where it sails, and the passwords you want (see <a href="#passwords">below</a>).
+        The support forum is public, so don't post passwords there: arrange the admin password privately.
+        Once it exists, the club's own admins run it day to day with the event's admin password.</p>
+
+    <h2 id="finding">How sailors find your event</h2>
+    <p>The front page of the site lists every current event, grouped by country (the last part of the
+        event's home location name, such as "Melbourne, <b>Australia</b>"). Each entry shows the first
+        line of the event's description and, on wider screens, tags for what it offers:
+        <span class="ui">Featured</span>, <span class="ui">Sign-on</span> and <span class="ui">Registration</span>.
+        <span class="ui">📍 Nearest first</span> sorts the whole list by distance from where you are.</p>
+    <figure><img src="img/event-admin/front.png" alt="The front page's list of clubs and events, grouped by country, with Featured, Sign-on and Registration tags" loading="lazy">
+        <figcaption>The list of clubs and events on the front page. Within each country, featured events come first.</figcaption></figure>
+    <p>The search box at the top finds an event as you type. It matches the event's name, its web
+        address name, its description and its home location, so "regatta", a town or a club's short name
+        all work. Pick a match to go to the event's home page. Events you have opened from the front page
+        on this browser (the last six) also appear under <span class="ui">Recently visited</span>.</p>
+    <figure><img src="img/event-admin/search.png" alt="Typing regatta in the search box lists Demo Regatta 2027" loading="lazy">
+        <figcaption>Searching from the front page.</figcaption></figure>
+    <p>An event can also have its own short web address, such as <code>wstracker.org/democlub/</code>,
+        which opens its home page. This is the easiest thing to put in a club newsletter, on a
+        noticeboard or in a QR code. The site manager sets it up (it is the event's "URL name"). Every
+        event can also be opened by its number, as <code>home.html?eid=N</code>; those links keep
+        working even after a short address is added.</p>
+    <p>Sailors who track with the app choose the event from a list in the app and enter the event's
+        tracker password. See <a href="tracking.html">Live tracking</a>.</p>
+
+    <h2 id="home">The event home page</h2>
+    <p>The home page is the event's front door, designed for phones. It shows the event's name and
+        description and a large button for each part of the event:</p>
+    <ul>
+        <li><span class="ui">🗺️ Live Tracking</span>: the live map (<a href="tracking.html">guide</a>).</li>
+        <li><span class="ui">🚩 Courses</span>: the event's courses and marks (<a href="courses.html">guide</a>).</li>
+        <li><span class="ui">⏪ Track Review</span>: replays of past races (<a href="review.html">guide</a>).</li>
+        <li><span class="ui">✍️ Sign On / Sign Off</span>: only when sign-on is switched on for the event.
+            Underneath it says which session is open and until when, or <i>Sign off when ashore</i> once
+            sign-on has closed but sailors can still sign off. It is greyed out only when there is nothing
+            to sign on or off for (<a href="signon.html">guide</a>).</li>
+    </ul>
+    <p><span class="ui">All events</span> at the bottom goes back to the front page's list.</p>
+    <div class="pair">
+        <figure><img class="phone" src="img/event-admin/home.png" alt="The event home page on a phone with Live Tracking, Courses, Track Review and Sign On / Sign Off buttons" loading="lazy">
+            <figcaption>The home page as sailors see it. Here sign-on is switched on but no session has been set up.</figcaption></figure>
+        <figure><img class="phone" src="img/event-admin/home-admin.png" alt="The home page in admin mode, with a Sign-On Admin button and the menu open showing About, Event Settings and Exit admin" loading="lazy">
+            <figcaption>In admin mode: the Sign-On Admin button, and the ☰ menu with Event Settings.</figcaption></figure>
+    </div>
+    <h3>The ☰ menu</h3>
+    <p>The round <span class="ui">☰</span> button at the bottom right opens a small menu:</p>
+    <ul>
+        <li><span class="ui">ℹ️ About</span>: links to install the app, to support and help, and to the source code.</li>
+        <li><span class="ui">⚙️ Admin</span>: asks for the event's admin password if needed and turns on admin mode.
+            In admin mode a <span class="ui">🛠️ Sign-On Admin</span> button appears on the page and the menu
+            gains <span class="ui">🔧 Event Settings</span>. The item becomes <span class="ui">⚙️ Exit admin</span>
+            to turn admin mode off again.</li>
+    </ul>
+    <p>The browser remembers the admin password once it has worked, so the next time you open the home
+        page it goes straight back into admin mode (the menu then already shows <span class="ui">Exit admin</span>
+        and <span class="ui">Event Settings</span>). Most of the event's other pages use the saved password
+        too. <span class="ui">Exit admin</span> only turns admin mode off in that browser tab; it doesn't
+        forget the password.</p>
+    <div class="warn"><b>Shared computers:</b> because the admin password stays saved in the browser,
+        don't enter it on a computer or phone other people use, or clear the browser's data for the
+        site afterwards.</div>
+
+    <h2 id="passwords">Admin and tracker passwords</h2>
+    <p>Each event has two kinds of password, for different people:</p>
+    <table>
+        <tr><th>Password</th><th>Who uses it</th><th>What it does</th></tr>
+        <tr><td>Admin password</td><td>Race officers and club admins</td>
+            <td>Admin mode on the event's pages: editing courses, managing trackers, sign-on admin,
+                finish recording, Event Settings and the registrations list. Set by the site manager;
+                ask them if it needs changing.</td></tr>
+        <tr><td>Tracker password</td><td>Every sailor, support boat and spectator who tracks</td>
+            <td>Typed into the tracker app when choosing the event. Positions sent with a wrong
+                password are refused. It is also asked for when uploading a GPX or FIT track. An event
+            admin can change it in Event Settings.</td></tr>
+    </table>
+    <p>Keep the admin password to the people who run racing. The tracker password is meant to be
+        shared with everyone who sails: put it in the sailing instructions or on the noticeboard.</p>
+    <div class="tip"><b>Changing the tracker password:</b> an event can have several tracker passwords
+        at once (separate them with commas). To change it without stopping anyone's tracking, add the new
+        one next to the old one, tell sailors, and remove the old one later. Anyone still using a removed
+        password is refused until they enter the new one.</div>
+
+    <h2 id="settings">Event Settings</h2>
+    <p>Event admins can change most of the event's settings themselves:</p>
+    <ol class="steps">
+        <li>Open the event's home page and tap <span class="ui">☰</span>. If the menu shows
+            <span class="ui">⚙️ Admin</span> rather than <span class="ui">Exit admin</span>, tap it and enter the
+            admin password if asked, then tap <span class="ui">☰</span> again.</li>
+        <li>Choose <span class="ui">🔧 Event Settings</span>.</li>
+        <li>Make your changes and tap <span class="ui">Save</span>. <span class="ui">Cancel</span> or
+            <span class="ui">✕</span> closes it without saving (it asks first if you have changed something).</li>
+    </ol>
+    <figure><img class="phone" src="img/event-admin/settings.png" alt="The Event Settings dialog with event name, description, timezone, home location, feature switches and tracker password" loading="lazy">
+        <figcaption>Event Settings. The description has been changed by the event admin, so it shows an
+            "event setting" tag. (The tracker password is blanked for the picture; the dialog shows it as
+            plain text.)</figcaption></figure>
+    <table>
+        <tr><th>Setting</th><th>What it does</th></tr>
+        <tr><td><span class="ui">Event name</span></td><td>Shown for reference only. Only the site manager can change it.</td></tr>
+        <tr><td><span class="ui">Description</span></td><td>Shown on the home page, in the front page's list
+            (its first line) and in live tracking's event information (unless custom event information
+            has been set there).</td></tr>
+        <tr><td><span class="ui">Timezone</span></td><td>The event's local time. It decides which day's log new
+            positions go into, sign-on session times, when the live map is cleared at midnight, and the
+            night idle times of dedicated GPS trackers. Saving a new timezone asks you to confirm.
+            Sign-on sessions already created keep the times they were made with, so set the timezone
+            before creating sessions, and check them after a change.</td></tr>
+        <tr><td><span class="ui">Home location name</span></td><td>The place, written as "Town, Country"
+            (for example "Wellington, New Zealand"). The front page groups events by the part after the
+            last comma and searches this text.</td></tr>
+        <tr><td><span class="ui">Home location (default map view)</span></td><td>Latitude and longitude of where
+            you sail. Live tracking starts here when there is nothing else to show, and the front page's
+            <span class="ui">Nearest first</span> uses it.
+            Type the numbers, or tap <span class="ui">🗺️ Pick on map</span> (below). Leave both blank for no
+            home location.</td></tr>
+        <tr><td><span class="ui">Assist button</span></td><td>Shows the assist (help) button in the tracker apps,
+            from their next report. While it is off the server ignores assist requests from the apps, so an
+            app's assist that is showing is cleared by the sailor's next report: don't turn it off while anyone is on the water
+            relying on it.</td></tr>
+        <tr><td><span class="ui">Show simulator controls</span></td><td>The <span class="ui">Start Simulator</span>
+            button in live tracking's admin panel, for practice and demonstrations. Turning it off doesn't
+            stop a simulator that is running.</td></tr>
+        <tr><td><span class="ui">Sign-on</span></td><td>Turns sign-on on. It adds the
+            <span class="ui">Sign On / Sign Off</span> button to the home page and a Sign-on tag on the front
+            page. When off, the sign-on page refuses sign-ons and sign-offs; sessions, sailor lists and kiosks
+            are kept and Sign-On Admin still works. Switching it on doesn't open sign-on by itself: create
+            sessions and sailor lists in <span class="ui">Sign-On Admin</span>, and share the sign-on
+            link or poster with sailors. See
+            <a href="signon.html">Running sign-on</a>.</td></tr>
+        <tr><td><span class="ui">Show manual sleep controls</span></td><td>The <span class="ui">All SLEEP</span>
+            and per-tracker <span class="ui">SLEEP</span> buttons in live tracking, for dedicated GPS trackers.
+            It doesn't wake units or change night idle. See <a href="tracking-admin.html">Managing trackers</a>.</td></tr>
+        <tr><td><span class="ui">Finish Recorder &amp; Results</span></td><td>The <span class="ui">🏁 Finish Recorder</span>
+            button (in admin mode) and the <span class="ui">Results</span> menu item (for everyone) in live tracking.
+            See <a href="finish.html">Finishes and results</a>.</td></tr>
+        <tr><td><span class="ui">Tracker password</span></td><td>The password tracker apps use for this event.
+            Separate several with commas (up to 10, each up to 64 characters). It can't be left empty here.</td></tr>
+    </table>
+
+    <h3>Picking the home location on a map</h3>
+    <ol class="steps">
+        <li>Tap <span class="ui">🗺️ Pick on map</span>. A full-screen map opens at the current home location
+            (or at the event's timezone city if there isn't one).</li>
+        <li>Tap the map, or drag the 🏠, to where you sail.</li>
+        <li>Tap <span class="ui">Use</span> to fill in the latitude and longitude, then
+            <span class="ui">Save</span> the settings.</li>
+    </ol>
+    <figure><img class="phone" src="img/event-admin/picker.png" alt="A full-screen map with a house marker on the water and Cancel and Use buttons" loading="lazy">
+        <figcaption>Picking the home location.</figcaption></figure>
+
+    <h3>Your settings and the site manager's</h3>
+    <p>The site manager sets each event up with its starting settings. When an event admin changes a
+        setting, that change is kept as the event's own setting and is used instead of the site manager's,
+        marked with an <span class="ui">event setting</span> tag. Tap the <span class="ui">↺</span> on
+        the tag to go back to the site manager's setting, then <span class="ui">Save</span>. The site
+        manager can see, and clear, any setting an event admin has changed (for the tracker password,
+        only that it has been changed).</p>
+
+    <h2 id="registrations">Registrations</h2>
+    <p>The tracker can keep a regatta's entry list. When the site manager gives an event one or more
+        admin email addresses, the event shows a <span class="ui">Registration</span>
+        tag on the front page and its admins get the registrations list described below.</p>
+    <p>There is no entry form on the event home page. Entries come from an entry form on the regatta's own
+        web page, which the site manager sets up with you. Some regattas take entries somewhere else
+        instead (for example a club's own entry system); then the entry link is wherever the regatta
+        publishes it, and this list isn't used.</p>
+    <h3>For entrants</h3>
+    <ol class="steps">
+        <li>Use the entry link the regatta gives you. Name and email are required, plus details such as
+            phone, sail number, club and which days you are racing.</li>
+        <li>An email arrives to confirm the entry (a link to click, or a six-digit code to enter on the
+            entry page). Until it is confirmed the entry shows as <span class="ui">Pending</span>.</li>
+        <li>To change your details, send the form again, filled in completely, with the same email address
+            (it replaces the whole entry). A confirmed entry
+            stays confirmed; a pending one gets a new confirmation email. Each email address can hold only
+            one entry, so two sailors can't share one address.</li>
+    </ol>
+    <h3>For event admins</h3>
+    <p>The event's admin emails get a message for each new entry. To see them all:</p>
+    <ol class="steps">
+        <li>Open <span class="ui">Live Tracking</span> in admin mode and open the admin panel with the
+            orange <span class="ui">⚙</span> button next to <span class="ui">☰</span> at the bottom right.
+            A <span class="ui">Registration</span> section appears for events that take entries.</li>
+        <li>Tap <span class="ui">📋 View Registrations</span>. The list opens in a new tab (it asks for the
+            admin password if this browser hasn't saved it).</li>
+    </ol>
+    <figure><img src="img/event-admin/live-registrations.png" alt="The Registration section of the live tracking admin panel with a View Registrations button" loading="lazy"
+            style="max-width:280px"><figcaption>In live tracking's admin panel.</figcaption></figure>
+    <figure><img src="img/event-admin/registrations.png" alt="The registrations list: totals, a search box, Export CSV and a table of entrants with Confirmed or Pending status" loading="lazy">
+        <figcaption>The registrations list (fake entrants). Pending entries are greyed out.</figcaption></figure>
+    <ul>
+        <li>The cards at the top count <span class="ui">Total</span>, <span class="ui">Confirmed</span> and
+            <span class="ui">Pending</span> entries.</li>
+        <li>Type in the search box to find an entrant by name, email, club, sail number or phone.
+            Click a column heading to sort by it; click again to reverse.</li>
+        <li><span class="ui">Edit</span> at the end of a row (scroll the table sideways if needed) fixes an
+            entrant's details, but not their email address. <span class="ui">Delete</span> removes the entry
+            from the list after asking.</li>
+        <li><span class="ui">Export CSV</span> downloads every entry as a spreadsheet file, pending ones
+            included, whatever is typed in the search box.</li>
+    </ul>
+    <div class="note"><b>Privacy:</b> the full list, with emails, phone numbers, weights and dates of birth,
+        is for event admins only. Confirmed entrants' names, sail numbers, WCAA numbers, clubs, gender and
+        racing days can be read publicly (for an entry list on the regatta's web page). Keep any exported
+        file safe and delete it after the event.</div>
+
+    <h2 id="manager">For the site manager</h2>
+    <p>The site manager creates and looks after events on the Event Management page
+        (<code>manage.html</code>, the <span class="ui">Manage</span> link at the top of the front page),
+        using the manager password. Club admins don't need this page.</p>
+    <figure><img src="img/event-admin/manage.png" alt="The Event Management page listing events with their settings and View, Edit and Archive buttons" loading="lazy">
+        <figcaption>The events list on the Event Management page.</figcaption></figure>
+    <ul>
+        <li><span class="ui">+ Create Event</span> makes a new event; <span class="ui">Edit</span> changes one.
+            Each event card shows the site manager's settings (an event admin's own settings aren't shown
+            there), its number (ID), its short address and its admin emails.
+            <span class="ui">View</span> opens the event's home page.</li>
+        <li><span class="ui">Archive</span> is for an event that has finished. It is hidden from the
+            front page and the apps' event lists, the tracker apps can no longer report to it, and sailors
+            can no longer sign off. Finish sign-off first, and move any dedicated GPS trackers to another
+            event. Nothing is deleted, and <span class="ui">Unarchive</span> brings it back.</li>
+    </ul>
+    <figure><img src="img/event-admin/manage-edit.png" alt="The Edit Event form, with a box listing settings changed by the event admin above the event's fields" loading="lazy"
+            style="max-width:min(100%, 500px)"><figcaption>Editing an event (passwords blanked for the picture).</figcaption></figure>
+    <p>The create and edit form has the same settings as Event Settings, plus these that only the
+        site manager can set:</p>
+    <div class="warn"><b>Timezone fills in the location:</b> choosing a timezone in this form replaces the
+        home location name, latitude and longitude with that timezone's city, even when editing. Choose the
+        timezone first, then check the location before saving.</div>
+    <ul>
+        <li><span class="ui">Event Name</span> and <span class="ui">Admin Password</span>. The name, the
+            admin password and the tracker password are all required.</li>
+        <li><span class="ui">Admin Emails</span>: shows the Registration tag and the registrations list,
+            and new-entry messages and replies to registration emails go to these addresses. Removing them
+            doesn't close entries: an entry form that is already published keeps working until it is taken
+            down.</li>
+        <li><span class="ui">URL name</span>: the event's short address, <code>wstracker.org/&lt;name&gt;/</code>.
+            2 to 40 lower case letters, digits and <code>-</code>, starting with a letter; it can't be one
+            already used or a name the site itself uses. Changing it later breaks old short links and
+            printed QR codes.</li>
+        <li><span class="ui">Priority</span>: higher numbers are listed first within their country on the front
+            page; anything
+            above 0 is tagged <span class="ui">Featured</span>. Equal priorities sort by name.</li>
+        <li><span class="ui">Idle Interval</span>: when a tracker app stops, it can stay connected sending
+            a heartbeat at this interval (0 turns it off), so admins can start it again remotely
+            (see <a href="tracking-admin.html">Managing trackers</a>).</li>
+        <li><span class="ui">Override night-idle schedule for this event</span>: night-idle times for
+            dedicated GPS trackers, instead of the site-wide schedule. Ticking it shows
+            <span class="ui">Enable night idle</span> and the From and To times; leaving
+            <span class="ui">Enable night idle</span> unticked turns night idle off for this event.</li>
+    </ul>
+    <p>If an event admin has changed settings in Event Settings, a yellow box at the top of the form
+        lists them. They win over the values in the form below. <span class="ui">Clear</span> removes one
+        of the event admin's changes straight away (no confirmation, and not undone by
+        <span class="ui">Cancel</span>); <span class="ui">Clear all</span> asks first. The event then uses
+        the site manager's saved setting again.</p>
+
+    <div class="next"><a href="index.html">← All guides</a><a href="review.html">Next: Race replays and wind →</a></div>
+</main>
+<footer>Windsurfer Tracker guides</footer>
+</body>
+</html>
