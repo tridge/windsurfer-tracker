@@ -260,7 +260,7 @@
 </div>
 
 <script src="js/wmm.js?v=b995cae3"></script>
-<script src="js/course-order.js?v=57863cc5"></script>
+<script src="js/course-order.js?v=3d596059"></script>
 <script>
     const params = new URLSearchParams(location.search);
     const API_BASE = params.get('api') || location.origin;
@@ -369,8 +369,11 @@
         const ok = p => p && num(p.lat) && num(p.lon);
         (c.marks || []).forEach((m, i) => {
             const n = CourseOrder.markName(l, i + 1, multi, c);
+            const ends = ['S', 'F'].filter(w => CourseOrder.pinMarkNum(c, w) === i + 1).map(w => w === 'S' ? 'start' : 'finish');
+            const also = ends.length ? `Pin end of the ${ends.join(' and ')} line` : '';
             out.push({ key: `m${i}`, letter: l, label: `Mark ${n}`, short: n, pt: ok(m) ? { lat: m.lat, lon: m.lon } : null,
-                       color: CourseOrder.safeColor(m.color, multi ? s.color : '#f97316'), comment: m.comment });
+                       color: CourseOrder.safeColor(m.color, multi ? s.color : '#f97316'),
+                       comment: also ? (m.comment ? `${m.comment}. ${also}` : also) : m.comment });
         });
         const pre = multi ? `${l} ` : '';
         const atStart = CourseOrder.finishAtStart(c);
@@ -381,7 +384,8 @@
             if (!(w === 'F' && atStart)) out.push({ key, letter: l, label: `${pre}${name}`, short: `${pre}${name}`, pt: { lat: p.lat, lon: p.lon },
                        // as drawn on the map: start always green, finish its fill colour or chequered
                        color: w === 'S' ? '#22c55e' : CourseOrder.safeColor(p.color, 'checker'), comment: p.comment });
-            if (p.pin && p.pin.dist > 0) {
+            // a pin that is a mark is laid as that mark
+            if (p.pin && p.pin.dist > 0 && !CourseOrder.pinMarkNum(c, w)) {
                 const pl = CourseOrder.pinLine(c, w);
                 out.push({ key: `${key}pin`, letter: l, label: `${pre}${name} pin`, short: `${pre}${name} pin`,
                            pt: pl ? { lat: pl.pin.lat, lon: pl.pin.lon } : null,

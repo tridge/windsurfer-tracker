@@ -714,6 +714,9 @@
                     <input type="checkbox" id="editPinEnabled" style="width:auto;margin:0" onchange="updatePinRow()"> Pin end (line)
                 </label>
                 <div id="pinFields">
+                    <label for="editPinMark">Pin end</label>
+                    <select id="editPinMark" onchange="updatePinRow()"></select>
+                    <div id="pinDistFields">
                     <label for="editPinDist">Pin distance (m)</label>
                     <input type="number" id="editPinDist" min="1" step="5" value="50">
                     <label for="editPinSide">Pin side</label>
@@ -736,6 +739,7 @@
                         <option value="#ffffff">White</option>
                         <option value="#111111">Black</option>
                     </select>
+                    </div>
                     <div class="order-help" id="pinHelp"></div>
                 </div>
             </div>
@@ -991,7 +995,7 @@
 
     <script src="js/map-utils.js?v=4c62e6e7"></script>
     <script src="js/wmm.js?v=b995cae3"></script>
-    <script src="js/course-order.js?v=57863cc5"></script>
+    <script src="js/course-order.js?v=3d596059"></script>
     <script src="js/course-time.js?v=d7202d30"></script>
     <script src="js/zip.js?v=3ef60fa5"></script>
     <script src="js/wind.js?v=53ed53ca"></script>
@@ -2051,16 +2055,17 @@
                     courseMarkers.push(marker);
                     points.push(ll(pt));
                 };
-                const pinText = pt => pt.pin ? `<br><small>Pin: ${CourseOrder.pinText(pt.pin)}</small>` : '';
+                const pinText = (pt, w) => pt.pin ? `<br><small>Pin: ${CourseOrder.pinText(pt.pin, c, w)}</small>` : '';
                 // the line turns about its middle: the pin goes where it's put, the mark opposite
-                const movePinBtn = (pt, w) => pt.pin && CourseOrder.pinLine(c, w)
+                // (a pin that is a mark moves with the mark)
+                const movePinBtn = (pt, w) => pt.pin && CourseOrder.pinLine(c, w) && !CourseOrder.pinMarkNum(c, w)
                     ? `<button class="popup-move-btn" onclick="startMoveMark('${w === 'S' ? 'startPin' : 'finishPin'}', ${q})">Move pin</button>` : '';
 
                 if (c.start) {
                     let popup = `<div style="text-align:center"><strong>${multi ? `Course ${letter} start` : 'Start'}</strong>`;
                     if (c.start.comment) popup += `<br><em>${CourseOrder.commentHtml(c.start.comment)}</em>`;
                     popup += `<br><small>Lat: ${c.start.lat.toFixed(6)}<br>Lon: ${c.start.lon.toFixed(6)}</small>`;
-                    popup += pinText(c.start);
+                    popup += pinText(c.start, 'S');
                     // a crossing just before the finish (…S F) is sailed straight through, no turn,
                     // unless the S mark itself is rounded
                     const ks = courseOrderKeys(c) || [];
@@ -2081,7 +2086,7 @@
                     if (CourseOrder.finishAtStart(c)) {
                         popup += `<hr style="margin:6px 0"><strong>${multi ? `Course ${letter} finish` : 'Finish'}</strong>: line from this boat`;
                         if (c.finish.comment) popup += `<br><em>${CourseOrder.commentHtml(c.finish.comment)}</em>`;
-                        popup += pinText(c.finish);
+                        popup += pinText(c.finish, 'F');
                         popup += legsIn('F');
                         if (editable) {
                             popup += `<br><button class="popup-edit-btn" onclick="showEditMark('finish', ${q})">Edit finish</button>`;
@@ -2100,6 +2105,8 @@
                     let popup = `<div style="text-align:center"><strong>Mark ${name}</strong>`;
                     if (mark.comment) popup += `<br><em>${CourseOrder.commentHtml(mark.comment)}</em>`;
                     popup += `<br><small>Lat: ${mark.lat.toFixed(6)}<br>Lon: ${mark.lon.toFixed(6)}</small>`;
+                    const ends = ['S', 'F'].filter(w => CourseOrder.pinMarkNum(c, w) === idx + 1).map(w => w === 'S' ? 'start' : 'finish');
+                    if (ends.length) popup += `<br><small>Pin end of the ${ends.join(' and ')} line</small>`;
                     if (orderKeys) {
                         const side = markRoundingSide(c, idx, orderAuto);
                         const visits = orderKeys.filter(k => k === idx + 1).length;
@@ -2122,7 +2129,7 @@
                     let popup = `<div style="text-align:center"><strong>${multi ? `Course ${letter} finish` : 'Finish'}</strong>`;
                     if (c.finish.comment) popup += `<br><em>${CourseOrder.commentHtml(c.finish.comment)}</em>`;
                     popup += `<br><small>Lat: ${c.finish.lat.toFixed(6)}<br>Lon: ${c.finish.lon.toFixed(6)}</small>`;
-                    popup += pinText(c.finish);
+                    popup += pinText(c.finish, 'F');
                     popup += legsIn('F');
                     if (editable) {
                         popup += `<br><button class="popup-edit-btn" onclick="showEditMark('finish', ${q})">Edit</button>`;
@@ -2991,6 +2998,11 @@
                 document.getElementById('editPinDist').value = pt.pin ? pt.pin.dist : 50;
                 document.getElementById('editPinSide').value = pt.pin && pt.pin.side === 'right' ? 'right' : 'left';
                 CourseOrder.setColorChoice(document.getElementById('editPinColor'), pt.pin && pt.pin.color);
+                // the pin end can be one of the course's marks (a buoy that is also rounded)
+                const pm = document.getElementById('editPinMark');
+                pm.innerHTML = `<option value="">A distance from the ${isStart ? 'start' : 'finish'} mark</option>` +
+                    (cd.marks || []).map((m, i) => `<option value="${i + 1}">Mark ${CourseOrder.escHtml(CourseOrder.markLabel(cd, i + 1))}</option>`).join('');
+                pm.value = String(CourseOrder.pinMarkNum(cd, isStart ? 'S' : 'F') || '');
                 updatePinRow();
             } else {
                 if (!cd.marks || markIndex >= cd.marks.length) return;
@@ -3033,6 +3045,10 @@
                 ? 'Left/right looking from the start towards the next mark. The first leg starts mid-line.'
                 : atStart ? 'From the start boat. Side and angle as for the start pin: the same settings give the start line; 90° turns it square to the start line.'
                 : 'Left/right looking from the finish towards the previous mark. The last leg ends mid-line.';
+            const pm = document.getElementById('editPinMark').value;
+            if (pm) document.getElementById('pinHelp').textContent = `The line runs to mark ${document.getElementById('editPinMark').selectedOptions[0].textContent.replace(/^Mark /, '')}: ` +
+                'move the mark to move the pin end. It is rounded where the mark order has it.';
+            document.getElementById('pinDistFields').style.display = pm ? 'none' : '';
             document.getElementById('pinFields').style.display = pin ? '' : 'none';
             document.getElementById('midRaceRow').style.display = pin && editingMarkIndex === 'start' ? '' : 'none';
             updateMidRace();
@@ -3070,7 +3086,10 @@
             if (editingMarkIndex === 'start' || editingMarkIndex === 'finish') {
                 const pt = cd[editingMarkIndex];
                 if (comment) { pt.comment = comment; } else { delete pt.comment; }
-                if (document.getElementById('editPinEnabled').checked) {
+                const pinMark = parseInt(document.getElementById('editPinMark').value, 10);
+                if (document.getElementById('editPinEnabled').checked && pinMark >= 1 && cd.marks && pinMark <= cd.marks.length) {
+                    pt.pin = { mark: pinMark };       // dist/side/skew filled in to match when saved
+                } else if (document.getElementById('editPinEnabled').checked) {
                     const dist = parseFloat(document.getElementById('editPinDist').value);
                     const skew = Math.max(-90, Math.min(90, parseFloat(document.getElementById('editPinSkew').value) || 0));
                     pt.pin = { dist: dist > 0 ? dist : 50, side: document.getElementById('editPinSide').value };
@@ -3138,6 +3157,7 @@
                 return;
             }
 
+            if (markIndex === 'start' || markIndex === 'finish') CourseOrder.unpinMarks(cd);   // marks renumber
             if (markIndex === 'start') {
                 delete cd.order;  // a mark becomes the start; old numbering no longer applies
                 if (markCount > 0) { cd.start = cd.marks.shift(); }
