@@ -995,7 +995,7 @@
 
     <script src="js/map-utils.js?v=4c62e6e7"></script>
     <script src="js/wmm.js?v=b995cae3"></script>
-    <script src="js/course-order.js?v=de35f038"></script>
+    <script src="js/course-order.js?v=5ec79fae"></script>
     <script src="js/course-time.js?v=d7202d30"></script>
     <script src="js/zip.js?v=3ef60fa5"></script>
     <script src="js/wind.js?v=53ed53ca"></script>
@@ -1659,6 +1659,9 @@
             drawingMarkers.forEach((m, i) => {
                 if (i > 0 && !multi) m.setIcon(createMarkIcon(CourseOrder.markName(drawingSub, i, multi)));
             });
+            // an open edit dialog's default choices (the selection stays)
+            if (typeof editingMarkIndex === 'number' && !multiCourse()) setColorDefaultText(CourseOrder.defaultColorText());
+            document.querySelector('#editPinColor option[value=""]').textContent = CourseOrder.defaultColorText();
         });
 
         // Scale bar

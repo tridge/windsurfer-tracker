@@ -51,10 +51,13 @@ const CourseOrder = (() => {
         const check = () => {
             if (busy) return;
             busy = true;
-            fetch(`${apiBase}/api/events`, { cache: 'no-store' }).then(r => r.json()).then(d => {
+            // bounded, so a stalled request doesn't stop later checks
+            const ac = typeof AbortController === 'function' ? new AbortController() : null;
+            const timer = ac ? setTimeout(() => ac.abort(), 30000) : null;
+            fetch(`${apiBase}/api/events`, { cache: 'no-store', signal: ac ? ac.signal : undefined }).then(r => r.json()).then(d => {
                 const ev = (d.events || []).find(e => e.eid === eid);
                 if (ev && setMarkColor(ev.mark_color)) onChange();
-            }).catch(() => { /* keep the colour known */ }).finally(() => { busy = false; });
+            }).catch(() => { /* keep the colour known */ }).finally(() => { busy = false; if (timer) clearTimeout(timer); });
         };
         check();
         setInterval(check, 60000);

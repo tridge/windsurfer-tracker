@@ -862,6 +862,7 @@
             if (key === 'tracker_password') return 'set by the event admin';
             if (typeof v === 'boolean') return v ? 'on' : 'off';
             if (key === 'home') return v && v.lat != null ? `${v.lat}, ${v.lon}` : 'none';
+            if (key === 'mark_color') return !v || String(v).toLowerCase() === '#f97316' ? 'Orange' : String(v);
             const t = String(v ?? '');
             return t.length > 80 ? t.slice(0, 80) + '…' : (t || '(empty)');
         }

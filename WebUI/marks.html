@@ -260,7 +260,7 @@
 </div>
 
 <script src="js/wmm.js?v=b995cae3"></script>
-<script src="js/course-order.js?v=de35f038"></script>
+<script src="js/course-order.js?v=5ec79fae"></script>
 <script>
     const params = new URLSearchParams(location.search);
     const API_BASE = params.get('api') || location.origin;
@@ -1191,9 +1191,10 @@
     // (its colour only: where it is stays as accepted)
     CourseOrder.watchEventColor(API_BASE, EVENT_ID, () => {
         mapCourse = null;
-        if (target) {
-            const now = targetsFor(target.letter).find(x => x.key === target.key);
-            if (now) target.color = now.color;
+        // (and of a move waiting to be acknowledged: its positions and the ack stay)
+        for (const t of [target, pending && pending.kind === 'moved' ? pending.cur : null]) {
+            const now = t && targetsFor(t.letter).find(x => x.key === t.key);
+            if (now) t.color = now.color;
         }
         renderTargets();
         update();
