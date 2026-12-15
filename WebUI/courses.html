@@ -995,7 +995,7 @@
 
     <script src="js/map-utils.js?v=4c62e6e7"></script>
     <script src="js/wmm.js?v=b995cae3"></script>
-    <script src="js/course-order.js?v=3d596059"></script>
+    <script src="js/course-order.js?v=c5f7cd95"></script>
     <script src="js/course-time.js?v=d7202d30"></script>
     <script src="js/zip.js?v=3ef60fa5"></script>
     <script src="js/wind.js?v=53ed53ca"></script>
@@ -1754,7 +1754,6 @@
         const courseSequence = CourseOrder.sequence;
         const autoRoundingSide = CourseOrder.autoSide;
         const markRoundingSide = CourseOrder.markSide;
-        const orderDeleteMark = CourseOrder.deleteMark;
 
         // Length for the course list: "5.2 km / 2.8 nm", or "3 courses · A 5.2, B 4.8, C 3.1 km"
         function courseListLength(course) {
@@ -3088,6 +3087,11 @@
                 if (comment) { pt.comment = comment; } else { delete pt.comment; }
                 const pinMark = parseInt(document.getElementById('editPinMark').value, 10);
                 if (document.getElementById('editPinEnabled').checked && pinMark >= 1 && cd.marks && pinMark <= cd.marks.length) {
+                    const base = editingMarkIndex === 'finish' && cd.start && document.getElementById('editFinishAtStart').checked ? cd.start : pt;
+                    if (CourseOrder.distanceKm(base, cd.marks[pinMark - 1]) * 1000 <= 0.5) {
+                        alert(`Mark ${CourseOrder.markLabel(cd, pinMark)} is on top of the ${editingMarkIndex === 'start' ? 'start' : 'finish'} mark: move one first`);
+                        return;
+                    }
                     pt.pin = { mark: pinMark };       // dist/side/skew filled in to match when saved
                 } else if (document.getElementById('editPinEnabled').checked) {
                     const dist = parseFloat(document.getElementById('editPinDist').value);
@@ -3157,20 +3161,14 @@
                 return;
             }
 
-            if (markIndex === 'start' || markIndex === 'finish') CourseOrder.unpinMarks(cd);   // marks renumber
-            if (markIndex === 'start') {
-                delete cd.order;  // a mark becomes the start; old numbering no longer applies
-                if (markCount > 0) { cd.start = cd.marks.shift(); }
-                else { cd.start = cd.finish; cd.finish = null; }
-            } else if (markIndex === 'finish') {
-                delete cd.order;
-                if (markCount > 0) { cd.finish = cd.marks.pop(); }
-                else { cd.finish = null; }
-            } else {
+            // the start/finish: the first/last mark takes its place (old numbering no longer applies)
+            let moved;
+            if (markIndex === 'start' || markIndex === 'finish') moved = CourseOrder.deleteEnd(cd, markIndex);
+            else {
                 if (!cd.marks) return;
-                orderDeleteMark(cd, markIndex + 1);
-                cd.marks.splice(markIndex, 1);
+                moved = CourseOrder.deleteMark(cd, markIndex + 1);
             }
+            if (moved.length) alert(`The ${moved.join(' and ')} pin couldn't stay exactly where the mark was: check the line`);
 
             await saveSelectedCourse();
         }

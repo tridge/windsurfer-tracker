@@ -1597,7 +1597,7 @@
     <script src="js/utils.js?v=1b6d5619"></script>
     <script src="js/modal.js?v=3260ad1a"></script>
     <script src="js/map-utils.js?v=4c62e6e7"></script>
-    <script src="js/course-order.js?v=3d596059"></script>
+    <script src="js/course-order.js?v=c5f7cd95"></script>
     <script src="js/wmm.js?v=b995cae3"></script>
     <script src="js/wind.js?v=53ed53ca"></script>
     <script src="js/wind-graph.js?v=af09b227"></script>
@@ -3186,35 +3186,11 @@
                              (later.length ? ` (${later.join(', ')} move up a letter)` : '') + '. Continue?')) return;
                 courseData = CourseOrder.removeCourse(courseData, letter);
                 activeSub = 'A';
-            } else if (markIndex === 'start' || markIndex === 'finish') {
-                delete cd.order;  // a mark is promoted; old numbering no longer applies
-                CourseOrder.unpinMarks(cd);
             } else {
-                CourseOrder.deleteMark(cd, markIndex + 1);
-            }
-            if (totalPoints <= 2) {
-                // course removed above
-            } else if (markIndex === 'start') {
-                // Delete start - first mark becomes new start
-                if (markCount > 0) {
-                    cd.start = cd.marks.shift();
-                } else {
-                    // No marks, finish becomes start (but this shouldn't happen with totalPoints > 2)
-                    cd.start = cd.finish;
-                    cd.finish = null;
-                }
-            } else if (markIndex === 'finish') {
-                // Delete finish - last mark becomes new finish
-                if (markCount > 0) {
-                    cd.finish = cd.marks.pop();
-                } else {
-                    // No marks, start stays, no finish (but this shouldn't happen with totalPoints > 2)
-                    cd.finish = null;
-                }
-            } else {
-                // Delete a regular mark
-                if (!cd.marks) return;
-                cd.marks.splice(markIndex, 1);
+                // the start/finish: the first/last mark takes its place; or a mark
+                const moved = markIndex === 'start' || markIndex === 'finish'
+                    ? CourseOrder.deleteEnd(cd, markIndex) : cd.marks ? CourseOrder.deleteMark(cd, markIndex + 1) : [];
+                if (moved.length) alert(`The ${moved.join(' and ')} pin couldn't stay exactly where the mark was: check the line`);
             }
 
             // Save to server

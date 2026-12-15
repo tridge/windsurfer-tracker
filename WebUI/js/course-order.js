@@ -376,7 +376,10 @@ const CourseOrder = (() => {
         for (const sc of subCourses(course)) {
             const c = sc.course;
             if (finishAtStart(c)) { c.finish.lat = c.start.lat; c.finish.lon = c.start.lon; }
-            for (const w of ['S', 'F']) if (pinMarkNum(c, w)) pinFromMark(c, w, true);
+            for (const w of ['S', 'F']) {
+                const pl = pinMarkNum(c, w) ? pinLine(c, w) : null;
+                if (pl) pinToPoint(c, w, pl.pin, true);
+            }
         }
         return course;
     }
@@ -598,46 +601,53 @@ const CourseOrder = (() => {
         return true;
     }
 
-    // dist/side/skew for a line whose pin end is a mark, as its line now is; keep: keep
-    // pin.mark (false: the pin stays where it is, no longer a mark). Returns false if the
-    // line can't be put as a distance (pin.mark is then kept).
-    function pinFromMark(course, which, keep) {
+    // Put the pin of a start/finish line at pos as dist/side/skew; keepMark: keep pin.mark
+    // too. 'exact', or 'approx' when the line, laid from its leg, can't reach pos: then
+    // square-ish to the bearing from the mark to the next point (or the previous, finish).
+    function pinToPoint(course, which, pos, keepMark) {
         const pt = which === 'S' ? course.start : course.finish;
-        const pl = pinLine(course, which);
-        if (!pl || !pl.pinMark) return false;
-        const old = { ...pt.pin }, d = metresNE(pl.mark, pl.pin);
+        if (!pt || !pt.pin) return false;
+        const old = pt.pin, base = which === 'F' && finishAtStart(course) ? course.start : pt;
+        const d = metresNE(base, pos);
         const pin = { dist: Math.max(1, Math.min(MAX_PIN_M, Math.round(Math.hypot(d.north, d.east) * 10) / 10)), side: 'left' };
         if (old.color !== undefined) pin.color = old.color;
         pt.pin = pin;
-        const ok = !!pinLine(course, which) &&
-                   movePinTo(course, which, { lat: pl.pin.lat, lon: pl.pin.lon }, { keepMark: true, noSnap: true });
-        if (!ok) { pt.pin = old; return false; }
-        if (keep) pt.pin.mark = old.mark;
-        return true;
-    }
-    // the start and finish lines no longer end at marks (pins stay where they are), e.g.
-    // before the marks are renumbered by moving one to the start or finish
-    function unpinMarks(course) {
-        for (const sc of subCourses(course))
-            for (const w of ['S', 'F']) {
-                const pt = w === 'S' ? sc.course.start : sc.course.finish;
-                if (pt && pt.pin && pt.pin.mark !== undefined && !pinFromMark(sc.course, w, false)) {
-                    delete pt.pin.mark;
-                    if (!(pt.pin.dist > 0)) delete pt.pin;
-                }
+        let res = 'approx';
+        if (pinLine(course, which) && movePinTo(course, which, { lat: pos.lat, lon: pos.lon }, { keepMark: true, noSnap: true }))
+            res = 'exact';
+        else {
+            const nb = neighbour(course, which, base);
+            const f = nb ? metresNE(base, nb) : null;
+            if (f && Math.hypot(f.north, f.east) > 0.5) {
+                // angle from the left-square direction (as movePinTo)
+                let a = (Math.atan2(d.east, d.north) - Math.atan2(-f.north, f.east)) / rad;
+                a = ((a + 540) % 360) - 180;
+                if (Math.abs(a) > 90) { pin.side = 'right'; a = ((a + 360) % 360) - 180; }
+                const sk = Math.round(a * 10) / 10;
+                if (sk) pin.skew = sk;
             }
-        return course;
+        }
+        if (keepMark && old.mark !== undefined) pt.pin.mark = old.mark;
+        return res;
     }
-    // keep the pins that are marks pointing at them when marks are inserted/deleted:
-    // fn(old 1-based number) -> new number, or 0 for the deleted mark (its pin stays put)
+    // Keep the pins that are marks pointing at them when marks are renumbered:
+    // fn(old 1-based number) -> new number, or 0 for a mark going away. Returns fix(),
+    // to call once the marks have changed: the pins of marks gone stay where they were
+    // (as distances); fix() returns the lines ('start'/'finish') that couldn't be exact.
     function renumberPins(course, fn) {
+        const pending = [];
         for (const w of ['S', 'F']) {
             const pt = w === 'S' ? course.start : course.finish;
-            if (!pt || !pt.pin || !Number.isInteger(pt.pin.mark)) continue;
-            const n = fn(pt.pin.mark);
-            if (n) pt.pin.mark = n;
-            else if (!pinFromMark(course, w, false)) { delete pt.pin.mark; if (!(pt.pin.dist > 0)) delete pt.pin; }
+            if (!pt || !pt.pin || pt.pin.mark === undefined) continue;
+            const pl = pinLine(course, w);
+            const n = Number.isInteger(pt.pin.mark) ? fn(pt.pin.mark) : 0;
+            if (n) { pt.pin.mark = n; continue; }
+            delete pt.pin.mark;
+            if (pl) pending.push({ w, pt, pos: { lat: pl.pin.lat, lon: pl.pin.lon } });
+            else if (!(pt.pin.dist > 0)) delete pt.pin;
         }
+        return () => pending.filter(p => p.pt === (p.w === 'S' ? course.start : course.finish) && p.pt.pin)
+            .filter(p => pinToPoint(course, p.w, p.pos, false) !== 'exact').map(p => p.w === 'S' ? 'start' : 'finish');
     }
 
     // Visiting sequence: [{key, pt, mark}] where mark is the 0-based mark index or null.
@@ -785,6 +795,7 @@ const CourseOrder = (() => {
         const i = seq.findIndex(e => e.key === key);
         if (i < 1) return false;
         const a = seq[i - 1].pt, b = seq[i].pt;
+        if (distanceKm(a, b) * 1000 < 1) return false;      // e.g. from a pin that is this mark
         let lon = (a.lon + unwrapLon(b.lon, a.lon)) / 2;
         lon = ((lon + 540) % 360) - 180;
         const insertIndex = key === 'F' ? (course.marks ? course.marks.length : 0) : target;
@@ -795,10 +806,11 @@ const CourseOrder = (() => {
         return true;
     }
 
-    // Keep the custom orders consistent when deleting the 1-based mark num
-    // (call before removing the mark)
+    // Delete the 1-based mark num, keeping the custom orders and pin marks consistent.
+    // Returns the lines ('start'/'finish') whose pin was this mark and couldn't stay exactly
+    // where it was.
     function deleteMark(course, num) {
-        renumberPins(course, k => k === num ? 0 : k > num ? k - 1 : k);
+        const fix = renumberPins(course, k => k === num ? 0 : k > num ? k - 1 : k);
         const ok = rewriteOrders(course, ks => {
             const out = [];
             for (const k of ks) {
@@ -810,6 +822,24 @@ const CourseOrder = (() => {
             return out;
         });
         if (!ok) delete course.order;
+        course.marks.splice(num - 1, 1);
+        return fix();
+    }
+
+    // Delete the start ('start') or finish ('finish'): the first/last mark takes its place
+    // (the orders go, as the marks renumber). Returns as deleteMark.
+    function deleteEnd(course, which) {
+        const marks = Array.isArray(course.marks) ? course.marks : [], n = marks.length;
+        delete course.order;
+        let fix = () => [];
+        if (which === 'start') {
+            if (n) { fix = renumberPins(course, k => k === 1 ? 0 : k - 1); course.start = marks.shift(); delete course.start.pin; }
+            else { course.start = course.finish; course.finish = null; }
+        } else {
+            if (n) { fix = renumberPins(course, k => k === n ? 0 : k); course.finish = marks.pop(); delete course.finish.pin; }
+            else course.finish = null;
+        }
+        return fix();
     }
 
     function legLengthText(a, b) {
@@ -1285,7 +1315,11 @@ const CourseOrder = (() => {
         }
         const nm = Array.isArray(j.marks) ? j.marks.length : 0;
         for (const [w, p] of [['start', j.start], ['finish', j.finish]])
-            if (p.pin && p.pin.mark !== undefined && p.pin.mark > nm) throw new Error(`${prefix}${w} pin is a mark that doesn't exist`);
+            if (p.pin && p.pin.mark !== undefined) {
+                if (p.pin.mark > nm) throw new Error(`${prefix}${w} pin is a mark that doesn't exist`);
+                const base = w === 'finish' && p.atStart === true ? j.start : p, m = j.marks[p.pin.mark - 1];
+                if (distanceKm(base, m) * 1000 <= 0.5) throw new Error(`${prefix}${w} pin is a mark on top of the ${w} line's other end`);
+            }
         if (j.order !== undefined && typeof j.order !== 'string') throw new Error(`invalid ${prefix}order`);
     }
 
@@ -1463,7 +1497,7 @@ const CourseOrder = (() => {
 
     return {
         parse, format, keys, parseOrders, formatOrders, orderList, orderNames, resolveOrder, forRoute, routeName, orderButtons, sequence, lengthKm, incomingLegs, incomingLegsHtml, autoSide, markSide, sideName, isBoth, insertMark, deleteMark,
-        pinLine, pinLayers, pinText, movePinTo, pinMarkNum, hasPin, unpinMarks, startRounds, finishAtStart, finishPoint, syncFinish, splitLeg, escHtml, commentHtml, safeColor, distanceKm, bearingDeg,
+        pinLine, pinLayers, pinText, movePinTo, pinMarkNum, hasPin, deleteEnd, startRounds, finishAtStart, finishPoint, syncFinish, splitLeg, escHtml, commentHtml, safeColor, distanceKm, bearingDeg,
         darkenColor, startIcon, markIcon, finishIcon, checkCourse, setColorChoice, MAX_INFO,
         MAX_COURSES, COURSE_COLORS, letterOf, subCourses, subCourse, courseCount, hasContent, plainCourse, removeCourse, markName, markLabel, markNames, labelError, LABEL_MAX,
         setLabelOptions: o => Object.assign(labelOpts, o),
