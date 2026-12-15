@@ -93,7 +93,7 @@
     <h1 id="title">Event</h1>
     <p class="desc" id="desc"></p>
     <nav class="links" id="links"></nav>
-    <div class="foot"><a id="allEvents" href="index.html">All events</a></div>
+    <div class="foot"><a id="allEvents" href="index.html">All events</a> · <a id="guides" href="docs/index.html">User Guides</a></div>
 </div>
 <button class="menu-btn" id="menuBtn" aria-label="Menu" title="Menu">☰</button>
 <div class="menu" id="menu">
@@ -232,6 +232,7 @@ function link(page, icon, label, sub, cls) {
 
 async function init() {
     document.getElementById('allEvents').href = EventId.toRoot + 'index.html';
+    document.getElementById('guides').href = EventId.toRoot + 'docs/index.html';
     const nav = document.getElementById('links');
     if (!EVENT_ID) {
         document.getElementById('title').textContent = 'No event selected';
