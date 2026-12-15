@@ -70,20 +70,29 @@ const CourseOrder = (() => {
         return out;
     }
 
-    // A mark's label ("1a", "X", "XA") is shown, and typed in mark orders, in place of its
-    // number; orders are still stored with numbers. A label has a letter (so it can't be
-    // taken for another mark's number), doesn't start with S or F (the start and finish
-    // in an order), and is unique in its course.
+    // A mark's label ("1a", "X", "XA", or "4" for the third mark of a course with no mark 3)
+    // is shown, and typed in mark orders, in place of its number; orders are still stored
+    // with numbers. A label doesn't start with S or F (the start and finish in an order)
+    // and no other mark of the course goes by the same name (label or number).
     const LABEL_MAX = 4;
-    const validLabel = l => typeof l === 'string' && /^[A-Za-z0-9]{1,4}$/.test(l) && /[A-Za-z]/.test(l) && !/^[SFsf]/.test(l);
+    const validLabel = l => typeof l === 'string' && /^[A-Za-z0-9]{1,4}$/.test(l) && !/^[SFsf]/.test(l);
+    // names the marks would go by: label, else number
+    const rawNames = ms => ms.map((m, i) => m && validLabel(m.label) ? m.label : String(i + 1));
     // names of a course's marks, in order (for typing and showing mark orders): a mark's
-    // label, else its number; marks sharing a label (a file from elsewhere) go by numbers
+    // label, else its number. Labelled marks whose name another mark also goes by (a file
+    // from elsewhere, or marks renumbered since) go by their numbers, until all differ.
     function markNames(course) {
         const ms = course && Array.isArray(course.marks) ? course.marks : [];
-        const lab = ms.map(m => m && validLabel(m.label) ? m.label : null);
-        const count = new Map();
-        lab.forEach(l => { if (l) count.set(l.toUpperCase(), (count.get(l.toUpperCase()) || 0) + 1); });
-        return lab.map((l, i) => l && count.get(l.toUpperCase()) === 1 ? l : String(i + 1));
+        const names = rawNames(ms);
+        for (let changed = true; changed;) {
+            changed = false;
+            const count = new Map();
+            names.forEach(n => count.set(n.toUpperCase(), (count.get(n.toUpperCase()) || 0) + 1));
+            names.forEach((n, i) => {
+                if (n !== String(i + 1) && count.get(n.toUpperCase()) > 1) { names[i] = String(i + 1); changed = true; }
+            });
+        }
+        return names;
     }
     // the name mark num (1-based) goes by
     const markLabel = (course, num) => markNames(course)[num - 1] || String(num);
@@ -91,11 +100,14 @@ const CourseOrder = (() => {
     function labelError(course, num, label) {
         if (label === '') return null;
         if (label.length > LABEL_MAX) return `A label is at most ${LABEL_MAX} letters or digits`;
-        if (!/^[A-Za-z0-9]+$/.test(label)) return 'A label is letters and digits only, e.g. 1a or XA';
-        if (!/[A-Za-z]/.test(label)) return 'A label needs a letter (plain numbers are the marks\' own), e.g. 1a';
+        if (!/^[A-Za-z0-9]+$/.test(label)) return 'A label is letters and digits only, e.g. 4, 1a or XA';
         if (/^[SFsf]/.test(label)) return 'A label can\'t start with S or F (they are the start and finish in a mark order)';
-        const other = markNames(course).findIndex((n, i) => i !== num - 1 && n.toUpperCase() === label.toUpperCase());
-        return other >= 0 ? `Mark ${other + 1} is already called ${markLabel(course, other + 1)}` : null;
+        const names = rawNames(course && Array.isArray(course.marks) ? course.marks : []);
+        const other = names.findIndex((n, i) => i !== num - 1 && n.toUpperCase() === label.toUpperCase());
+        if (other < 0) return null;
+        return names[other] === String(other + 1)
+            ? `Mark ${other + 1} goes by ${other + 1}: give it a label first (e.g. its new number)`
+            : `Mark ${other + 1} is already called ${names[other]}`;
     }
 
     // Mark name: "3" (or its label, given the course), "B3" when the file has more than one course
@@ -130,7 +142,7 @@ const CourseOrder = (() => {
     // names (markNames()): as typed by people, with marks' labels ("S-1a-2a-3-F", or
     // "S1a2a3F"); without, the stored form (mark numbers only).
     // Returns {seq} (null for blank) or {error}.
-    const isLabelled = names => !!names && names.some(n => /[A-Z]/i.test(n));
+    const isLabelled = names => !!names && names.some((n, i) => n !== String(i + 1));
     // an order's words: split at separators, else by character, or (with labels) the
     // longest name at each point ("S1A2A3F" is S 1A 2A 3 F)
     function tokenize(s, names) {
@@ -1185,8 +1197,8 @@ const CourseOrder = (() => {
         if (j.marks !== undefined) {
             if (!Array.isArray(j.marks)) throw new Error(`invalid ${prefix}marks`);
             j.marks.forEach((m, i) => checkImportedPoint(m, `${prefix}mark ${i + 1}`, 'mark'));
-            const names = markNames(j).map(n => n.toUpperCase());
-            if (new Set(names).size !== names.length) throw new Error(`${prefix}marks share a label`);
+            const names = rawNames(j.marks).map(n => n.toUpperCase());
+            if (new Set(names).size !== names.length) throw new Error(`${prefix}marks share a name`);
         }
         if (j.order !== undefined && typeof j.order !== 'string') throw new Error(`invalid ${prefix}order`);
     }
