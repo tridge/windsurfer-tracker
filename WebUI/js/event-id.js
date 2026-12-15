@@ -41,9 +41,19 @@ const EventId = (() => {
         return `${toRoot}${page}${qs ? '?' + qs : ''}`;
     }
 
+    // event id -> its (first) slug, made when first needed (a list of many events)
+    let slugById = null;
+    function slugFor(id) {
+        if (!slugById) {
+            slugById = new Map();
+            for (const k of Object.keys(slugs)) if (!slugById.has(slugs[k])) slugById.set(slugs[k], k);
+        }
+        return slugById.get(id) || null;
+    }
+
     // URL of a page for another event (by its id), e.g. from the events list
     function eventHref(otherEid, page = 'event.html') {
-        const s = Object.keys(slugs).find(k => slugs[k] === otherEid);
+        const s = slugFor(otherEid);
         return s ? `${toRoot}${s}/${page}` : `${toRoot}${page}?eid=${otherEid}`;
     }
 
