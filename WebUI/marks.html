@@ -260,7 +260,7 @@
 </div>
 
 <script src="js/wmm.js?v=b995cae3"></script>
-<script src="js/course-order.js?v=f3da9ac3"></script>
+<script src="js/course-order.js?v=0bf794e2"></script>
 <script>
     const params = new URLSearchParams(location.search);
     const API_BASE = params.get('api') || location.origin;
@@ -368,7 +368,7 @@
         const c = s.course, multi = all.length > 1, out = [];
         const ok = p => p && num(p.lat) && num(p.lon);
         (c.marks || []).forEach((m, i) => {
-            const n = CourseOrder.markName(l, i + 1, multi);
+            const n = CourseOrder.markName(l, i + 1, multi, c);
             out.push({ key: `m${i}`, letter: l, label: `Mark ${n}`, short: n, pt: ok(m) ? { lat: m.lat, lon: m.lon } : null,
                        color: CourseOrder.safeColor(m.color, multi ? s.color : '#f97316'), comment: m.comment });
         });
@@ -1068,7 +1068,7 @@
         for (const sc of CourseOrder.subCourses(course)) {
             const c = sc.course, letter = sc.letter;
             add(c.start, CourseOrder.startIcon(null, multi ? letter : null));
-            (c.marks || []).forEach((mk, i) => add(mk, CourseOrder.markIcon(CourseOrder.markName(letter, i + 1, multi),
+            (c.marks || []).forEach((mk, i) => add(mk, CourseOrder.markIcon(CourseOrder.markName(letter, i + 1, multi, c),
                 CourseOrder.safeColor(mk.color, multi ? sc.color : undefined))));
             if (!CourseOrder.finishAtStart(c)) add(c.finish, CourseOrder.finishIcon(null, multi ? letter : null, sc.color, c.finish && c.finish.color));
             CourseOrder.pinLayers(c, { ref, interactive: false }).forEach(l => mapCourseLayers.push(l.addTo(map)));

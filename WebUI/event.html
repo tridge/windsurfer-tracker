@@ -1597,7 +1597,7 @@
     <script src="js/utils.js?v=1b6d5619"></script>
     <script src="js/modal.js?v=3260ad1a"></script>
     <script src="js/map-utils.js?v=4c62e6e7"></script>
-    <script src="js/course-order.js?v=f3da9ac3"></script>
+    <script src="js/course-order.js?v=0bf794e2"></script>
     <script src="js/wmm.js?v=b995cae3"></script>
     <script src="js/wind.js?v=53ed53ca"></script>
     <script src="js/wind-graph.js?v=af09b227"></script>
@@ -2691,7 +2691,7 @@
                 }
 
                 (c.marks || []).forEach((mark, idx) => {
-                    const name = CourseOrder.markName(letter, idx + 1, multi);
+                    const name = CourseOrder.markName(letter, idx + 1, multi, c);
                     const color = CourseOrder.safeColor(mark.color, multi ? sc.color : undefined);
                     let popup = `<div style="text-align:center"><strong>Mark ${name}</strong>`;
                     if (mark.comment) popup += `<br><em>${CourseOrder.commentHtml(mark.comment)}</em>`;
@@ -3072,7 +3072,7 @@
                 if (!cd.marks || markIndex >= cd.marks.length) return;
                 editingMarkIndex = markIndex;
                 const mark = cd.marks[markIndex];
-                document.getElementById('editMarkNumber').textContent = `Mark ${CourseOrder.markName(letter, markIndex + 1, multiCourse())}`;
+                document.getElementById('editMarkNumber').textContent = `Mark ${CourseOrder.markName(letter, markIndex + 1, multiCourse(), cd)}`;
                 document.querySelector('#editMarkColor option[value=""]').textContent = 'Default (Orange)';
                 CourseOrder.setColorChoice(document.getElementById('editMarkColor'), mark.color);
                 document.getElementById('editMarkComment').value = mark.comment || '';

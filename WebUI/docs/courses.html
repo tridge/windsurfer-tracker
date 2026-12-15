@@ -281,8 +281,8 @@
         <figcaption>A mark's popup in admin mode.</figcaption></figure>
     <table>
         <tr><th>Button</th><th>What it does</th></tr>
-        <tr><td><span class="ui">Edit</span></td><td>Opens the mark's settings: colour, rounding and comment
-            (below).</td></tr>
+        <tr><td><span class="ui">Edit</span></td><td>Opens the mark's settings: colour, rounding, label and
+            comment (below).</td></tr>
         <tr><td><span class="ui">Move</span></td><td>Pick the mark up: the course is redrawn as you move the
             pointer, with the angles at the nearby turns. Click to put it down, or press <kbd>Esc</kbd> to cancel.</td></tr>
         <tr><td><span class="ui">Split</span></td><td>Adds a new mark halfway along the leg sailed <i>into</i> this
@@ -298,9 +298,9 @@
         <figcaption>Moving mark 2. The blue angle is at the mark being moved; the grey ones at its neighbours.</figcaption></figure>
 
     <h3>Mark settings</h3>
-    <figure><img class="dialog" src="img/courses/edit-mark.png" alt="Edit Mark 2 dialog with Color, Rounding and Comment" loading="lazy">
-        <figcaption>Edit a mark: <span class="ui">Color</span>, <span class="ui">Rounding</span> and
-            <span class="ui">Comment</span>.</figcaption></figure>
+    <figure><img class="dialog" src="img/courses/edit-mark.png" alt="Edit Mark 2 dialog with Color, Rounding, Label and Comment" loading="lazy">
+        <figcaption>Edit a mark: <span class="ui">Color</span>, <span class="ui">Rounding</span>,
+            <span class="ui">Label</span> and <span class="ui">Comment</span>.</figcaption></figure>
     <ul>
         <li><span class="ui">Color</span>: the colour of the mark on the map, to match the real buoy
             (orange unless you choose another; in a file with <a href="#transform">several courses</a>, the default
@@ -310,6 +310,12 @@
             <span class="ui">Right (mark to starboard)</span> when it matters, or <span class="ui">Both</span> for a
             mark that may be rounded either way (you choose which way it is drawn). Rounding sides are drawn when
             the course has a <a href="#order">mark order</a>.</li>
+        <li><span class="ui">Label</span>: a name used instead of the mark's number, for clubs whose sailing
+            instructions name marks such as <b>1a</b>, <b>2a</b>, <b>X</b> or <b>XA</b>. It shows on the mark, in the
+            leg labels (<i>1→1a</i>) and on the other pages, and you type it in the <a href="#order">mark order</a>
+            (<code>S-1a-2a-3-F</code>). Up to 4 letters and digits, with at least one letter, not starting with S or F,
+            and not used by another mark of the course. Leave it blank to use the number. Changing a label keeps the
+            mark orders: they follow the mark, not its name.</li>
         <li><span class="ui">Comment</span>: shown as a label under the mark, e.g. "Yellow can". Keep it short.</li>
     </ul>
     <p>Click <span class="ui">Save</span>.</p>
@@ -379,6 +385,8 @@
         <tr><td><code>S12313F</code></td><td>Start, 1, 2, 3, 1, 3, finish (a triangle and a windward return).</td></tr>
         <tr><td><code>S123S1234F</code></td><td>The course goes back through the start line after mark 3.</td></tr>
         <tr><td><code>S 1 10 2 F</code></td><td>Use spaces when there are marks numbered above 9.</td></tr>
+        <tr><td><code>S-1a-2a-3-1a-3-F</code></td><td>With <a href="#marks">labelled marks</a>: their labels, with
+            dashes or spaces between (<code>S1a2a31a3F</code> also works when it's clear).</td></tr>
         <tr><td><i>(blank)</i></td><td>The default: S, 1, 2, 3 … F.</td></tr>
         <tr><td><code>Div2: S123S1234SF</code><br><code>Div4: S123SF</code></td><td>A different order for each
             division (or fleet): a one-word name, a colon, then the order. Put them on separate lines or on one

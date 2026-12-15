@@ -454,7 +454,7 @@
     <script src="js/utils.js?v=1b6d5619"></script>
     <script src="js/modal.js?v=3260ad1a"></script>
     <script src="js/map-utils.js?v=4c62e6e7"></script>
-    <script src="js/course-order.js?v=f3da9ac3"></script>
+    <script src="js/course-order.js?v=0bf794e2"></script>
     <script src="js/zip.js?v=3ef60fa5"></script>
     <script src="js/export.js?v=f5f21f02"></script>
     <script src="js/battery_cal.js?v=a78de02a"></script>
@@ -1490,7 +1490,7 @@
                 if (c.start) add(c.start, createStartIcon(null, multi ? letter : null),
                                  `<strong>${multi ? `Course ${letter} start` : 'Start'}</strong>`);
                 (c.marks || []).forEach((mark, idx) => {
-                    const name = CourseOrder.markName(letter, idx + 1, multi);
+                    const name = CourseOrder.markName(letter, idx + 1, multi, c);
                     let popup = `<strong>Mark ${name}</strong>`;
                     if (mark.comment) popup += `<br><em>${CourseOrder.commentHtml(mark.comment)}</em>`;
                     add(mark, createMarkIcon(name, CourseOrder.safeColor(mark.color, multi ? sc.color : undefined),

@@ -70,8 +70,35 @@ const CourseOrder = (() => {
         return out;
     }
 
-    // Mark name: "3", or "B3" when the file has more than one course
-    const markName = (letter, num, multi) => multi ? `${letter}${num}` : String(num);
+    // A mark's label ("1a", "X", "XA") is shown, and typed in mark orders, in place of its
+    // number; orders are still stored with numbers. A label has a letter (so it can't be
+    // taken for another mark's number), doesn't start with S or F (the start and finish
+    // in an order), and is unique in its course.
+    const LABEL_MAX = 4;
+    const validLabel = l => typeof l === 'string' && /^[A-Za-z0-9]{1,4}$/.test(l) && /[A-Za-z]/.test(l) && !/^[SFsf]/.test(l);
+    // the name mark num (1-based) goes by: its label, else its number
+    function markLabel(course, num) {
+        const m = course && Array.isArray(course.marks) ? course.marks[num - 1] : null;
+        return m && validLabel(m.label) ? m.label : String(num);
+    }
+    // names of a course's marks, in order (for typing and showing mark orders)
+    const markNames = course => (course && Array.isArray(course.marks) ? course.marks : []).map((m, i) => markLabel(course, i + 1));
+    // why a label can't be given to mark num, or null if it can ('' clears the label)
+    function labelError(course, num, label) {
+        if (label === '') return null;
+        if (label.length > LABEL_MAX) return `A label is at most ${LABEL_MAX} letters or digits`;
+        if (!/^[A-Za-z0-9]+$/.test(label)) return 'A label is letters and digits only, e.g. 1a or XA';
+        if (!/[A-Za-z]/.test(label)) return 'A label needs a letter (plain numbers are the marks\' own), e.g. 1a';
+        if (/^[SFsf]/.test(label)) return 'A label can\'t start with S or F (they are the start and finish in a mark order)';
+        const other = markNames(course).findIndex((n, i) => i !== num - 1 && n.toUpperCase() === label.toUpperCase());
+        return other >= 0 ? `Mark ${other + 1} is already called ${markLabel(course, other + 1)}` : null;
+    }
+
+    // Mark name: "3" (or its label, given the course), "B3" when the file has more than one course
+    const markName = (letter, num, multi, course) => {
+        const n = course ? markLabel(course, num) : String(num);
+        return multi ? `${letter}${n}` : n;
+    };
 
     function metresNE(a, b) {
         return {
@@ -96,17 +123,34 @@ const CourseOrder = (() => {
     // Parse "S12313F" (or "S 1 2 10 F") into ['S', 1, 2, ..., 'F'].
     // S/F are added if missing. S may appear again mid-race (crossing the start
     // line, e.g. slalom "S123S1234F"); F only at the end.
+    // names (markNames()): as typed by people, with marks' labels ("S-1a-2a-3-F", or
+    // "S1a2a3F"); without, the stored form (mark numbers only).
     // Returns {seq} (null for blank) or {error}.
-    function parse(str, numMarks) {
+    function parse(str, numMarks, names) {
         const s = (str || '').toUpperCase().trim();
         if (!s) return { seq: null };
-        const tokens = /[\s,\-]/.test(s) ? s.split(/[\s,\-]+/).filter(t => t) : s.split('');
+        const byName = names ? new Map(names.map((n, i) => [n.toUpperCase(), i + 1])) : null;
+        const labelled = !!names && names.some(n => /[A-Z]/i.test(n));
+        let tokens;
+        if (/[\s,\-]/.test(s)) tokens = s.split(/[\s,\-]+/).filter(t => t);
+        else if (labelled) {
+            // no separators: the longest name at each point ("S1A2A3F" is S 1A 2A 3 F)
+            const all = [...byName.keys(), 'S', 'F'].sort((a, b) => b.length - a.length);
+            tokens = [];
+            for (let i = 0; i < s.length;) {
+                const t = all.find(n => s.startsWith(n, i)) || s[i];
+                tokens.push(t);
+                i += t.length;
+            }
+        } else tokens = s.split('');
         const seq = [];
         for (const t of tokens) {
             if (t === 'S' || t === 'F') { seq.push(t); continue; }
-            if (!/^\d+$/.test(t)) return { error: `"${t}" is not S, F or a mark number` };
+            if (byName && byName.has(t)) { seq.push(byName.get(t)); continue; }
+            if (!/^\d+$/.test(t)) return { error: `"${t}" is not S, F or a mark ${labelled ? 'of this course' : 'number'}` };
             const n = parseInt(t, 10);
             if (n < 1 || n > numMarks) return { error: `Mark ${n} doesn't exist (course has ${numMarks})` };
+            if (byName) return { error: `Mark ${n} is called ${names[n - 1]}` };
             seq.push(n);
         }
         if (seq[0] !== 'S') seq.unshift('S');
@@ -114,12 +158,19 @@ const CourseOrder = (() => {
         for (let i = 0; i < seq.length; i++) {
             if (seq[i] === 'F' && i !== seq.length - 1) return { error: 'F must come last' };
             if (i > 0 && seq[i] === seq[i - 1])
-                return { error: seq[i] === 'S' ? 'S repeated back to back' : `Mark ${seq[i]} repeated back to back` };
+                return { error: seq[i] === 'S' ? 'S repeated back to back'
+                    : `Mark ${names ? names[seq[i] - 1] : seq[i]} repeated back to back` };
         }
         return { seq };
     }
 
-    function format(seq) {
+    // names: as shown to people, with marks' labels (dashes between them when any name is
+    // longer than a character, "S-1a-2a-3-F"); without, the stored form
+    function format(seq, names) {
+        if (names) {
+            const t = seq.map(k => typeof k === 'number' ? names[k - 1] || String(k) : k);
+            return t.some(x => x.length > 1) ? t.join('-') : t.join('');
+        }
         return seq.some(k => typeof k === 'number' && k > 9) ? seq.join(' ') : seq.join('');
     }
 
@@ -127,7 +178,8 @@ const CourseOrder = (() => {
     // "Div2: S123S1234SF Div3: S123S1234SF Div4: S123SF", or one "Name: ORDER" per line (or
     // separated by ';'). A name is one word (no spaces, ':' or ';'): the word just before a ':'.
     const MAX_ORDERS = 8, ORDER_NAME_MAX = 24;
-    const orderWord = w => /^[SF0-9,\-]+$/i.test(w);
+    // a word of an order (not a name): numbers, S and F, or (names given) marks' labels
+    const orderWord = (w, names) => /^[SF0-9,\-]+$/i.test(w) || (!!names && !parse(w, names.length, names).error);
     const trimSep = t => t.replace(/^[\s;]+|[\s;]+$/g, '');
     // an unpaired UTF-16 surrogate can't go in a URL (?order=) intact
     const loneSurrogate = t => /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?:^|[^\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(t);
@@ -135,11 +187,12 @@ const CourseOrder = (() => {
     // -> {orders: null} (blank) | {orders: [{name, seq}]} (name null for a plain order) | {error}
     // strict (the Mark Order editor): on one line an order must end with F before the next
     // name. Stored strings are read leniently so ones saved before that rule keep working.
-    function parseOrders(str, numMarks, strict) {
+    // names: as typed by people (see parse)
+    function parseOrders(str, numMarks, strict, names) {
         const s = (str || '').trim();
         if (!s) return { orders: null };
         if (!s.includes(':')) {
-            const r = parse(s, numMarks);
+            const r = parse(s, numMarks, names);
             return r.error ? r : { orders: [{ name: null, seq: r.seq }] };
         }
         const pieces = s.split(':'), orders = [], seen = new Set();
@@ -153,7 +206,7 @@ const CourseOrder = (() => {
                 const m = body.match(/^([\s\S]*?)([^\s;]*)[\s;]*$/);
                 body = m[1]; next = m[2];
                 const words = trimSep(body).split(/[\s;]+/), explicit = /[;\n\r\u2028\u2029][\s;]*$/.test(body);
-                if (words.length > 1 && !orderWord(words[words.length - 1]) && !explicit)
+                if (words.length > 1 && !orderWord(words[words.length - 1], names) && !explicit)
                     return spaced(`${words[words.length - 1]} ${next}`);
                 // on one line the order must end at F, so where it stops and the next name starts is clear
                 if (strict && !explicit && !/F$/i.test(trimSep(body)) && trimSep(body))
@@ -161,7 +214,7 @@ const CourseOrder = (() => {
             } else {
                 // still typing the next name: "Div2: S12F Div4"
                 const words = trimSep(body).split(/[\s;]+/), last = words[words.length - 1];
-                if (words.length > 1 && !orderWord(last)) return { error: `"${last}" needs a ":" and its order` };
+                if (words.length > 1 && !orderWord(last, names)) return { error: `"${last}" needs a ":" and its order` };
             }
             if (!name) return { error: 'Missing name before ":"' };
             if (loneSurrogate(name)) return { error: `Name "${name}" has an invalid character` };
@@ -170,7 +223,7 @@ const CourseOrder = (() => {
             seen.add(name.toLowerCase());
             const bd = trimSep(body);
             if (!bd) return { error: `${name}: no order given` };
-            const r = parse(bd, numMarks);
+            const r = parse(bd, numMarks, names);
             if (r.error) return { error: `${name}: ${r.error}` };
             orders.push({ name, seq: r.seq });
             if (orders.length > MAX_ORDERS) return { error: `At most ${MAX_ORDERS} orders` };
@@ -180,10 +233,11 @@ const CourseOrder = (() => {
     }
 
     // Stored form: a plain order as before, named orders one "Name: ORDER" per line
-    function formatOrders(orders) {
+    // names: as shown to people (see format)
+    function formatOrders(orders, names) {
         if (!orders || !orders.length) return '';
-        if (orders.length === 1 && !orders[0].name) return format(orders[0].seq);
-        return orders.map(o => `${o.name}: ${format(o.seq)}`).join('\n');
+        if (orders.length === 1 && !orders[0].name) return format(orders[0].seq, names);
+        return orders.map(o => `${o.name}: ${format(o.seq, names)}`).join('\n');
     }
 
     // Parsed orders of a course, or null if none/invalid
@@ -544,7 +598,7 @@ const CourseOrder = (() => {
         const both = legs.some(l => l.startMark) && legs.some(l => l.from === 'S' && !l.startMark);
         const rounded = startRounds(course) === 'pin' ? 'start pin' : 'start mark';
         const name = l => l.from === 'S' ? (l.startMark ? rounded : both ? 'start line' : 'start')
-            : l.from === 'F' ? 'finish' : `mark ${markName(letter, l.from, multi)}`;
+            : l.from === 'F' ? 'finish' : `mark ${markName(letter, l.from, multi, course)}`;
         return legs.map(l =>
             `<br><small>From ${name(l)}: ${l.km.toFixed(2)} km / ${(l.km / 1.852).toFixed(2)} nm</small>`).join('');
     }
@@ -665,7 +719,7 @@ const CourseOrder = (() => {
         const seq = sequence(course);
         if (seq.length < 2) return;
         // multi-course: B3, SB, FB (as on the icons)
-        const keyName = k => !opts.letter ? k : typeof k === 'number' ? opts.letter + k : k + opts.letter;
+        const keyName = k => typeof k === 'number' ? (opts.letter || '') + markLabel(course, k) : opts.letter ? k + opts.letter : k;
         const auto = autoSide(seq);
         const ref = opts.ref !== undefined ? opts.ref : seq[0].pt.lon;  // longitude the page draws around
         const P = seq.map(e => map.latLngToLayerPoint([e.pt.lat, unwrapLon(e.pt.lon, ref)]));
@@ -1097,6 +1151,7 @@ const CourseOrder = (() => {
             throw new Error(`invalid ${what} round mark`);
         if (kind === 'F' && p.atStart !== undefined && typeof p.atStart !== 'boolean')
             throw new Error(`invalid ${what} at start`);
+        if (kind === 'mark' && p.label !== undefined && !validLabel(p.label)) throw new Error(`invalid ${what} label`);
         if ((kind === 'mark' || kind === 'F') && p.color !== undefined && p.color !== safeColor(p.color, null))
             throw new Error(`invalid ${what} colour`);
         if (kind === 'mark') {
@@ -1117,6 +1172,8 @@ const CourseOrder = (() => {
         if (j.marks !== undefined) {
             if (!Array.isArray(j.marks)) throw new Error(`invalid ${prefix}marks`);
             j.marks.forEach((m, i) => checkImportedPoint(m, `${prefix}mark ${i + 1}`, 'mark'));
+            const names = markNames(j).map(n => n.toUpperCase());
+            if (new Set(names).size !== names.length) throw new Error(`${prefix}marks share a label`);
         }
         if (j.order !== undefined && typeof j.order !== 'string') throw new Error(`invalid ${prefix}order`);
     }
@@ -1296,7 +1353,7 @@ const CourseOrder = (() => {
         parse, format, keys, parseOrders, formatOrders, orderList, orderNames, resolveOrder, forRoute, routeName, orderButtons, sequence, lengthKm, incomingLegs, incomingLegsHtml, autoSide, markSide, sideName, isBoth, insertMark, deleteMark,
         pinLine, pinLayers, pinText, movePinTo, startRounds, finishAtStart, finishPoint, syncFinish, splitLeg, escHtml, commentHtml, safeColor, distanceKm, bearingDeg,
         darkenColor, startIcon, markIcon, finishIcon, checkCourse, setColorChoice, MAX_INFO,
-        MAX_COURSES, COURSE_COLORS, letterOf, subCourses, subCourse, courseCount, hasContent, plainCourse, removeCourse, markName,
+        MAX_COURSES, COURSE_COLORS, letterOf, subCourses, subCourse, courseCount, hasContent, plainCourse, removeCourse, markName, markLabel, markNames, labelError, LABEL_MAX,
         setLabelOptions: o => Object.assign(labelOpts, o),
         labelOptions: () => ({ ...labelOpts }),
         routeLayer: (course, opts = {}) => zoomLayer((m, add, renderer) => draw(m, course, opts, add, renderer)),
