@@ -51,6 +51,10 @@ const CourseOrder = (() => {
 
     const courseCount = course => subCourses(course).length;
 
+    // a course file with something to show: course A may have no start, or be empty, with B complete
+    const hasContent = file => !!file && typeof file === 'object' && subCourses(file).some(({ course: c }) =>
+        !!c && typeof c === 'object' && !!(c.start || c.finish || (Array.isArray(c.marks) && c.marks.length)));
+
     // Copy of one course without the file-level fields (other courses, server timestamps)
     function plainCourse(c) {
         const out = JSON.parse(JSON.stringify(c || {}));
@@ -1292,7 +1296,7 @@ const CourseOrder = (() => {
         parse, format, keys, parseOrders, formatOrders, orderList, orderNames, resolveOrder, forRoute, routeName, orderButtons, sequence, lengthKm, incomingLegs, incomingLegsHtml, autoSide, markSide, sideName, isBoth, insertMark, deleteMark,
         pinLine, pinLayers, pinText, movePinTo, startRounds, finishAtStart, finishPoint, syncFinish, splitLeg, escHtml, commentHtml, safeColor, distanceKm, bearingDeg,
         darkenColor, startIcon, markIcon, finishIcon, checkCourse, setColorChoice, MAX_INFO,
-        MAX_COURSES, COURSE_COLORS, letterOf, subCourses, subCourse, courseCount, plainCourse, removeCourse, markName,
+        MAX_COURSES, COURSE_COLORS, letterOf, subCourses, subCourse, courseCount, hasContent, plainCourse, removeCourse, markName,
         setLabelOptions: o => Object.assign(labelOpts, o),
         labelOptions: () => ({ ...labelOpts }),
         routeLayer: (course, opts = {}) => zoomLayer((m, add, renderer) => draw(m, course, opts, add, renderer)),

@@ -260,7 +260,7 @@
 </div>
 
 <script src="js/wmm.js?v=b995cae3"></script>
-<script src="js/course-order.js?v=f1920dc0"></script>
+<script src="js/course-order.js?v=f3da9ac3"></script>
 <script>
     const params = new URLSearchParams(location.search);
     const API_BASE = params.get('api') || location.origin;
@@ -346,8 +346,7 @@
                 const j = await r.json();
                 // no live course is {"course": null}; a course file has points on some letter
                 // (course A may have no start, or be empty, with B complete)
-                const has = x => x && (x.start || x.finish || (Array.isArray(x.marks) && x.marks.length));
-                if (j && typeof j === 'object' && CourseOrder.subCourses(j).some(x => has(x.course))) { c = j; ts = j.updated; }
+                if (CourseOrder.hasContent(j)) { c = j; ts = j.updated; }
             }
             lastFetchOk = Date.now();
             courseMissing = missing;
@@ -426,7 +425,8 @@
         if (linkWanted && file) {
             // the link's mark: kept (and left in the URL) until it resolves or the crew picks one
             const w = linkWanted;
-            const l = (w.sub || 'A').toUpperCase();
+            // no course in the link: the first with something to lay (A may be empty)
+            const l = w.sub ? w.sub.toUpperCase() : letters.find(firstOf) || 'A';
             const t = letters.includes(l) ? (w.mark ? targetsFor(l).find(x => x.key === w.mark) : firstOf(l)) : null;
             const was = sessionGet();   // accepted earlier in this tab (before a reload)
             if (t && was && was.letter === t.letter && was.key === t.key && !sameTarget(t, { ...t, pt: was.pt })) {
@@ -447,7 +447,7 @@
                 letter = letters.includes(l) ? l : letters[0];
                 target = null;
                 pending = { kind: 'link', text: `The mark in this link (${esc(w.sub && letters.length > 1 ? w.sub + ' ' : '')}${esc(w.mark || '')}) isn't in the course now. Choose a mark to lay.` };
-            } else { linkWanted = null; letter = letters.find(firstOf) || letters[0]; accept(firstOf(letter)); }
+            } else { linkWanted = null; letter = letters[0]; accept(firstOf(letter)); }
         } else if (linkWanted) {
             letter = 'A';
         } else if (target) {

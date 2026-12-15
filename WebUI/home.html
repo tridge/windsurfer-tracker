@@ -221,9 +221,11 @@ async function autoAdmin() {
     if (res === 'ok' && gen === adminGen) showAdmin(true);
 }
 
-// a page of this event; an api= override (pages pointed at another server) is passed on
+// a page of this event; an api= override (another server) goes only to the pages that take
+// everything from it (the others mix it with this server's data)
+const API_PAGES = new Set(['courses.html', 'marks.html']);
 function link(page, icon, label, sub, cls) {
-    const api = new URLSearchParams(location.search).get('api');
+    const api = API_PAGES.has(page) ? new URLSearchParams(location.search).get('api') : null;
     return h('a', { href: EventId.href(page, api ? { api } : null), class: cls || null }, h('span', { class: 'icon' }, icon),
              h('span', {}, label, sub ? h('span', { class: 'sub' }, sub) : null));
 }

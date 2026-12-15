@@ -984,7 +984,7 @@
 
     <script src="js/map-utils.js?v=4c62e6e7"></script>
     <script src="js/wmm.js?v=b995cae3"></script>
-    <script src="js/course-order.js?v=f1920dc0"></script>
+    <script src="js/course-order.js?v=f3da9ac3"></script>
     <script src="js/course-time.js?v=d7202d30"></script>
     <script src="js/zip.js?v=3ef60fa5"></script>
     <script src="js/wind.js?v=53ed53ca"></script>
@@ -3580,6 +3580,13 @@
             return (Math.atan2(y, x) / rad + 360) % 360;
         }
 
+        // the course shown, if it has points, else the first that has (course A may be empty)
+        function tfFirstTarget(n) {
+            const subs = CourseOrder.subCourses(courseData).filter(x => coursePoints(x.course).length);
+            const shown = n > 1 && activeSub.charCodeAt(0) - 65 < n ? activeSub : 'A';
+            return subs.some(x => x.letter === shown) || !subs.length ? shown : subs[0].letter;
+        }
+
         function showTransform() {
             if (importBusy()) return;
             // course A may be empty with marks on B
@@ -3595,7 +3602,7 @@
             const n = CourseOrder.courseCount(courseData);
             tfSession = { name: selectedCourseName, base: JSON.parse(JSON.stringify(courseData)),
                           sig: courseDataSig,
-                          count: n, target: n > 1 && activeSub.charCodeAt(0) - 65 < n ? activeSub : 'A', params: {} };
+                          count: n, target: tfFirstTarget(n), params: {} };
             transformActive = true;
             document.getElementById('tfCourseName').textContent = `"${tfSession.name}"`;
             document.getElementById('tfCount').value = n;
@@ -3856,7 +3863,9 @@
             const s = tfSession;
             const out = JSON.parse(JSON.stringify(s.base));
             const extras = (out.extraCourses || []).slice(0, s.count - 1);
-            while (extras.length < s.count - 1) extras.push(CourseOrder.plainCourse(s.base));
+            // new courses start as copies of the first course with points (A, unless it's empty)
+            const src = CourseOrder.subCourses(s.base).map(x => x.course).find(c => coursePoints(c).length) || s.base;
+            while (extras.length < s.count - 1) extras.push(CourseOrder.plainCourse(src));
             if (extras.length) out.extraCourses = extras; else delete out.extraCourses;
             return out;
         }
@@ -3888,8 +3897,16 @@
             const s = tfSession;
             transformPreview = tfBuild();
             const infoEl = document.getElementById('tfInfo');
-            document.getElementById('tfApplyBtn').disabled = !transformPreview;
+            // fewer courses can leave only empty ones: that would clear the course
+            const empty = !!transformPreview && !CourseOrder.hasContent(transformPreview);
+            document.getElementById('tfApplyBtn').disabled = !transformPreview || empty;
             tfUpdateTime();
+            if (empty) {
+                infoEl.innerHTML = '<span class="tf-error">No marks would be left: choose more courses</span>';
+                displayCourse(transformPreview, false, { focus: null });
+                updateInfoBox(s.name, transformPreview);
+                return;
+            }
             if (!transformPreview) {
                 infoEl.innerHTML = `<span class="tf-error">${tfOtherFailed() ? `Course ${s.failed} is out of range: select it and` : 'Out of range:'} reduce the offset or scale</span>`;
                 return;

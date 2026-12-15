@@ -1597,7 +1597,7 @@
     <script src="js/utils.js?v=1b6d5619"></script>
     <script src="js/modal.js?v=3260ad1a"></script>
     <script src="js/map-utils.js?v=4c62e6e7"></script>
-    <script src="js/course-order.js?v=f1920dc0"></script>
+    <script src="js/course-order.js?v=f3da9ac3"></script>
     <script src="js/wmm.js?v=b995cae3"></script>
     <script src="js/wind.js?v=53ed53ca"></script>
     <script src="js/wind-graph.js?v=af09b227"></script>
@@ -2421,7 +2421,7 @@
 
         function updateCourseInfo() {
             const info = document.getElementById('courseInfo');
-            if (courseData && courseData.start) {
+            if (CourseOrder.hasContent(courseData)) {
                 const markCount = courseData.marks ? courseData.marks.length : 0;
                 const n = CourseOrder.courseCount(courseData);
                 info.textContent = n > 1 ? `${n} courses set (${CourseOrder.subCourses(courseData).map(x => x.letter).join(', ')})`
@@ -2510,7 +2510,7 @@
         // Update the course length display in the legend
         function updateCourseLengthDisplay() {
             const el = document.getElementById('courseLengthDisplay');
-            if (courseData && courseData.start) {
+            if (CourseOrder.hasContent(courseData)) {
                 const shown = CourseOrder.forRoute(courseData, orderChoice);
                 const subs = CourseOrder.subCourses(shown);
                 const length = calculateCourseLength(shown);
@@ -2527,7 +2527,7 @@
                 const response = await fetch(`${EVENT_API}/course`);
                 const data = await response.json();
                 
-                if (data.start) {
+                if (CourseOrder.hasContent(data)) {
                     courseData = data;
                     displayCourse(data);
                     autoFit(currentPositions && currentPositions.sailors);
@@ -2564,7 +2564,7 @@
             const sel = document.getElementById('activeCourseSelect');
             if (!sel) return;
             const names = Object.keys(savedCourses).sort();
-            const live = courseData && courseData.start ? courseSig(courseData) : null;
+            const live = CourseOrder.hasContent(courseData) ? courseSig(courseData) : null;
             const current = live ? names.find(n => courseSig(savedCourses[n]) === live) : null;
             // rebuilt only when what it shows changes, and not while it is open (that closes it)
             const key = JSON.stringify([names.map(n => [n, courseSig(savedCourses[n])]), live]);
@@ -2626,7 +2626,7 @@
         // Buttons for a course with named orders (e.g. per division), under the event banner
         function updateOrderButtons() {
             const el = document.getElementById('orderButtons');
-            CourseOrder.orderButtons(el, courseData && courseData.start ? courseData : null, orderChoice, pickOrder);
+            CourseOrder.orderButtons(el, CourseOrder.hasContent(courseData) ? courseData : null, orderChoice, pickOrder);
             positionOrderButtons();
         }
         // the event banner sits below the top-left map controls (zoom, finish recorder button)
@@ -2652,7 +2652,7 @@
                 u.searchParams.set('order', name);
                 if (u.href !== location.href) history.replaceState(null, '', u.href);
             } catch (e) { /* e.g. a file: URL */ }
-            if (courseData && courseData.start) displayCourse(courseData);
+            if (CourseOrder.hasContent(courseData)) displayCourse(courseData);
             updateCourseLengthDisplay();
         }
 
