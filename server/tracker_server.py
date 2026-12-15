@@ -1978,6 +1978,8 @@ class PositionTracker:
                     "src_ip": src_ip,
                     "stopped": True,
                     "idle": True,
+                    # an assist must survive packets without a fix
+                    "ast": assist,
                 }
                 if did:
                     pos_data["did"] = did
@@ -2018,7 +2020,10 @@ class PositionTracker:
             if not flags.get("bo"):
                 flg_parts.append("!BO")
             flg_str = f" [{','.join(flg_parts)}]" if flg_parts else ""
-            log(f"[{sailor_id}] Idle heartbeat bat={bat_str} sig={sig_str}{flg_str} [{source}] ip={src_ip}")
+            assist_marker = " *** ASSIST REQUESTED ***" if assist else ""
+            log(f"[{sailor_id}] Idle heartbeat bat={bat_str} sig={sig_str}{flg_str} [{source}] ip={src_ip}{assist_marker}")
+            if assist:
+                log(f"!!! SAILOR {sailor_id} REQUESTING ASSISTANCE (idle, no new fix) !!!")
 
             # Write current positions file (no log entry, no tail update)
             if self.positions_file:
@@ -2029,6 +2034,8 @@ class PositionTracker:
         # GPS-wait packets: tracking active but no GPS fix yet (nsats=0 or missing lat/lon)
         no_gps = (nsats == 0) or (lat == 0.0 and lon == 0.0)
         if no_gps:
+            if stopped:
+                assist = False
             with self._lock:
                 # Deliberately do NOT advance last_timestamp/last_sq here.
                 # GPS-wait (nogps) heartbeats are stamped with ts=server-now
@@ -2054,6 +2061,7 @@ class PositionTracker:
                     "last_seen_iso": datetime.fromtimestamp(recv_time).isoformat(),
                     "src_ip": src_ip,
                     "nsats": 0,
+                    "ast": assist,
                 }
                 if stopped:
                     pos_data["stopped"] = True
@@ -2101,7 +2109,10 @@ class PositionTracker:
                 flg_parts.append("!BO")
             flg_str = f" [{','.join(flg_parts)}]" if flg_parts else ""
             label = "Stopped" if stopped else "GPS-wait heartbeat"
-            log(f"[{sailor_id}] {label} bat={bat_str} sig={sig_str}{flg_str} [{source}] ip={src_ip}")
+            assist_marker = " *** ASSIST REQUESTED ***" if assist else ""
+            log(f"[{sailor_id}] {label} bat={bat_str} sig={sig_str}{flg_str} [{source}] ip={src_ip}{assist_marker}")
+            if assist:
+                log(f"!!! SAILOR {sailor_id} REQUESTING ASSISTANCE (no GPS fix) !!!")
 
             # Log GPS-wait entry (no lat/lon — WebUI skips entries without coordinates)
             if self.daily_logger:
@@ -2110,6 +2121,7 @@ class PositionTracker:
                     "ts": ts,
                     "recv_ts": recv_time,
                     "nogps": True,
+                    "ast": assist,
                     "bat": battery,
                     "sig": signal,
                     "role": _log_role(user_overrides, sailor_id, did, role),
