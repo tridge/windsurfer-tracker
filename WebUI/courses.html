@@ -995,7 +995,7 @@
 
     <script src="js/map-utils.js?v=4c62e6e7"></script>
     <script src="js/wmm.js?v=b995cae3"></script>
-    <script src="js/course-order.js?v=5f69064f"></script>
+    <script src="js/course-order.js?v=cd604106"></script>
     <script src="js/course-time.js?v=d7202d30"></script>
     <script src="js/zip.js?v=3ef60fa5"></script>
     <script src="js/wind.js?v=53ed53ca"></script>
@@ -3103,7 +3103,7 @@
                     const dist = parseFloat(document.getElementById('editPinDist').value);
                     const skew = Math.max(-90, Math.min(90, parseFloat(document.getElementById('editPinSkew').value) || 0));
                     pt.pin = { dist: dist > 0 ? dist : 50, side: document.getElementById('editPinSide').value };
-                    if (skew) pt.pin.skew = Math.round(skew * 10) / 10;
+                    if (skew) pt.pin.skew = Math.round(skew * 1000) / 1000;
                     const pinColor = document.getElementById('editPinColor').value;
                     if (pinColor) pt.pin.color = pinColor;
                 } else {
@@ -3620,7 +3620,7 @@
                 if (!isFinite(p.lat) || !isFinite(p.lon) || Math.abs(p.lat) > 85) ok = false;
             });
             for (const p of [out.start, out.finish]) {
-                if (p && p.pin && p.pin.dist > 0) p.pin.dist = Math.round(p.pin.dist * k * 10) / 10;
+                if (p && p.pin && p.pin.dist > 0 && k !== 1) p.pin.dist = Math.round(p.pin.dist * k * 1000) / 1000;
             }
             return ok ? out : null;
         }

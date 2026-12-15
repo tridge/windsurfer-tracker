@@ -631,16 +631,19 @@ const CourseOrder = (() => {
             if (Math.abs(a) > 90) { pin.side = 'right'; a = ((a + 360) % 360) - 180; }
         }
         // to 0.1 m and 0.1°, or finer where that misses (a line nearly unsolvable for its leg)
+        // (keeping the closest drawable one)
         const tol = Math.max(0.5, len * 0.01);
-        let miss = Infinity;
+        let miss = Infinity, best = null;
         for (const k of [10, 1000]) {
             pin.dist = Math.max(1 / k, Math.min(MAX_PIN_M, Math.round(len * k) / k));
             const sk = Math.round(a * k) / k;
             if (sk) pin.skew = sk; else delete pin.skew;
             const now = pinLine(course, which);
-            miss = now ? Math.hypot(metresNE(now.pin, pos).north, metresNE(now.pin, pos).east) : Infinity;
+            const e = now ? Math.hypot(metresNE(now.pin, pos).north, metresNE(now.pin, pos).east) : Infinity;
+            if (e < miss) { miss = e; best = { dist: pin.dist, skew: pin.skew }; }
             if (miss <= tol) break;
         }
+        if (best) { pin.dist = best.dist; if (best.skew) pin.skew = best.skew; else delete pin.skew; }
         if (keepMark && old.mark !== undefined) pt.pin.mark = old.mark;
         return miss <= tol ? 'exact' : 'approx';
     }
