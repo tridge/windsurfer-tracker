@@ -3,6 +3,12 @@ import SwiftUI
 /// Pre-tracking configuration view - matches Android layout
 struct ConfigView: View {
     @EnvironmentObject var viewModel: TrackerViewModel
+    @ObservedObject private var preferences = PreferencesManager.shared
+
+    /// Disconnected (and not running): Reconnect goes back to idle (the server sees the phone)
+    private var canReconnect: Bool {
+        preferences.disconnected && !viewModel.isTracking && !viewModel.isIdleMode
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -18,6 +24,15 @@ struct ConfigView: View {
                         Text("IDLE")
                             .font(.system(size: 28, weight: .bold))
                             .foregroundColor(Color(red: 1.0, green: 0.53, blue: 0.0))  // #FF8800
+                            .padding(.bottom, 8)
+                    } else if preferences.disconnected {
+                        // Disconnected (Settings): stays so until Reconnect or Start Tracking
+                        Text("DISCONNECTED")
+                            .font(.system(size: 28, weight: .bold))
+                            .foregroundColor(.gray)
+                        Text("Race officials can't see this phone.")
+                            .font(.subheadline)
+                            .foregroundColor(.gray)
                             .padding(.bottom, 8)
                     }
 
@@ -112,6 +127,23 @@ struct ConfigView: View {
                     .cornerRadius(4)
             }
             .padding(.horizontal, 16)
+
+            // Reconnect: back to idle, without tracking
+            if canReconnect {
+                Button {
+                    viewModel.reconnect()
+                } label: {
+                    Text("Reconnect")
+                        .font(.body)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 12)
+                        .background(Color(white: 0.87))
+                        .foregroundColor(.black)
+                        .cornerRadius(4)
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, 8)
+            }
 
             // Settings button
             Button {

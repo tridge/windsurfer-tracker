@@ -67,6 +67,7 @@ public class TrackerViewModel: ObservableObject {
     private let assistTonePlayer = AssistTonePlayer()
     private var assistAlarmTimer: Timer?
     private var anyAssistAlarmTimer: Timer?
+    private var reconnectedAt: Date?    // Reconnect pressed (to explain a server shutdown soon after)
 
     // MARK: - Initialization
 
@@ -342,6 +343,13 @@ public class TrackerViewModel: ObservableObject {
                 self.playTrackingTone(ascending: false)
                 self.stopBeepTimer()
                 self.endLiveActivity()
+                // straight after Reconnect: say why it didn't stay connected
+                if let t = self.reconnectedAt, Date().timeIntervalSince(t) < 60 {
+                    self.errorMessage = "The server ended the connection. This event may not keep phones " +
+                        "connected between races, or the password may be wrong. Use Start Tracking when you race."
+                    self.showError = true
+                }
+                self.reconnectedAt = nil
             }
             .store(in: &cancellables)
 
@@ -486,6 +494,10 @@ public class TrackerViewModel: ObservableObject {
         // Clear event name - will be set when first ACK received
         eventName = ""
 
+        // Starting reconnects a disconnected phone
+        preferences.disconnected = false
+        reconnectedAt = nil
+
         // Reset distance tracking
         totalDistanceMeters = 0
         previousPositionForDistance = nil
@@ -512,7 +524,35 @@ public class TrackerViewModel: ObservableObject {
         }
     }
 
-    public func stopTracking() {
+    /// Disconnect (Settings): stop tracking or idle completely. The server no longer sees the
+    /// phone, and it stays disconnected (also after relaunch) until Reconnect or Start Tracking.
+    public func disconnect() {
+        preferences.disconnected = true
+        reconnectedAt = nil
+        if isTracking {
+            stopTracking(disconnect: true)
+            return
+        }
+        stopBeepTimer()
+        stopAssistAlarm()
+        stopAnyAssistAlarm()
+        endLiveActivity()
+        Task {
+            await TrackerService.shared.disconnect()
+            assistRequested = false
+        }
+    }
+
+    /// Reconnect (main screen): back to idle, so the server sees the phone again
+    public func reconnect() {
+        preferences.disconnected = false
+        reconnectedAt = Date()
+        Task {
+            await TrackerService.shared.startInIdleMode()
+        }
+    }
+
+    public func stopTracking(disconnect: Bool = false) {
         // Play descending 2-tone to confirm stop
         playTrackingTone(ascending: false)
 
@@ -538,7 +578,11 @@ public class TrackerViewModel: ObservableObject {
             }
             await endWorkoutSession()
             // stop() will enter idle mode if server configured it
-            await TrackerService.shared.stop()
+            if disconnect {
+                await TrackerService.shared.disconnect()
+            } else {
+                await TrackerService.shared.stop()
+            }
             assistRequested = false
         }
     }

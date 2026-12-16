@@ -32,7 +32,11 @@ class AppDelegate: NSObject, UIApplicationDelegate {
     }
 
     private func performStartup(backgroundLocationRelaunch: Bool) {
-        if backgroundLocationRelaunch && PreferencesManager.shared.trackingActive {
+        let resuming = backgroundLocationRelaunch && PreferencesManager.shared.trackingActive
+        if #available(iOS 16.2, *) {
+            LiveActivityManager.shared.cleanUpOnLaunch(keepRunning: resuming)
+        }
+        if resuming {
             Task {
                 do {
                     try await TrackerService.shared.start()
@@ -40,8 +44,10 @@ class AppDelegate: NSObject, UIApplicationDelegate {
                     PreferencesManager.shared.trackingActive = false
                 }
             }
-        } else if !PreferencesManager.shared.sailorId.isEmpty &&
+        } else if !PreferencesManager.shared.disconnected &&
+                  !PreferencesManager.shared.sailorId.isEmpty &&
                   !PreferencesManager.shared.password.isEmpty {
+            // (Disconnected by the user: stays off until Reconnect or Start Tracking)
             // Clear stale tracking state and start in idle mode
             PreferencesManager.shared.trackingActive = false
             Task {

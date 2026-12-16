@@ -24,6 +24,7 @@ public final class PreferencesManager: ObservableObject {
         static let trackerBeep = "tracker_beep"
         static let waterLock = "water_lock"
         static let trackingActive = "tracking_active"
+        static let disconnected = "disconnected"
         static let batteryOptAsked = "battery_opt_asked"
         static let raceTimerEnabled = "race_timer_enabled"
         static let raceTimerMinutes = "race_timer_minutes"
@@ -48,6 +49,8 @@ public final class PreferencesManager: ObservableObject {
     @Published public var trackerBeep: Bool
     @Published public var waterLock: Bool
     @Published public var trackingActive: Bool
+    /// The user chose Disconnect: no idle heartbeats (or idle on launch) until Reconnect or Start
+    @Published public var disconnected: Bool
     @Published public var batteryOptAsked: Bool
     @Published public var raceTimerEnabled: Bool
     @Published public var raceTimerMinutes: Int
@@ -92,6 +95,7 @@ public final class PreferencesManager: ObservableObject {
         // waterLock defaults to false
         self.waterLock = defaults.bool(forKey: Keys.waterLock)
         self.trackingActive = defaults.bool(forKey: Keys.trackingActive)
+        self.disconnected = defaults.bool(forKey: Keys.disconnected)
         self.batteryOptAsked = defaults.bool(forKey: Keys.batteryOptAsked)
         self.raceTimerEnabled = defaults.bool(forKey: Keys.raceTimerEnabled)  // Default false
         let minutes = defaults.integer(forKey: Keys.raceTimerMinutes)
@@ -133,6 +137,7 @@ public final class PreferencesManager: ObservableObject {
         $trackerBeep.dropFirst().sink { [weak self] v in self?.defaults.set(v, forKey: Keys.trackerBeep) }.store(in: &cancellables)
         $waterLock.dropFirst().sink { [weak self] v in self?.defaults.set(v, forKey: Keys.waterLock) }.store(in: &cancellables)
         $trackingActive.dropFirst().sink { [weak self] v in self?.defaults.set(v, forKey: Keys.trackingActive) }.store(in: &cancellables)
+        $disconnected.dropFirst().sink { [weak self] v in self?.defaults.set(v, forKey: Keys.disconnected) }.store(in: &cancellables)
         $batteryOptAsked.dropFirst().sink { [weak self] v in self?.defaults.set(v, forKey: Keys.batteryOptAsked) }.store(in: &cancellables)
         $raceTimerEnabled.dropFirst().sink { [weak self] v in self?.defaults.set(v, forKey: Keys.raceTimerEnabled) }.store(in: &cancellables)
         $raceTimerMinutes.dropFirst().sink { [weak self] v in self?.defaults.set(v, forKey: Keys.raceTimerMinutes) }.store(in: &cancellables)
@@ -171,6 +176,7 @@ public final class PreferencesManager: ObservableObject {
         }
         waterLock = defaults.bool(forKey: Keys.waterLock)
         trackingActive = defaults.bool(forKey: Keys.trackingActive)
+        disconnected = defaults.bool(forKey: Keys.disconnected)
         batteryOptAsked = defaults.bool(forKey: Keys.batteryOptAsked)
         raceTimerEnabled = defaults.bool(forKey: Keys.raceTimerEnabled)
         let minutes = defaults.integer(forKey: Keys.raceTimerMinutes)
@@ -209,6 +215,7 @@ public final class PreferencesManager: ObservableObject {
         trackerBeep = true
         waterLock = false
         trackingActive = false
+        disconnected = false
         batteryOptAsked = false
         raceTimerEnabled = false
         raceTimerMinutes = 5

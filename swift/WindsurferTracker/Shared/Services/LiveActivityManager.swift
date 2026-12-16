@@ -115,9 +115,10 @@ public class LiveActivityManager {
                 isStopped: true
             )
 
+            // .immediate: the default leaves a "Stopped" card on the lock screen for hours
             await activity.end(
                 ActivityContent(state: finalState, staleDate: nil),
-                dismissalPolicy: .default
+                dismissalPolicy: .immediate
             )
             print("[LiveActivity] Ended activity: \(activity.id)")
         }
@@ -129,6 +130,24 @@ public class LiveActivityManager {
     /// Check if there's an active Live Activity
     public var isActivityActive: Bool {
         currentActivity != nil
+    }
+
+    /// At launch: remove lock screen cards left by an earlier run (e.g. the app was swiped
+    /// away). When tracking is resuming (keepRunning), the newest active one is kept and updated.
+    public func cleanUpOnLaunch(keepRunning: Bool) {
+        var kept = false
+        for activity in Activity<TrackerActivityAttributes>.activities {
+            if keepRunning && !kept && activity.activityState == .active {
+                currentActivity = activity
+                lastUpdateTime = nil
+                kept = true
+                continue
+            }
+            Task {
+                await activity.end(nil, dismissalPolicy: .immediate)
+                print("[LiveActivity] Ended leftover activity: \(activity.id)")
+            }
+        }
     }
 }
 
@@ -156,6 +175,10 @@ public class LiveActivityManagerStub {
     }
 
     public func endActivity() {
+        // No-op on iOS 15
+    }
+
+    public func cleanUpOnLaunch(keepRunning: Bool) {
         // No-op on iOS 15
     }
 

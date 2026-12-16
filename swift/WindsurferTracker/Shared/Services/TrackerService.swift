@@ -208,7 +208,7 @@ public actor TrackerService {
             batteryMonitor.startDrainTracking()
         }
 
-        // Start significant location monitoring to keep app alive in background
+        // Coarse location updates keep the app alive in the background (no position is used)
         locationManager.startIdleLocationMonitoring()
 
         // Enter idle mode
@@ -234,6 +234,15 @@ public actor TrackerService {
             return
         }
 
+        await fullStop()
+    }
+
+    /// Disconnect (the user's choice): stop tracking or idle completely, with no idle
+    /// heartbeats and no location use, even when the server configures idle mode
+    public func disconnect() async {
+        if isRunning && !isInIdleMode {
+            await sendStopPacket()
+        }
         await fullStop()
     }
 
@@ -320,8 +329,8 @@ public actor TrackerService {
         keepaliveTask?.cancel()
         keepaliveTask = nil
 
-        // Stop precise GPS to save battery, but start significant location monitoring
-        // to keep the app alive in the background for idle heartbeats
+        // Stop precise GPS to save battery. Coarse location updates (no position is used)
+        // keep the app alive in the background for the idle heartbeats
         locationManager.stopUpdating()
         locationManager.startIdleLocationMonitoring()
 

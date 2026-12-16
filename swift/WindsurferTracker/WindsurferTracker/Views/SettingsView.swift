@@ -8,6 +8,7 @@ struct SettingsView: View {
     @State private var showPassword = true
     @State private var validationError: String? = nil
     @State private var isCheckingPassword = false
+    @State private var showDisconnect = false
 
     // Local state to avoid updating settings while typing.
     // eventId is staged here too (not bound live) so changing the event does
@@ -163,6 +164,19 @@ struct SettingsView: View {
                     }
                 }
 
+                // Disconnect: stop tracking and idle; the server no longer sees this phone
+                if viewModel.isTracking || viewModel.isIdleMode {
+                    Section {
+                        Button(role: .destructive) {
+                            showDisconnect = true
+                        } label: {
+                            Text("Disconnect")
+                        }
+                    } footer: {
+                        Text("Stops the tracker, including idle mode, until you press Reconnect or Start Tracking.")
+                    }
+                }
+
                 // Version Section
                 Section {
                     HStack {
@@ -216,6 +230,23 @@ struct SettingsView: View {
             }
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
+            .overlay {
+                if showDisconnect {
+                    SlideToConfirmOverlay(
+                        title: "Disconnect",
+                        message: viewModel.isTracking
+                            ? "Stop tracking and disconnect? Race officials won't see this phone until you press Reconnect or Start Tracking."
+                            : "Race officials won't see this phone until you press Reconnect or Start Tracking.",
+                        fillColor: .red,
+                        onConfirm: {
+                            showDisconnect = false
+                            viewModel.disconnect()
+                            dismiss()
+                        },
+                        onDismiss: { showDisconnect = false }
+                    )
+                }
+            }
             .toolbar {
                 ToolbarItem(placement: .navigationBarTrailing) {
                     Button(isCheckingPassword ? "..." : "Done") {
