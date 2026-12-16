@@ -1042,6 +1042,7 @@ EVENT_SETTINGS = {
     'enable_sleep': (False, _setting_bool),
     'finish_recorder': (True, _setting_bool),
     'mark_laying': (True, _setting_bool),         # the Mark Laying links
+    'align_magnetic': (False, _setting_bool),     # Transform's Align to wind in degrees magnetic
     'tracker_password': ([], _setting_tracker_password),
     'mark_color': ("", _setting_color),     # course marks and pins without their own colour
 }
@@ -1404,6 +1405,7 @@ class EventManager:
                         "enable_signon": event.get("enable_signon") is True,
                         "finish_recorder": event.get("finish_recorder") is not False,
                         "mark_laying": event.get("mark_laying") is not False,
+                        "align_magnetic": event.get("align_magnetic") is True,
                         "mark_color": event.get("mark_color", ""),
                         "priority": event.get("priority", 0),
                         "slug": event.get("slug") or None,
@@ -1470,6 +1472,7 @@ class EventManager:
                 "enable_sleep": False,  # Show "All SLEEP" in the admin panel
                 "finish_recorder": True,  # Finish Recorder and Results on live tracking
                 "mark_laying": True,  # Mark Laying links (home page, courses menu)
+                "align_magnetic": False,  # Transform's Align to wind in degrees magnetic
                 "created": time.time(),
                 "created_iso": datetime.now().isoformat()
             }
@@ -1561,7 +1564,7 @@ class EventManager:
                           'idle_interval', 'admin_emails', 'enable_simulator', 'enable_sleep',
                           'enable_signon', 'admin_password', 'tracker_password', 'timezone',
                           'home_location', 'home_lat', 'home_lon', 'priority', 'finish_recorder',
-                          'mark_color', 'mark_laying']
+                          'mark_color', 'mark_laying', 'align_magnetic']
         for field in allowed_fields:
             if field in updates:
                 event[field] = updates[field]
@@ -6772,6 +6775,8 @@ class AdminHTTPHandler(BaseHTTPRequestHandler):
             extra['finish_recorder'] = data['finish_recorder']
         if 'mark_laying' in data:       # checked as for an update (null is refused)
             extra['mark_laying'] = data['mark_laying']
+        if 'align_magnetic' in data:
+            extra['align_magnetic'] = data['align_magnetic']
         if 'sleep_schedule' in data:
             extra['sleep_schedule'] = data['sleep_schedule']
         return extra

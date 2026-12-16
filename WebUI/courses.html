@@ -859,7 +859,7 @@
                     <input type="checkbox" id="tfWindManual" onchange="tfWindManualChanged()"> from</label>
                 <input type="number" id="tfWindDeg" min="0" max="359" step="1" inputmode="numeric" disabled
                        aria-label="Wind direction to align to, degrees true the wind blows from" oninput="tfUpdateWindBtn()">
-                <span class="tf-wind-unit">°T</span>
+                <span class="tf-wind-unit" id="tfWindUnit">°T</span>
             </div>
         </div>
         <div class="tf-section">
@@ -1665,6 +1665,7 @@
         }, event => {
             // Mark Laying is an event option (Event Settings); shown until known, and offline
             document.getElementById('menuMarkLaying').style.display = event.mark_laying === false ? 'none' : '';
+            tfSetMagnetic(event.align_magnetic === true);
         });
 
         // Scale bar
@@ -3691,11 +3692,38 @@
             return pts.length >= 2 ? bearingDeg(pts[0], pts[1]) : null;
         }
 
-        // the direction entered next to the button (ticked, 0-359), else null
-        function tfManualWind() {
+        // Align to wind in degrees magnetic (Event Settings): the button and the entered direction
+        // are °M, converted with the declination at the course (°T when that isn't known)
+        let tfMagnetic = false;
+        function tfDeclination() {
+            const c = tfSession ? tfSession.base : courseData;
+            if (!tfMagnetic || typeof wmmDeclination !== 'function' || !c) return null;
+            const pts = CourseOrder.subCourses(c).flatMap(x => coursePoints(x.course));
+            if (!pts.length) return null;
+            const d = wmmDeclination(pts.reduce((a, p) => a + p.lat, 0) / pts.length,
+                                     pts.reduce((a, p) => a + p.lon, 0) / pts.length);
+            return Number.isFinite(d) ? d : null;
+        }
+        const deg360 = d => (Math.round(d) % 360 + 360) % 360;
+        function tfSetMagnetic(on) {
+            if (on === tfMagnetic) return;
+            // an entered direction keeps pointing the same way
+            const inp = document.getElementById('tfWindDeg'), m = tfManualWind(true);
+            const before = tfDeclination();
+            tfMagnetic = on;
+            const after = tfDeclination();
+            if (m !== null && (before !== null || after !== null))
+                inp.value = deg360(m + (before || 0) - (after || 0));
+            tfUpdateWindBtn();
+        }
+
+        // the direction entered next to the button (ticked, 0-359), else null; in the units shown
+        // (raw), else degrees true
+        function tfManualWind(raw) {
             if (!document.getElementById('tfWindManual').checked) return null;
             const v = document.getElementById('tfWindDeg').value.trim(), n = Number(v);
-            return v !== '' && Number.isInteger(n) && n >= 0 && n <= 359 ? n : null;
+            if (!(v !== '' && Number.isInteger(n) && n >= 0 && n <= 359)) return null;
+            return raw ? n : n + (tfDeclination() || 0);
         }
 
         function tfWindManualChanged() {
@@ -3703,8 +3731,8 @@
             inp.disabled = !on;
             if (on && inp.value === '') {    // start from the Wind menu's direction, else the live wind
                 const w = typeof WindDisplay !== 'undefined' ? WindDisplay.current() : null;
-                const d = selectedWindFrom !== null ? selectedWindFrom : w && w.dir !== null ? Math.round(w.dir) % 360 : null;
-                if (d !== null) inp.value = d;
+                const d = selectedWindFrom !== null ? selectedWindFrom : w && w.dir !== null ? w.dir : null;
+                if (d !== null) inp.value = deg360(d - (tfDeclination() || 0));
             }
             if (on) inp.focus();
             tfUpdateWindBtn();
@@ -3727,6 +3755,10 @@
             row.style.display = ok ? '' : 'none';
             if (!ok) return;
             const w = tfAlignWind(), btn = document.getElementById('tfWindBtn');
+            const decl = tfDeclination(), u = decl === null ? '°T' : '°M';
+            document.getElementById('tfWindUnit').textContent = u;
+            document.getElementById('tfWindDeg').setAttribute('aria-label',
+                `Wind direction to align to, degrees ${decl === null ? 'true' : 'magnetic'} the wind blows from`);
             btn.disabled = !w;
             if (!w) {
                 const manual = document.getElementById('tfWindManual').checked;
@@ -3734,9 +3766,9 @@
                 btn.title = manual ? 'Enter a direction from 0 to 359' : 'No live wind: tick "from" and enter a direction';
                 return;
             }
-            const d = String(Math.round(w.dir) % 360).padStart(3, '0');
-            btn.textContent = w.manual ? `🧭 Align to ${d}°T` : `🧭 Align to wind (${d}°T)`;
-            btn.title = `First leg into the wind: from ${d}°T` + (w.manual ? ' (entered)' :
+            const d = String(deg360(w.dir - (decl || 0))).padStart(3, '0');
+            btn.textContent = w.manual ? `🧭 Align to ${d}${u}` : `🧭 Align to wind (${d}${u})`;
+            btn.title = `First leg into the wind: from ${d}${u}` + (w.manual ? ' (entered)' :
                 (w.avg ? ' (10 minute average)' : '') + `, ${w.speed_kn.toFixed(1)} kn, ${Math.round(w.age / 60)} min ago`);
         }
 

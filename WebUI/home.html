@@ -143,6 +143,8 @@
         <small>The 🏁 Finish Recorder button and the Results menu item in live tracking.</small></span></label></div>
     <div class="fg" data-key="mark_laying"><label class="check"><input type="checkbox" id="sMarkLaying"><span>Mark Laying
         <small>The 🎯 Mark Laying button on this page and in the Courses menu, for the crews laying the marks.</small></span></label></div>
+    <div class="fg" data-key="align_magnetic"><label class="check"><input type="checkbox" id="sAlignMag"><span>Align to wind in degrees magnetic
+        <small>The Courses Transform tool's 🧭 Align to wind shows and takes the wind direction in °M instead of °T.</small></span></label></div>
     <div class="fg" data-key="mark_color"><label for="sMarkColor">Mark colour</label>
         <select id="sMarkColor">
             <option value="">Orange (default)</option>
@@ -340,9 +342,10 @@ async function refreshEventInfo() {
 const Settings = (() => {
     const $ = id => document.getElementById(id);
     const KEYS = ['description', 'timezone', 'home_location', 'home', 'assist_enabled', 'enable_simulator',
-                  'enable_signon', 'enable_sleep', 'finish_recorder', 'mark_laying', 'mark_color', 'tracker_password'];
+                  'enable_signon', 'enable_sleep', 'finish_recorder', 'mark_laying', 'align_magnetic', 'mark_color', 'tracker_password'];
     const CHECKS = { assist_enabled: 'sAssist', enable_simulator: 'sSim', enable_signon: 'sSignon',
-                     enable_sleep: 'sSleep', finish_recorder: 'sFinish', mark_laying: 'sMarkLaying' };
+                     enable_sleep: 'sSleep', finish_recorder: 'sFinish', mark_laying: 'sMarkLaying',
+                     align_magnetic: 'sAlignMag' };
     let view = null;            // the server's {name, settings, defaults, overridden}
     let resets = new Set();     // settings going back to the manager's on Save
     let touched = new Set();    // settings edited in the form (only these are checked and sent)
