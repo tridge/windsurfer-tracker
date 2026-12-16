@@ -858,7 +858,7 @@
                 <label class="tf-wind-manual" title="Align to a direction you enter instead of the live wind">
                     <input type="checkbox" id="tfWindManual" onchange="tfWindManualChanged()"> from</label>
                 <input type="number" id="tfWindDeg" min="0" max="359" step="1" inputmode="numeric" disabled
-                       aria-label="Wind direction to align to, degrees true the wind blows from" oninput="tfWindEdited()">
+                       aria-label="Wind direction to align to, degrees true the wind blows from" oninput="tfWindEdited()" onblur="setTimeout(tfUpdateWindBtn)">
                 <span class="tf-wind-unit" id="tfWindUnit">°T</span>
             </div>
         </div>
@@ -2285,8 +2285,10 @@
                     if (u.href !== location.href) history.replaceState(null, '', u.href);
                 } catch (e) { /* e.g. a file: URL */ }
             }
-            if (transformActive) updateTransformPreview();
-            else if (lastDisplay) displayCourse(lastDisplay.course, false, lastDisplay.opts);
+            if (transformActive) {
+                updateTransformPreview();
+                tfUpdateWindBtn();      // the first leg may come or go with the order
+            } else if (lastDisplay) displayCourse(lastDisplay.course, false, lastDisplay.opts);
             refreshLibraryFigures();
             if (!transformActive && infoShown) updateInfoBox(infoShown.name, infoShown.course);
             if (movingMarkIndex !== null && lastDisplay) drawMoveAngles(lastDisplay.course);
@@ -3712,19 +3714,19 @@
         }
 
         // The entered direction is kept in degrees true (so it keeps pointing the same way, without
-        // rounding, when the units change); the field shows it in the units shown
-        let tfWindTrue = null, tfWindShownDecl = 0;
+        // rounding, when the units change). The field shows it with tfWindShownDecl (null: °T),
+        // which follows the course and the setting except while the field is being typed in
+        let tfWindTrue = null, tfWindShownDecl = null;
         function tfWindEdited() {
             const v = document.getElementById('tfWindDeg').value.trim(), n = Number(v);
-            tfWindShownDecl = tfDeclination() || 0;
-            tfWindTrue = v !== '' && Number.isInteger(n) && n >= 0 && n <= 359 ? n + tfWindShownDecl : null;
+            tfWindTrue = v !== '' && Number.isInteger(n) && n >= 0 && n <= 359 ? n + (tfWindShownDecl || 0) : null;
             tfUpdateWindBtn();
         }
         function tfShowWind() {
-            const decl = tfDeclination() || 0;
-            if (tfWindTrue !== null && Math.abs(decl - tfWindShownDecl) > 0.01)
-                document.getElementById('tfWindDeg').value = deg360(tfWindTrue - decl);
-            tfWindShownDecl = decl;
+            const inp = document.getElementById('tfWindDeg');
+            if (document.activeElement === inp) return;     // typing: its units stay until it's left
+            tfWindShownDecl = tfDeclination();
+            if (tfWindTrue !== null) inp.value = deg360(tfWindTrue - (tfWindShownDecl || 0));
         }
 
         // the direction entered next to the button (ticked, 0-359), degrees true, else null
@@ -3739,11 +3741,12 @@
                 const w = typeof WindDisplay !== 'undefined' ? WindDisplay.current() : null;
                 const d = selectedWindFrom !== null ? selectedWindFrom : w && w.dir !== null ? w.dir : null;
                 if (d !== null) {
-                    tfWindShownDecl = tfDeclination() || 0;
-                    inp.value = deg360(d - tfWindShownDecl);
-                    tfWindTrue = Math.round(d);
+                    tfWindShownDecl = tfDeclination();
+                    inp.value = deg360(d - (tfWindShownDecl || 0));
+                    tfWindTrue = d;
                 }
             }
+            tfShowWind();       // in the units shown before it takes the focus
             if (on) inp.focus();
             tfUpdateWindBtn();
         }
@@ -3767,9 +3770,10 @@
             const w = tfAlignWind(), btn = document.getElementById('tfWindBtn');
             tfShowWind();
             const decl = tfDeclination(), u = decl === null ? '°T' : '°M';
-            document.getElementById('tfWindUnit').textContent = u;
+            const fieldTrue = tfWindShownDecl === null;     // the field's own units (while typing)
+            document.getElementById('tfWindUnit').textContent = fieldTrue ? '°T' : '°M';
             document.getElementById('tfWindDeg').setAttribute('aria-label',
-                `Wind direction to align to, degrees ${decl === null ? 'true' : 'magnetic'} the wind blows from`);
+                `Wind direction to align to, degrees ${fieldTrue ? 'true' : 'magnetic'} the wind blows from`);
             btn.disabled = !w;
             if (!w) {
                 const manual = document.getElementById('tfWindManual').checked;
