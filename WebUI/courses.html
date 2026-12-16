@@ -857,7 +857,7 @@
                 <button class="tf-small-btn" id="tfWindBtn" onclick="tfAlignToWind()">🧭 Align to wind</button>
                 <label class="tf-wind-manual" title="Align to a direction you enter instead of the live wind">
                     <input type="checkbox" id="tfWindManual" onchange="tfWindManualChanged()"> from</label>
-                <input type="number" id="tfWindDeg" min="0" max="359" step="1" inputmode="numeric" disabled
+                <input type="number" id="tfWindDeg" min="0" max="360" step="1" inputmode="numeric" disabled
                        aria-label="Wind direction to align to, degrees true the wind blows from" oninput="tfWindEdited()" onblur="setTimeout(tfUpdateWindBtn)">
                 <span class="tf-wind-unit" id="tfWindUnit">°T</span>
             </div>
@@ -3682,6 +3682,11 @@
             tfUpdateTargets();
             tfSetFields(null);
             resetTransform();
+            if (tfWindTrue === null) {      // a bad or empty entry from last time: back to the live wind
+                document.getElementById('tfWindDeg').value = '';
+                document.getElementById('tfWindDeg').disabled = true;
+                document.getElementById('tfWindManual').checked = false;
+            }
             document.getElementById('transformPanel').classList.add('visible');
             tfUpdateWindBtn();
             document.addEventListener('keydown', handleTransformKeydown);
@@ -3719,7 +3724,8 @@
         let tfWindTrue = null, tfWindShownDecl = null;
         function tfWindEdited() {
             const v = document.getElementById('tfWindDeg').value.trim(), n = Number(v);
-            tfWindTrue = v !== '' && Number.isInteger(n) && n >= 0 && n <= 359 ? n + (tfWindShownDecl || 0) : null;
+            // 360 is north too
+            tfWindTrue = v !== '' && Number.isInteger(n) && n >= 0 && n <= 360 ? n % 360 + (tfWindShownDecl || 0) : null;
             tfUpdateWindBtn();
         }
         function tfShowWind() {
