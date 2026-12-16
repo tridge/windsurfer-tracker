@@ -734,8 +734,10 @@
             if (el) el.classList.add('selected');
         }
 
+        let colorRedrawTimer = null;    // a redraw for a new mark colour, waiting for a drag to end
         // Course shown: the selected race's marks as laid if set, else the planned course
         function refreshCourseDisplay() {
+            if (colorRedrawTimer) { clearTimeout(colorRedrawTimer); colorRedrawTimer = null; }
             const sub = selectedSublogIndex().si >= 0 ? selectedSublog : null;
             if (markEdit && !isSameRace(markEdit.race, selectedRace())) {
                 setMarkEdit(null);  // selection changed: drop the unsaved edit
@@ -1244,8 +1246,10 @@
 
         // the event's buoy colour (Event Settings)
         // (not mid-drag: the redraw would drop the marker being dragged)
+        // (one retry timer; any redraw meanwhile, e.g. the drop's, uses the new colour and cancels it)
         CourseOrder.watchEventColor('', EVENT_ID, function redraw() {
-            if (document.body.classList.contains('leaflet-dragging')) setTimeout(redraw, 500);
+            colorRedrawTimer = null;
+            if (document.body.classList.contains('leaflet-dragging')) colorRedrawTimer = setTimeout(redraw, 500);
             else refreshCourseDisplay();
         });
 
