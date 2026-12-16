@@ -1041,6 +1041,7 @@ EVENT_SETTINGS = {
     'enable_signon': (False, _setting_bool),
     'enable_sleep': (False, _setting_bool),
     'finish_recorder': (True, _setting_bool),
+    'mark_laying': (True, _setting_bool),         # the Mark Laying links
     'tracker_password': ([], _setting_tracker_password),
     'mark_color': ("", _setting_color),     # course marks and pins without their own colour
 }
@@ -1402,6 +1403,7 @@ class EventManager:
                         "enable_sleep": event.get("enable_sleep", False),
                         "enable_signon": event.get("enable_signon") is True,
                         "finish_recorder": event.get("finish_recorder") is not False,
+                        "mark_laying": event.get("mark_laying") is not False,
                         "mark_color": event.get("mark_color", ""),
                         "priority": event.get("priority", 0),
                         "slug": event.get("slug") or None,
@@ -1420,6 +1422,7 @@ class EventManager:
                     ov['tracker_password'] = True
                 item = {"eid": eid, **copy.deepcopy(event), "admin_overrides": ov}
                 item.setdefault('finish_recorder', True)
+                item.setdefault('mark_laying', True)
                 result.append(item)
             # Sort by eid
             result.sort(key=lambda e: e.get("eid", 0))
@@ -1466,6 +1469,7 @@ class EventManager:
                 "enable_simulator": False,  # Show "Start Simulator" in the admin panel
                 "enable_sleep": False,  # Show "All SLEEP" in the admin panel
                 "finish_recorder": True,  # Finish Recorder and Results on live tracking
+                "mark_laying": True,  # Mark Laying links (home page, courses menu)
                 "created": time.time(),
                 "created_iso": datetime.now().isoformat()
             }
@@ -1557,7 +1561,7 @@ class EventManager:
                           'idle_interval', 'admin_emails', 'enable_simulator', 'enable_sleep',
                           'enable_signon', 'admin_password', 'tracker_password', 'timezone',
                           'home_location', 'home_lat', 'home_lon', 'priority', 'finish_recorder',
-                          'mark_color']
+                          'mark_color', 'mark_laying']
         for field in allowed_fields:
             if field in updates:
                 event[field] = updates[field]
@@ -6766,6 +6770,8 @@ class AdminHTTPHandler(BaseHTTPRequestHandler):
             extra['enable_signon'] = data['enable_signon']
         if data.get('finish_recorder') is not None:
             extra['finish_recorder'] = data['finish_recorder']
+        if data.get('mark_laying') is not None:
+            extra['mark_laying'] = data['mark_laying']
         if 'sleep_schedule' in data:
             extra['sleep_schedule'] = data['sleep_schedule']
         return extra

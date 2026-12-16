@@ -573,6 +573,13 @@
                 </div>
                 <div class="form-group">
                     <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
+                        <input type="checkbox" id="markLaying" checked style="width:auto;margin:0;">
+                        <span>Mark Laying</span>
+                    </label>
+                    <small>When on, the event home page and the Courses menu have the 🎯 Mark Laying button.</small>
+                </div>
+                <div class="form-group">
+                    <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
                         <input type="checkbox" id="evSchedOverride" style="width:auto;margin:0;" onchange="document.getElementById('evSchedFields').style.display=this.checked?'block':'none'">
                         <span>Override night-idle schedule for this event</span>
                     </label>
@@ -784,6 +791,7 @@
             document.getElementById('enableSleep').checked = false;  // Default off
             document.getElementById('enableSignon').checked = false;  // Default off
             document.getElementById('finishRecorder').checked = true;  // Default on
+            document.getElementById('markLaying').checked = true;  // Default on
             document.getElementById('adminOverrides').style.display = 'none';
             document.getElementById('idleInterval').value = 0;
             document.getElementById('eventPriority').value = 0;
@@ -834,6 +842,7 @@
                 document.getElementById('enableSleep').checked = event.enable_sleep === true;  // Default off
                 document.getElementById('enableSignon').checked = event.enable_signon === true;  // Default off
                 document.getElementById('finishRecorder').checked = event.finish_recorder !== false;  // Default on
+                document.getElementById('markLaying').checked = event.mark_laying !== false;  // Default on
                 showAdminOverrides(eid, event.admin_overrides || {});
                 document.getElementById('idleInterval').value = event.idle_interval || 0;
                 document.getElementById('eventPriority').value = event.priority || 0;
@@ -856,7 +865,8 @@
             description: 'Description', timezone: 'Timezone', home_location: 'Home location name',
             home: 'Home location', assist_enabled: 'Assist button', enable_simulator: 'Simulator controls',
             enable_signon: 'Sign-on', enable_sleep: 'Manual sleep controls',
-            finish_recorder: 'Finish Recorder & Results', tracker_password: 'Tracker password', mark_color: 'Mark colour'
+            finish_recorder: 'Finish Recorder & Results', tracker_password: 'Tracker password', mark_color: 'Mark colour',
+            mark_laying: 'Mark Laying'
         };
         function overrideText(key, v) {
             if (key === 'tracker_password') return 'set by the event admin';
@@ -953,6 +963,7 @@
                 enable_sleep: document.getElementById('enableSleep').checked,
                 enable_signon: document.getElementById('enableSignon').checked,
                 finish_recorder: document.getElementById('finishRecorder').checked,
+                mark_laying: document.getElementById('markLaying').checked,
                 idle_interval: parseInt(document.getElementById('idleInterval').value) || 0,
                 priority: parseInt(document.getElementById('eventPriority').value) || 0,
                 slug: document.getElementById('eventSlug').value.trim().toLowerCase(),

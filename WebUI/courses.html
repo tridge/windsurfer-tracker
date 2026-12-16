@@ -1639,6 +1639,8 @@
                 const response = await fetch(`${API_BASE}/api/events`);
                 const data = await response.json();
                 const event = data.events.find(e => e.eid === EVENT_ID);
+                // Mark Laying is an event option (Event Settings)
+                document.getElementById('menuMarkLaying').style.display = event && event.mark_laying === false ? 'none' : '';
                 if (event && event.home_lat != null && event.home_lon != null
                         && !mapPositioned && !userInteracted) {
                     programmaticMove = true;
