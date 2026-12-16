@@ -41,10 +41,10 @@
     <h2 id="finding">How sailors find your event</h2>
     <p>The front page of the site lists every current event, grouped by country (the last part of the
         event's home location name, such as "Melbourne, <b>Australia</b>"). Each entry shows the first
-        line of the event's description and, on wider screens, tags for what it offers:
-        <span class="ui">Featured</span>, <span class="ui">Sign-on</span> and <span class="ui">Registration</span>.
+        line of the event's description and, on wider screens, a <span class="ui">Featured</span> tag for
+        events the site manager features.
         <span class="ui">📍 Nearest first</span> sorts the whole list by distance from where you are.</p>
-    <figure><img src="img/event-admin/front.png" alt="The front page's list of clubs and events, grouped by country, with Featured, Sign-on and Registration tags" loading="lazy">
+    <figure><img src="img/event-admin/front.png" alt="The front page's list of clubs and events, grouped by country, with a Featured tag" loading="lazy">
         <figcaption>The list of clubs and events on the front page. Within each country, featured events come first.</figcaption></figure>
     <p>The search box at the top finds an event as you type. It matches the event's name, its web
         address name, its description and its home location, so "regatta", a town or a club's short name
@@ -160,8 +160,7 @@
             button in live tracking's admin panel, for practice and demonstrations. Turning it off doesn't
             stop a simulator that is running.</td></tr>
         <tr><td><span class="ui">Sign-on</span></td><td>Turns sign-on on. It adds the
-            <span class="ui">Sign On / Sign Off</span> button to the home page and a Sign-on tag on the front
-            page. When off, the sign-on page refuses sign-ons and sign-offs; sessions, sailor lists and kiosks
+            <span class="ui">Sign On / Sign Off</span> button to the home page. When off, the sign-on page refuses sign-ons and sign-offs; sessions, sailor lists and kiosks
             are kept and Sign-On Admin still works. Switching it on doesn't open sign-on by itself: create
             sessions and sailor lists in <span class="ui">Sign-On Admin</span>, and share the sign-on
             link or poster with sailors. See
@@ -204,8 +203,7 @@
 
     <h2 id="registrations">Registrations</h2>
     <p>The tracker can keep a regatta's entry list. When the site manager gives an event one or more
-        admin email addresses, the event shows a <span class="ui">Registration</span>
-        tag on the front page and its admins get the registrations list described below.</p>
+        admin email addresses, its admins get the registrations list described below.</p>
     <p>There is no entry form on the event home page. Entries come from an entry form on the regatta's own
         web page, which the site manager sets up with you. Some regattas take entries somewhere else
         instead (for example a club's own entry system); then the entry link is wherever the regatta
@@ -276,7 +274,7 @@
     <ul>
         <li><span class="ui">Event Name</span> and <span class="ui">Admin Password</span>. The name, the
             admin password and the tracker password are all required.</li>
-        <li><span class="ui">Admin Emails</span>: shows the Registration tag and the registrations list,
+        <li><span class="ui">Admin Emails</span>: turns on the registrations list,
             and new-entry messages and replies to registration emails go to these addresses. Removing them
             doesn't close entries: an entry form that is already published keeps working until it is taken
             down.</li>

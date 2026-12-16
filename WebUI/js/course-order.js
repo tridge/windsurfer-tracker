@@ -45,8 +45,9 @@ const CourseOrder = (() => {
     // first choice of a colour <select> for a mark or pin, e.g. "Default (Yellow)"
     const defaultColorText = () => `Default (${colorName(markColor)})`;
     // Keep the event's mark colour current: now, every minute and when the page is shown
-    // again; onChange() after it changes (to redraw)
-    function watchEventColor(apiBase, eid, onChange) {
+    // again; onChange() after it changes (to redraw); onEvent(event) after every lookup that
+    // finds the event (its other settings)
+    function watchEventColor(apiBase, eid, onChange, onEvent) {
         let busy = false;
         const check = () => {
             if (busy) return;
@@ -56,6 +57,7 @@ const CourseOrder = (() => {
             const timer = ac ? setTimeout(() => ac.abort(), 30000) : null;
             fetch(`${apiBase}/api/events`, { cache: 'no-store', signal: ac ? ac.signal : undefined }).then(r => r.json()).then(d => {
                 const ev = (d.events || []).find(e => e.eid === eid);
+                if (ev && onEvent) onEvent(ev);
                 if (ev && setMarkColor(ev.mark_color)) onChange();
             }).catch(() => { /* keep the colour known */ }).finally(() => { busy = false; if (timer) clearTimeout(timer); });
         };

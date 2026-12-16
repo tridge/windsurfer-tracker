@@ -995,7 +995,7 @@
 
     <script src="js/map-utils.js?v=4c62e6e7"></script>
     <script src="js/wmm.js?v=b995cae3"></script>
-    <script src="js/course-order.js?v=5ec79fae"></script>
+    <script src="js/course-order.js?v=d056823b"></script>
     <script src="js/course-time.js?v=d7202d30"></script>
     <script src="js/zip.js?v=3ef60fa5"></script>
     <script src="js/wind.js?v=53ed53ca"></script>
@@ -1639,8 +1639,6 @@
                 const response = await fetch(`${API_BASE}/api/events`);
                 const data = await response.json();
                 const event = data.events.find(e => e.eid === EVENT_ID);
-                // Mark Laying is an event option (Event Settings)
-                document.getElementById('menuMarkLaying').style.display = event && event.mark_laying === false ? 'none' : '';
                 if (event && event.home_lat != null && event.home_lon != null
                         && !mapPositioned && !userInteracted) {
                     programmaticMove = true;
@@ -1664,6 +1662,9 @@
             // an open edit dialog's default choices (the selection stays)
             if (typeof editingMarkIndex === 'number' && !multiCourse()) setColorDefaultText(CourseOrder.defaultColorText());
             document.querySelector('#editPinColor option[value=""]').textContent = CourseOrder.defaultColorText();
+        }, event => {
+            // Mark Laying is an event option (Event Settings); shown until known, and offline
+            document.getElementById('menuMarkLaying').style.display = event.mark_laying === false ? 'none' : '';
         });
 
         // Scale bar

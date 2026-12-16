@@ -6770,7 +6770,7 @@ class AdminHTTPHandler(BaseHTTPRequestHandler):
             extra['enable_signon'] = data['enable_signon']
         if data.get('finish_recorder') is not None:
             extra['finish_recorder'] = data['finish_recorder']
-        if data.get('mark_laying') is not None:
+        if 'mark_laying' in data:       # checked as for an update (null is refused)
             extra['mark_laying'] = data['mark_laying']
         if 'sleep_schedule' in data:
             extra['sleep_schedule'] = data['sleep_schedule']

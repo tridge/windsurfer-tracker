@@ -264,14 +264,30 @@ async function init() {
     await refreshEventInfo();
 }
 
-// the description as text, with its http(s) links clickable (opening in a new tab); a
-// link's trailing punctuation ("see https://x.org/.") stays text
+// The description as text, with its http(s) links clickable (opening in a new tab). A link
+// stops at a space, quote or CJK punctuation; punctuation ending a sentence after it ("see
+// https://x.org/.") and a closing bracket it didn't open ("(https://x.org)") stay text, but
+// https://en.wikipedia.org/wiki/Sailing_(sport) keeps its ")".
+const CLOSERS = { ')': '(', ']': '[', '}': '{' };
+function linkEnd(u) {
+    const n = {};                       // bracket counts in u[0, end)
+    for (const c of u) n[c] = (n[c] || 0) + 1;
+    let end = u.length;
+    while (end > 0) {
+        const c = u[end - 1], open = CLOSERS[c];
+        if (!(/[.,;:!?'’]/.test(c) || (open && (n[c] || 0) > (n[open] || 0)))) break;
+        n[c]--;
+        end--;
+    }
+    return end;
+}
 function showDesc(el, text) {
     el.textContent = '';
-    const re = /https?:\/\/[^\s<>"']+/g;
+    const re = /https?:\/\/[^\s<>"“”«»。、，；：！？「」『』（）【】]+/gi;
     let at = 0, m;
     while ((m = re.exec(text))) {
-        const url = m[0].replace(/[.,;:!?)\]]+$/, '');
+        const url = m[0].slice(0, linkEnd(m[0]));
+        if (url.length <= m[0].indexOf('//') + 2) continue;       // nothing after the scheme
         el.append(text.slice(at, m.index), h('a', { href: url, target: '_blank', rel: 'noopener' }, url));
         at = m.index + url.length;
         re.lastIndex = at;
