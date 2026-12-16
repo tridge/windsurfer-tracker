@@ -53,6 +53,11 @@ class BootReceiver : BroadcastReceiver() {
                     Log.w(TAG, "Not starting tracking: sailorId or password is empty")
                     return
                 }
+                // The user disconnected (Settings): stays off until Reconnect or Start Tracking
+                if (prefs.getBoolean("disconnected", false)) {
+                    Log.i(TAG, "Not starting: disconnected by the user")
+                    return
+                }
 
                 Log.i(TAG, "Auto-starting in idle mode after ${intent.action}")
 

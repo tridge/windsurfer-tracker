@@ -51,6 +51,7 @@ class MainActivity : AppCompatActivity(), TrackerService.StatusListener {
     private var pendingAssistOnConnect = false
     private var currentEffectiveRole: String? = null
     private var lastAssistEnabledFromServer = true
+    private var reconnectedAt = 0L   // Reconnect pressed (to explain a server shutdown soon after)
 
     private val serviceConnection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
@@ -150,6 +151,7 @@ class MainActivity : AppCompatActivity(), TrackerService.StatusListener {
 
         setupUI()
         loadPreferences()
+        updateDisconnected()
 
         // Check for updates on startup (sideload builds only)
         if (BuildConfig.ENABLE_SELF_UPDATE) {
@@ -372,6 +374,11 @@ class MainActivity : AppCompatActivity(), TrackerService.StatusListener {
         // Settings button
         binding.btnSettings.setOnClickListener {
             showSettingsDialog()
+        }
+
+        // Reconnect: back to idle after Disconnect
+        binding.btnReconnect.setOnClickListener {
+            reconnect()
         }
 
         // Save preferences when main screen fields change (so settings dialog stays in sync)
@@ -676,8 +683,9 @@ class MainActivity : AppCompatActivity(), TrackerService.StatusListener {
             return
         }
 
-        // Save tracking state
-        prefs.edit().putBoolean("tracking_active", true).apply()
+        // Save tracking state (starting reconnects a disconnected phone)
+        prefs.edit().putBoolean("tracking_active", true).putBoolean("disconnected", false).apply()
+        reconnectedAt = 0L
 
         // If service is in idle mode, just tell it to start tracking directly
         if (trackerService?.isIdle() == true) {
@@ -747,6 +755,119 @@ class MainActivity : AppCompatActivity(), TrackerService.StatusListener {
         binding.configGroup.visibility = View.VISIBLE
         binding.tvIdleStatus.visibility = View.GONE
         updateAssistButton(false)
+        updateDisconnected()
+    }
+
+    /** Disconnect (Settings): stop tracking or idle completely, until Reconnect or Start Tracking */
+    private fun disconnect() {
+        getPrefs().edit().putBoolean("disconnected", true).putBoolean("tracking_active", false).apply()
+        reconnectedAt = 0L
+        val service = trackerService
+        when {
+            service != null && service.isIdle() -> {
+                service.exitIdleMode()          // sends the stop packet and stops the service
+                finishStopTrackerService()
+            }
+            service != null && service.isTracking() ->
+                service.requestGracefulStop(fullStop = true) { finishStopTrackerService() }
+            else -> finishStopTrackerService()
+        }
+    }
+
+    /** Reconnect (main screen): back to idle, so the server sees the phone again */
+    private fun reconnect() {
+        val prefs = getPrefs()
+        val sailorId = (prefs.getString("sailor_id", "") ?: "").trim()
+        val password = prefs.getString("password", "") ?: ""
+        if (sailorId.isEmpty() || password.isEmpty()) {
+            Toast.makeText(this, "Name and password are required. Please configure in Settings.", Toast.LENGTH_LONG).show()
+            return
+        }
+        // the service runs as a location foreground service (Android 14+ needs the permission)
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION)
+                != PackageManager.PERMISSION_GRANTED) {
+            Toast.makeText(this, "Location permission required", Toast.LENGTH_LONG).show()
+            requestLocationPermission()
+            return
+        }
+        prefs.edit().putBoolean("disconnected", false).apply()
+        reconnectedAt = System.currentTimeMillis()
+        val intent = Intent(this, TrackerService::class.java).apply {
+            putExtra("server_host", prefs.getString("server_host", TrackerService.DEFAULT_SERVER_HOST))
+            putExtra("server_port", prefs.getInt("server_port", TrackerService.DEFAULT_SERVER_PORT))
+            putExtra("sailor_id", sailorId)
+            putExtra("role", prefs.getString("role", "sailor"))
+            putExtra("password", password)
+            putExtra("start_in_idle", true)
+        }
+        ContextCompat.startForegroundService(this, intent)
+        bindingInProgress = true
+        bindService(intent, serviceConnection, Context.BIND_AUTO_CREATE)
+        binding.tvIdleStatus.visibility = View.VISIBLE
+        updateDisconnected()
+    }
+
+    /** The DISCONNECTED label and Reconnect button: shown while disconnected and not running */
+    private fun updateDisconnected() {
+        val running = trackerService?.isTracking() == true || trackerService?.isIdle() == true
+        val show = getPrefs().getBoolean("disconnected", false) && !running
+        binding.disconnectedGroup.visibility = if (show) View.VISIBLE else View.GONE
+        binding.btnReconnect.visibility = if (show) View.VISIBLE else View.GONE
+    }
+
+    /** Slide-to-confirm for Disconnect (a slider rather than a tap, so it isn't done by accident) */
+    private fun confirmDisconnect(onConfirm: () -> Unit) {
+        val tracking = trackerService?.isTracking() == true
+        val layout = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            setPadding(48, 32, 48, 16)
+        }
+        val message = android.widget.TextView(this).apply {
+            text = (if (tracking) "Stop tracking and disconnect? " else "") +
+                "Race officials won't see this phone until you press Reconnect or Start Tracking."
+            setTextColor(0xFF000000.toInt())
+            textSize = 16f
+        }
+        val hint = android.widget.TextView(this).apply {
+            text = "Slide to disconnect \u2192"
+            setTextColor(0xFF666666.toInt())
+            textSize = 14f
+            setPadding(0, 32, 0, 8)
+        }
+        val slider = android.widget.SeekBar(this).apply {
+            max = 100
+            progressTintList = android.content.res.ColorStateList.valueOf(0xFFCC0000.toInt())
+            thumbTintList = android.content.res.ColorStateList.valueOf(0xFFCC0000.toInt())
+            setPadding(24, 24, 24, 24)
+        }
+        layout.addView(message)
+        layout.addView(hint)
+        layout.addView(slider)
+        val dialog = AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
+            .setTitle("Disconnect")
+            .setView(layout)
+            .setNegativeButton("CANCEL", null)
+            .create()
+        slider.setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(sb: android.widget.SeekBar?, progress: Int, fromUser: Boolean) {}
+            override fun onStartTrackingTouch(sb: android.widget.SeekBar?) {}
+            override fun onStopTrackingTouch(sb: android.widget.SeekBar?) {
+                if ((sb?.progress ?: 0) >= 90) {
+                    dialog.dismiss()
+                    onConfirm()
+                } else {
+                    sb?.progress = 0
+                }
+            }
+        })
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_NEGATIVE)?.apply {
+                setTextColor(0xFF000000.toInt())
+                setBackgroundColor(0xFFCCCCCC.toInt())
+                textSize = 18f
+            }
+        }
+        dialog.show()
     }
 
     private fun updateUI() {
@@ -789,6 +910,7 @@ class MainActivity : AppCompatActivity(), TrackerService.StatusListener {
             binding.tvIdleStatus.visibility = View.GONE
             updateAssistButton(false)
         }
+        updateDisconnected()
     }
     
     private fun assistButtonText(primary: String, secondary: String): CharSequence {
@@ -1173,10 +1295,38 @@ class MainActivity : AppCompatActivity(), TrackerService.StatusListener {
         layout.addView(serverInput)
         layout.addView(portLabel)
         layout.addView(portInput)
+        // Disconnect: stop tracking and idle; the server no longer sees this phone
+        val disconnectButton = if (trackerService?.isTracking() == true || trackerService?.isIdle() == true) {
+            android.widget.Button(this).apply {
+                text = "Disconnect"
+                setTextColor(0xFFFFFFFF.toInt())
+                setBackgroundColor(0xFFCC0000.toInt())
+                textSize = 16f
+                setPadding(16, 24, 16, 24)
+            }
+        } else null
+        val disconnectHint = disconnectButton?.let {
+            android.widget.TextView(this).apply {
+                text = "Stops the tracker, including idle mode, until you press Reconnect or Start Tracking."
+                setTextColor(0xFF666666.toInt())
+                textSize = 12f
+                setPadding(0, 8, 0, 16)
+            }
+        }
+
         updateButton?.let { layout.addView(it) }
+        disconnectButton?.let { layout.addView(it) }
+        disconnectHint?.let { layout.addView(it) }
         layout.addView(versionLabel)
 
         var dialogRef: AlertDialog? = null
+
+        disconnectButton?.setOnClickListener {
+            confirmDisconnect {
+                dialogRef?.dismiss()
+                disconnect()
+            }
+        }
 
         updateButton?.setOnClickListener {
             dialogRef?.dismiss()
@@ -1445,6 +1595,15 @@ class MainActivity : AppCompatActivity(), TrackerService.StatusListener {
     override fun onRemoteShutdown() {
         runOnUiThread {
             finishStopTrackerService()
+            // straight after Reconnect: say why it didn't stay connected
+            if (reconnectedAt > 0 && System.currentTimeMillis() - reconnectedAt < 60_000) {
+                AlertDialog.Builder(this, android.R.style.Theme_Material_Light_Dialog_Alert)
+                    .setMessage("The server ended the connection. This event may not keep phones " +
+                        "connected between races, or the password may be wrong. Use Start Tracking when you race.")
+                    .setPositiveButton("OK", null)
+                    .show()
+            }
+            reconnectedAt = 0L
         }
     }
 
@@ -1457,6 +1616,7 @@ class MainActivity : AppCompatActivity(), TrackerService.StatusListener {
             binding.tvIdleStatus.visibility = View.VISIBLE
             updateAssistButton(false)
             updateIdleScreen()
+            updateDisconnected()
         }
     }
 }

@@ -913,6 +913,11 @@ class TrackerService : LifecycleService() {
             if (wasTracking) {
                 Log.w(TAG, "START_STICKY restart: resuming tracking (was active)")
                 startTracking()
+            } else if (getPrefs().getBoolean("disconnected", false)) {
+                // the user disconnected: stay off
+                Log.w(TAG, "START_STICKY restart: disconnected, stopping")
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf()
             } else {
                 Log.w(TAG, "START_STICKY restart: resuming idle mode (was not tracking)")
                 startInIdleMode()
@@ -1562,7 +1567,7 @@ class TrackerService : LifecycleService() {
      * Request a graceful stop - sends stop notification to server before stopping.
      * This should be called when user deliberately stops tracking.
      */
-    fun requestGracefulStop(callback: (() -> Unit)? = null) {
+    fun requestGracefulStop(fullStop: Boolean = false, callback: (() -> Unit)? = null) {
         if (!isRunning.get()) {
             callback?.invoke()
             return
@@ -1572,8 +1577,9 @@ class TrackerService : LifecycleService() {
 
         serviceScope.launch {
             // If idle mode is supported, skip the stop packet — enterIdleMode() will
-            // send an idle heartbeat immediately, avoiding a brief STOPPED flash in the UI
-            if (idleIntervalMs > 0) {
+            // send an idle heartbeat immediately, avoiding a brief STOPPED flash in the UI.
+            // fullStop (Disconnect): no idle, whatever the server configures
+            if (idleIntervalMs > 0 && !fullStop) {
                 clearLastPosition()
                 withContext(Dispatchers.Main) {
                     enterIdleMode()

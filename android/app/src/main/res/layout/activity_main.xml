@@ -46,6 +46,29 @@
             android:layout_marginBottom="8dp"
             android:visibility="gone" />
 
+        <!-- Disconnected indicator (Settings > Disconnect, until Reconnect or Start Tracking) -->
+        <LinearLayout
+            android:id="@+id/disconnectedGroup"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:layout_marginBottom="8dp"
+            android:visibility="gone">
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="DISCONNECTED"
+                android:textStyle="bold"
+                android:textSize="28sp"
+                android:textColor="#777777" />
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Race officials can't see this phone."
+                android:textSize="14sp"
+                android:textColor="#777777" />
+        </LinearLayout>
+
         <!-- Your Name (label) -->
         <TextView
             android:layout_width="wrap_content"
@@ -422,6 +445,23 @@
         android:insetTop="0dp"
         android:insetBottom="0dp"
         android:layout_marginBottom="4dp"
+        app:cornerRadius="12dp" />
+
+    <!-- Reconnect Button: back to idle after Disconnect -->
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/btnReconnect"
+        style="@style/Widget.MaterialComponents.Button.UnelevatedButton"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:minHeight="56dp"
+        android:text="Reconnect"
+        android:textSize="16sp"
+        android:textColor="#000000"
+        android:backgroundTint="#DDDDDD"
+        android:insetTop="0dp"
+        android:insetBottom="0dp"
+        android:layout_marginBottom="4dp"
+        android:visibility="gone"
         app:cornerRadius="12dp" />
 
     <!-- Settings Button -->
