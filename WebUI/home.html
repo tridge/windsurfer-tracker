@@ -11,7 +11,8 @@
            background: #eef2f6; color: #1f2d3a; }
     .wrap { max-width: 480px; margin: 0 auto; padding: 20px 16px 32px; }
     h1 { font-size: 26px; margin: 8px 0 4px; line-height: 1.2; }
-    .desc { color: #5d6d7e; margin: 0 0 22px; font-size: 15px; }
+    .desc { color: #5d6d7e; margin: 0 0 22px; font-size: 15px; line-height: 1.4; overflow-wrap: anywhere; }
+    .desc a { color: #2471a3; }
     .links { display: flex; flex-direction: column; gap: 12px; }
     .links a { display: flex; align-items: center; gap: 14px; padding: 18px 18px; border-radius: 12px;
                background: #fff; color: inherit; text-decoration: none; font-size: 19px; font-weight: 600;
@@ -258,6 +259,21 @@ async function init() {
     await refreshEventInfo();
 }
 
+// the description as text, with its http(s) links clickable (opening in a new tab); a
+// link's trailing punctuation ("see https://x.org/.") stays text
+function showDesc(el, text) {
+    el.textContent = '';
+    const re = /https?:\/\/[^\s<>"']+/g;
+    let at = 0, m;
+    while ((m = re.exec(text))) {
+        const url = m[0].replace(/[.,;:!?)\]]+$/, '');
+        el.append(text.slice(at, m.index), h('a', { href: url, target: '_blank', rel: 'noopener' }, url));
+        at = m.index + url.length;
+        re.lastIndex = at;
+    }
+    el.append(text.slice(at));
+}
+
 // title, description and the sign-on link from the event's settings (at start and after a change)
 let infoGen = 0;
 async function refreshEventInfo() {
@@ -271,7 +287,7 @@ async function refreshEventInfo() {
     if (event) {
         document.title = event.name;
         document.getElementById('title').textContent = event.name;
-        document.getElementById('desc').textContent = event.description || '';
+        showDesc(document.getElementById('desc'), event.description || '');
     }
     const old = document.getElementById('signonLink');
     if (old) old.remove();
