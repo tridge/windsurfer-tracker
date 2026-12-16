@@ -72,8 +72,6 @@
     .row .loc { font-size: 13px; color: var(--muted); margin-top: 3px; }
     .row .tags { display: flex; gap: 4px; flex-wrap: wrap; justify-content: flex-end; max-width: 40%; }
     .tag { font-size: 11px; font-weight: 600; border-radius: 10px; padding: 2px 8px; background: #e8eef4; color: #34495e; white-space: nowrap; }
-    .tag.signon { background: #d5f5e3; color: #1e8449; }
-    .tag.reg { background: #fdebd0; color: #935116; }
     .tag.feat { background: #dbeafe; color: var(--brand); }
     .row .go { color: #a0acb8; font-size: 20px; }
 
@@ -212,8 +210,6 @@
     function tags(e) {
         const t = [];
         if (e.priority > 0) t.push('<span class="tag feat">Featured</span>');
-        if (e.enable_signon) t.push('<span class="tag signon">Sign-on</span>');
-        if (e.has_registration) t.push('<span class="tag reg">Registration</span>');
         return t.join('');
     }
 
