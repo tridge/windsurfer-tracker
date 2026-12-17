@@ -33,8 +33,8 @@ android {
         applicationId = "nz.co.tracker.windsurfer"
         minSdk = 26
         targetSdk = 36
-        versionCode = 149  // must be unique across phone+wear (wear is 151)
-        versionName = "1.11.0"
+        versionCode = 153  // must be unique across phone+wear (wear is 151)
+        versionName = "1.12.0"
 
         // Add version info as build config fields
         buildConfigField("String", "GIT_HASH", "\"${getGitHash()}\"")
