@@ -22,6 +22,7 @@
         <li><a href="#open">Opening the Finish Recorder</a></li>
         <li><a href="#race">Creating and starting a race</a></li>
         <li><a href="#list">The sailor list</a></li>
+        <li><a href="#signon">Using the sign-on list</a></li>
         <li><a href="#record">Recording finishes, DNF and DNS</a></li>
         <li><a href="#manual">Sailors without a tracker</a></li>
         <li><a href="#fix">Fixing mistakes</a></li>
@@ -36,6 +37,8 @@
             moment you tap that sailor's 🏁 button. Both come from the phone's clock.</li>
         <li>Finishes are <b>not</b> worked out from GPS. The trackers are used to list the sailors, show how they
             are going, and sort them by how close they are to the finish line. The finish itself is always your tap.</li>
+        <li>For a fleet without trackers, the recorder can list the sailors who signed on instead (see
+            <a href="#signon">Using the sign-on list</a>).</li>
         <li>Places are in the order you record the finishes. Times are elapsed time from the start (line honours).
             There's no handicap or division scoring.</li>
         <li>Each tap is sent to the server straight away, so the Results page can show it.</li>
@@ -88,6 +91,8 @@
         are taken from it.</div>
 
     <h2 id="list">The sailor list</h2>
+    <p>This section is about the usual list, built from live tracking. If the event uses the sign-on list
+        instead, see <a href="#signon">Using the sign-on list</a>.</p>
     <p>Every tracker with the <i>sailor</i> role that has reported to the event appears in the list (support boats
         and spectators don't). A sailor whose tracker hasn't reported yet isn't listed, so check the list against
         your entries before the start.
@@ -111,6 +116,42 @@
         estimated position, so treat it as a guide to who is coming next.</p>
     <figure><img class="phone" src="img/finish/racing.png" alt="Race 1 running for 20 minutes, each sailor with a blue finish flag button, DNF and DNS buttons" loading="lazy">
         <figcaption>A race under way, sorted by distance to the finish.</figcaption></figure>
+
+    <h2 id="signon">Using the sign-on list</h2>
+    <p>If most of the fleet races without trackers but signs on (see <a href="signon.html">Running sign-on</a>),
+        the recorder can list the sailors who signed on instead of the tracked ones. An event admin chooses this
+        with <span class="ui">Finish Recorder sailors</span> in <span class="ui">Event Settings</span>: pick
+        <span class="ui">Sign-on list</span> (see <a href="event-admin.html">Setting up an event</a>). The default is
+        <span class="ui">Live tracked sailors</span>. The setting applies to every phone that opens the recorder
+        afterwards; a recorder already open keeps the list it started with until it is reloaded.</p>
+    <p>With the sign-on list:</p>
+    <ul>
+        <li>The list is everyone who signed on for the current sign-on session (the one that opened last) and is
+            still signed on, or has since signed off. Sailors who haven't signed on aren't listed, and a sailor
+            marked ashore or withdrawn on the sign-on board, or whose sign-on was reset, drops off the list. When a
+            new session opens, the list becomes that session's sailors. The heading shows how
+            many there are and the session's name.</li>
+        <li>Each sailor shows as the sail number they signed on with, then their name, for example
+            <i>AUS 10 Alice Archer</i>, with a grey dot. Under the name it says whether they are still
+            <i>on the water</i> or have <i>signed off</i>.</li>
+        <li>Late sign-ons are added at the bottom of the list within about 10 seconds. If a sailor signs back on
+            with a different sail, their row changes to the new sail number.</li>
+        <li>Results already recorded in the selected race stay on the list, under the name and sail they were
+            recorded with, even if the sailor has dropped off the list, so you can still see and undo them.</li>
+        <li><span class="ui">↕ Sort</span> puts the sailors still racing in sail-number order (it doesn't need a
+            finish line), then finishers in place order, then DNF and DNS.</li>
+        <li>There is no speed, battery or distance to the finish, since the list doesn't come from trackers.</li>
+        <li>Results keep the name and sail number (<i>Alice Archer (AUS 10)</i>), so the Results page and
+            downloads show them.</li>
+        <li><span class="ui">+ Add Sailor</span> still works for anyone racing who didn't sign on.</li>
+    </ul>
+    <figure><img class="phone" src="img/finish/signon-list.png" alt="Finish Recorder listing sailors by sail number and name from the sign-on list, with the sign-on session's name in the heading and one sailor already finished" loading="lazy">
+        <figcaption>The recorder using the sign-on list.</figcaption></figure>
+    <div class="note"><b>Before the first session opens</b> the list is empty and the heading says
+        <i>No sign-on session yet</i>. If it says <i>Sign-on list: not allowed</i>, the admin password the phone
+        remembered is no longer right: go back to live tracking and enter admin mode again. If the recorder can't
+        reach the server when it opens, it shows <i>Loading event settings…</i> and keeps trying, rather than
+        guessing which list to use.</div>
 
     <h2 id="record">Recording finishes, DNF and DNS</h2>
     <p>Once the race has started, each sailor still racing has three buttons:</p>
@@ -145,12 +186,13 @@
     </ol>
     <figure><img class="phone" src="img/finish/add-sailor.png" alt="Add Sailor box with the name Visitor 42" loading="lazy">
         <figcaption>Adding a sailor who has no tracker.</figcaption></figure>
-    <div class="warn"><b>Hand-added sailors are only on this phone.</b> Their name isn't sent to the server: on the
-        Results page and in downloads they show as <i>M01</i>, <i>M02</i> and so on, in the order you added them.
-        Write down who is who. They also vanish if the page is reloaded, and numbering starts again at M01, so a
-        sailor added after a reload can be mixed up with an earlier one's result. Add them and record their results
-        without reloading the page. If you need the map or the Results page meanwhile, open them in another browser
-        tab rather than leaving the recorder.</div>
+    <div class="warn"><b>Hand-added sailors are only on this phone.</b> Their results keep the name you typed, so
+        the Results page and downloads show it, but the sailors themselves are known only to this phone, as
+        <i>M01</i>, <i>M02</i> and so on. If the page is reloaded they vanish from the list (results already
+        recorded stay, under the name you typed), so add them again to record anything more for them. New numbers
+        skip any already used in a result, so a sailor added after a reload isn't mixed up with an earlier one.
+        If you need the map or the Results page meanwhile, open them in another browser tab rather than leaving
+        the recorder.</div>
 
     <h2 id="fix">Fixing mistakes</h2>
     <ul>
@@ -187,13 +229,15 @@
     <p>Anyone can see the results: on the live tracking page tap <span class="ui">☰</span> then
         <span class="ui">🏆 Results</span>. No password is needed. The page refreshes itself every 30 seconds.</p>
     <figure><img src="img/finish/results.png" alt="Preliminary Results page with Race 2 in progress showing a DNS, and Race 1 with places, names and elapsed times" loading="lazy">
-        <figcaption>The latest race is at the top. A hand-added sailor shows as M01.</figcaption></figure>
+        <figcaption>The latest race is at the top.</figcaption></figure>
     <ul>
         <li>Each race has a card, the most recently started first (races not started yet come after). The header shows its start and end clock times and its length, or
             <i>In progress</i> or <i>Not started</i>. Clock times are in the viewer's own time zone.</li>
         <li>Finishers are listed in place order with their elapsed time (minutes:seconds, or hours:minutes:seconds),
             then DNF, then DNS.</li>
-        <li>Names come from the names an admin set for the trackers; otherwise the tracker's ID is shown. The name
+        <li>Names come from the names an admin set for the trackers; otherwise the tracker's ID is shown. Sailors
+            from the <a href="#signon">sign-on list</a> show their name and sail number, and
+            <a href="#manual">hand-added sailors</a> the name you typed. The name
             is saved with the result when it's recorded, so set names before the race (renaming a tracker later
             doesn't always change earlier results).</li>
         <li>The page is headed <i>Preliminary Results</i>, and says the results are preliminary and unofficial.

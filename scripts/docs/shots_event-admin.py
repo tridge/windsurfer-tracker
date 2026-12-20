@@ -106,7 +106,7 @@ async def main():
         await b.shot(f'{OUT}/home-admin.png')
 
         # ---- Event Settings (a tall phone, so the whole form shows) ----
-        await b.size(390, 1640, mobile=True)
+        await b.size(390, 1760, mobile=True)
         await b.go(BASE + '/democlub/home.html', wait=3)
         await b.click('#menuBtn')
         await b.click('#menuSettings')

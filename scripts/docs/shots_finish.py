@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Screenshots for WebUI/docs/finish.html (Finishes and results).
 Needs the demo server: scripts/docs/demo_server.sh 47340
-Run: timeout 600 python3 -u scripts/docs/shots_finish.py
+Run: timeout 600 python3 -u scripts/docs/shots_finish.py   (--signon: only the sign-on list shot)
 """
 import asyncio, json, os, sys, time, urllib.request
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -113,5 +113,54 @@ async def main():
         crop(f'{IMG}/results.png', 0, 0, 700, await b.ev("Math.ceil(document.querySelector('.auto-refresh').getBoundingClientRect().bottom)+8"))
         print('dialogs', b.dialogs, 'errors', b.errors)
 
+        # the Finish Recorder using the sign-on list (Event Settings: Finish Recorder sailors)
+        await signon_list(b)
 
-asyncio.run(main())
+
+async def signon_only():
+    """--signon: just the sign-on list shot"""
+    os.makedirs(IMG, exist_ok=True)
+    async with Browser(cdp_port=47345) as b:
+        await b.size(390, 844, mobile=True)
+        await b.go(f'{BASE}/event.html?eid=1', wait=2)
+        await b.set_storage('adminPassword_1', PW)
+        await signon_list(b)
+
+
+async def signon_list(b):
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    csv = ('Name,Sail Number\r\nAlice Archer,AUS 10\r\nBen Ng,AUS 1234\r\nChloe Davis,AUS 7\r\n'
+           'Dan Ritchie,NZL 88\r\nEmma Walsh,AUS 302\r\nFinn Moore,AUS 55\r\n')
+    prev = api('POST', '/signon/admin/sailors/import', {'csv': csv, 'list_name': 'Entrants'})
+    api('POST', '/signon/admin/sailors/import', {'csv': csv, 'list_name': 'Entrants', 'commit': True,
+                                                 'revision': prev['revision']})
+    today = datetime.now(ZoneInfo('Australia/Melbourne')).date().isoformat()
+    sid = api('POST', '/signon/admin/sessions/create', {'local_date': today, 'period': 'other',
+              'label': 'Saturday racing', 'opens': '00:00', 'closes': '23:58', 'due': '23:59'})['sid']
+    board = {s['name']: s for s in api('GET', f'/signon/admin/s/{sid}/board')['sailors']}
+    for name in ('Alice Archer', 'Ben Ng', 'Chloe Davis', 'Dan Ritchie', 'Emma Walsh'):
+        api('POST', f'/signon/admin/s/{sid}/action', {'sailor_id': board[name]['id'], 'action': 'on',
+                                                      'sail_number': board[name]['sail_number']})
+    api('POST', f'/signon/admin/s/{sid}/action', {'sailor_id': board['Dan Ritchie']['id'], 'action': 'off'})
+    api('POST', '/admin/settings', {'set': {'finish_list': 'signon'}})
+    try:
+        r = api('POST', '/admin/races', {'name': 'Race 3'})
+        t0 = time.time() - 31 * 60
+        api('POST', f'/admin/races/{r["id"]}/start', {'start_ts': t0})
+        api('POST', f'/admin/races/{r["id"]}/finish', {'sailor_id': 'signon-' + board['Chloe Davis']['id'],
+                                                       'finish_ts': t0 + 28 * 60 + 9, 'name': 'Chloe Davis (AUS 7)'})
+        await b.size(390, 844, mobile=True)
+        await b.go(f'{BASE}/finish.html?eid=1', wait=5)
+        await b.click('#btnSort')
+        await asyncio.sleep(0.5)
+        await b.ev("window.scrollTo(0,0)")
+        await b.shot(f'{IMG}/signon-list.png')
+        print('signon list:', await b.ev("document.getElementById('signonNote').textContent"),
+              await b.ev("[...document.querySelectorAll('.sailor-name')].map(e => e.textContent).join(' | ')"))
+        print('dialogs', b.dialogs, 'errors', b.errors)
+    finally:
+        api('POST', '/admin/settings', {'reset': ['finish_list']})
+
+
+asyncio.run(signon_only() if '--signon' in sys.argv else main())
