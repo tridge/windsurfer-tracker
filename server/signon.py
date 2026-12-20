@@ -1789,6 +1789,29 @@ class SignonStore:
                                                                'archive_reason': s['archive_reason']},
                     'counts': self._counts(c, sid), 'sailors': rows, 'now': now}
 
+    def finish_list(self) -> dict:
+        """The Finish Recorder's sailors: who signed on in the sign-on session (still out or
+        signed off since), with the sail they signed on with."""
+        now = time.time()
+        with self.tx() as c:
+            cur = self._signon_session(c, now)
+            if cur is None:
+                return {'session': None, 'sailors': []}
+            sid = cur['sid']
+            st = self._states(c, sid)
+            out = {r['sailor_id']: r['sail_number'] for r in c.execute(
+                "SELECT a.sailor_id, a.sail_number FROM actions a JOIN (SELECT sailor_id, MAX(seq) seq FROM actions "
+                "WHERE sid=? AND new_state='on' GROUP BY sailor_id) m ON a.seq = m.seq", (sid,))}
+            rows = []
+            for r in c.execute("SELECT sailor_id, name, sail_number FROM roster WHERE sid=? "
+                               "ORDER BY name COLLATE NOCASE", (sid,)):
+                a = st.get(r['sailor_id'])
+                if r['sailor_id'] not in out or not a or a['new_state'] not in ('on', 'off'):
+                    continue
+                rows.append({'id': r['sailor_id'], 'name': r['name'],
+                             'sail_number': out[r['sailor_id']] or r['sail_number'], 'state': a['new_state']})
+            return {'session': self._public_session(cur, now), 'sailors': rows}
+
     def actions(self, sid: str) -> list[dict]:
         with self.tx() as c:
             self._session(c, sid)

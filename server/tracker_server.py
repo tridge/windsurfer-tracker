@@ -1030,6 +1030,16 @@ def _setting_color(v, override=False):
     return "" if v == "#f97316" else v
 
 
+FINISH_LISTS = ('tracked', 'signon')
+
+
+def _setting_finish_list(v, override=False):
+    """where the Finish Recorder's sailors come from: live tracking or the sign-on list"""
+    if v not in FINISH_LISTS:
+        raise ValueError("must be tracked or signon")
+    return v
+
+
 # key -> (default, check). "home" is the home_lat/home_lon pair.
 EVENT_SETTINGS = {
     'description': ("", _setting_str(4000)),
@@ -1041,6 +1051,7 @@ EVENT_SETTINGS = {
     'enable_signon': (False, _setting_bool),
     'enable_sleep': (False, _setting_bool),
     'finish_recorder': (True, _setting_bool),
+    'finish_list': ('tracked', _setting_finish_list),
     'mark_laying': (True, _setting_bool),         # the Mark Laying links
     'align_magnetic': (False, _setting_bool),     # Transform's Align to wind in degrees magnetic
     'tracker_password': ([], _setting_tracker_password),
@@ -1404,6 +1415,7 @@ class EventManager:
                         "enable_sleep": event.get("enable_sleep", False),
                         "enable_signon": event.get("enable_signon") is True,
                         "finish_recorder": event.get("finish_recorder") is not False,
+                        "finish_list": event.get("finish_list", "tracked"),
                         "mark_laying": event.get("mark_laying") is not False,
                         "align_magnetic": event.get("align_magnetic") is True,
                         "mark_color": event.get("mark_color", ""),
@@ -1564,7 +1576,7 @@ class EventManager:
                           'idle_interval', 'admin_emails', 'enable_simulator', 'enable_sleep',
                           'enable_signon', 'admin_password', 'tracker_password', 'timezone',
                           'home_location', 'home_lat', 'home_lon', 'priority', 'finish_recorder',
-                          'mark_color', 'mark_laying', 'align_magnetic']
+                          'finish_list', 'mark_color', 'mark_laying', 'align_magnetic']
         for field in allowed_fields:
             if field in updates:
                 event[field] = updates[field]
@@ -3538,6 +3550,8 @@ class AdminHTTPHandler(BaseHTTPRequestHandler):
                                               "timezone": tzname, "defaults": signon.PERIOD_DEFAULTS})
                 if a == ['kiosks']:
                     return self._signon_send({"kiosks": st.kiosks()})
+                if a == ['finish']:
+                    return self._signon_send(st.finish_list())
                 if a == ['template.csv']:
                     return self._signon_csv(signon.TEMPLATE_CSV, 'sailors-template.csv')
                 if len(a) == 3 and a[0] == 's' and sid_ok(a[1]):
@@ -5396,6 +5410,9 @@ class AdminHTTPHandler(BaseHTTPRequestHandler):
                     override = get_user_override(tracker.user_overrides, sailor_id, pos.get("did"))
                     if override and override.get('name'):
                         finisher["displayid"] = override['name']
+                name = data.get('name')     # the page's name for a sailor without one (sign-on list, added by hand)
+                if 'displayid' not in finisher and isinstance(name, str) and name.strip():
+                    finisher["displayid"] = name.strip()[:160]   # a sign-on name (100) and sail (20)
                 race['finishers'].append(finisher)
                 save_races(tracker.data_dir, next_id, races)
                 log(f"[EVENT {eid}] Race {race_id}: {sailor_id} finished at {finish_ts}")
@@ -5445,6 +5462,9 @@ class AdminHTTPHandler(BaseHTTPRequestHandler):
                     override = get_user_override(tracker.user_overrides, sailor_id, pos.get("did"))
                     if override and override.get('name'):
                         finisher["displayid"] = override['name']
+                name = data.get('name')     # the page's name for a sailor without one (sign-on list, added by hand)
+                if 'displayid' not in finisher and isinstance(name, str) and name.strip():
+                    finisher["displayid"] = name.strip()[:160]   # a sign-on name (100) and sail (20)
                 race['finishers'].append(finisher)
                 save_races(tracker.data_dir, next_id, races)
                 log(f"[EVENT {eid}] Race {race_id}: {sailor_id} DNF")
@@ -5494,6 +5514,9 @@ class AdminHTTPHandler(BaseHTTPRequestHandler):
                     override = get_user_override(tracker.user_overrides, sailor_id, pos.get("did"))
                     if override and override.get('name'):
                         finisher["displayid"] = override['name']
+                name = data.get('name')     # the page's name for a sailor without one (sign-on list, added by hand)
+                if 'displayid' not in finisher and isinstance(name, str) and name.strip():
+                    finisher["displayid"] = name.strip()[:160]   # a sign-on name (100) and sail (20)
                 race['finishers'].append(finisher)
                 save_races(tracker.data_dir, next_id, races)
                 log(f"[EVENT {eid}] Race {race_id}: {sailor_id} DNS")
@@ -6775,6 +6798,8 @@ class AdminHTTPHandler(BaseHTTPRequestHandler):
             extra['finish_recorder'] = data['finish_recorder']
         if 'mark_laying' in data:       # checked as for an update (null is refused)
             extra['mark_laying'] = data['mark_laying']
+        if 'finish_list' in data:
+            extra['finish_list'] = data['finish_list']
         if 'align_magnetic' in data:
             extra['align_magnetic'] = data['align_magnetic']
         if 'sleep_schedule' in data:
