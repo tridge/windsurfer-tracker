@@ -507,6 +507,7 @@
 
     <div class="section-header">
         <span id="sailorCount">Sailors (0)</span>
+        <span id="signonNote" style="display:none;margin-left:8px;font-weight:normal;color:#555"></span>
     </div>
 
     <div class="sailor-list" id="sailorList"></div>
@@ -602,6 +603,8 @@ let newSailorsQueue = [];   // sailor IDs that appeared since last sort
 let timerInterval = null;
 let projectionInterval = null;
 let manualNextId = 1;       // auto-increment for manual sailor IDs
+let finishList = 'tracked'; // where the sailors come from: 'tracked' (live tracking) or 'signon' (Event Settings)
+const SIGNON_PREFIX = 'signon-';    // sailor IDs of sign-on list rows
 
 // ── Back link (iframe-aware) ─────────────────────────────────
 function goBack() {
@@ -672,23 +675,37 @@ async function init() {
     document.getElementById('backLink').href = EventId.href('event.html');
 
     // Load event name
-    try {
-        const r = await fetch(`${API_BASE}/api/events`);
-        const d = await r.json();
-        const ev = (d.events || []).find(e => e.id === EVENT_ID);
-        if (ev) document.getElementById('eventName').textContent = ev.name || `Event ${EVENT_ID}`;
-    } catch(e) {}
+    // which list to use: retry until the server answers (a sign-on fleet must not be shown trackers)
+    for (let tries = 0; ; tries++) {
+        try {
+            const r = await fetch(`${API_BASE}/api/events`);
+            if (r.ok) {
+                const d = await r.json();
+                const ev = (d.events || []).find(e => (e.eid ?? e.id) === EVENT_ID);
+                if (ev) document.getElementById('eventName').textContent = ev.name || `Event ${EVENT_ID}`;
+                if (ev && ev.finish_list === 'signon') finishList = 'signon';
+                break;
+            }
+        } catch(e) {}
+        document.getElementById('sailorCount').textContent = 'Loading event settings… (no connection, retrying)';
+        await new Promise(res => setTimeout(res, Math.min(10000, 2000 * (tries + 1))));
+    }
+    if (finishList === 'signon') {
+        document.getElementById('btnSort').title = 'Sort by sail number';
+        setSortEnabled(!!finishLine);
+    }
 
-    // Load course, user overrides, races, positions in parallel
+    // Load course, user overrides, races, sailors in parallel
+    const loadSailors = finishList === 'signon' ? loadSignonList : loadPositions;
     await Promise.all([
         loadCourse(),
         loadUserOverrides(),
         loadRaces(),
-        loadPositions()
+        loadSailors()
     ]);
 
-    // Start polling and timer
-    setInterval(loadPositions, 3000);
+    // Start polling and timer (the sign-on list changes slowly: late sign-ons)
+    setInterval(loadSailors, finishList === 'signon' ? 10000 : 3000);
     timerInterval = setInterval(tickTimer, 1000);
     projectionInterval = setInterval(tickProjection, 1000);
 }
@@ -727,6 +744,7 @@ function computeFinishLine() {
     const course = CourseOrder.subCourse(courseData, finishCourse) || courseData;
     if (!course || !course.finish) {
         finishLine = null;
+        setSortEnabled(false);
         return;
     }
     const fin = course.finish;
@@ -735,12 +753,12 @@ function computeFinishLine() {
     if (!pl && CourseOrder.pinMarkNum(course, 'F')) {
         // its pin mark is on the finish mark: no line, rather than sorting against another one
         finishLine = null;
-        document.getElementById('btnSort').disabled = true;
+        setSortEnabled(false);
         return;
     }
     if (pl) {
         finishLine = { p1: { lat: pl.mark.lat, lon: pl.mark.lon }, p2: { lat: pl.pin.lat, lon: unwrapLon(pl.pin.lon, pl.mark.lon) } };
-        document.getElementById('btnSort').disabled = false;
+        setSortEnabled(true);
         return;
     }
     // Get last leg direction — walk back along the rounding order (or mark order)
@@ -756,6 +774,7 @@ function computeFinishLine() {
     }
     if (!fromPt) {
         finishLine = null;
+        setSortEnabled(false);
         return;
     }
 
@@ -765,7 +784,7 @@ function computeFinishLine() {
     const dn = (fin.lat - fromPt.lat) * mPerDegLat;
     const de = (fin.lon - fromPt.lon) * mPerDegLon;
     const dist = Math.hypot(dn, de);
-    if (dist === 0) { finishLine = null; return; }
+    if (dist === 0) { finishLine = null; setSortEnabled(false); return; }
 
     // 50 m each way, square to the last leg
     const pn = -de / dist * 50, pe = dn / dist * 50;
@@ -773,7 +792,7 @@ function computeFinishLine() {
         p1: { lat: fin.lat + pn / mPerDegLat, lon: fin.lon + pe / mPerDegLon },
         p2: { lat: fin.lat - pn / mPerDegLat, lon: fin.lon - pe / mPerDegLon }
     };
-    document.getElementById('btnSort').disabled = false;
+    setSortEnabled(true);
 }
 
 // ── User overrides ───────────────────────────────────────────
@@ -788,7 +807,9 @@ async function loadUserOverrides() {
 
 function displayName(id) {
     if (userOverrides[id] && userOverrides[id].name) return userOverrides[id].name;
-    if (sailors[id] && sailors[id].displayid) return sailors[id].displayid;
+    const s = sailors[id];
+    if (s && s.signon) return s.sail ? `${s.sail} ${s.displayid}` : s.displayid;    // sail first: what you see at the line
+    if (s && s.displayid) return s.displayid;
     return id;
 }
 
@@ -860,8 +881,75 @@ async function loadPositions() {
         }
 
         document.getElementById('sailorCount').textContent = `Sailors (${rowOrder.length})`;
-    } catch(e) {}
-    positionsLoading = false;
+    } catch(e) {
+    } finally {
+        positionsLoading = false;
+    }
+}
+
+// ── Sign-on list (Event Settings: Finish Recorder sailors from sign-on) ──
+let signonLoading = false;
+let signonSession = null;
+async function loadSignonList() {
+    if (signonLoading) return;
+    signonLoading = true;
+    try {
+        const r = await fetch(`${EVENT_API}/signon/admin/finish`, { headers: { 'X-Admin-Password': adminPassword } });
+        if (!r.ok) {
+            setSignonNote(r.status === 401 ? 'Sign-on list: not allowed' : 'Sign-on list not available');
+            return;
+        }
+        const d = await r.json();
+        signonSession = d.session;
+        let changed = false;
+        const listed = new Set((d.sailors || []).map(p => SIGNON_PREFIX + p.id));
+        // gone from the list (withdrawn, marked ashore, reset, or a new session): no longer listed.
+        // Results already recorded still show (renderSailorList adds the race's results).
+        for (const id of Object.keys(sailors)) {
+            if (sailors[id].signon && !listed.has(id)) {
+                delete sailors[id];
+                rowOrder = rowOrder.filter(x => x !== id);
+                changed = true;
+            }
+        }
+        for (const p of d.sailors || []) {
+            const id = SIGNON_PREFIX + p.id;
+            const existing = sailors[id];
+            // a new sail (signed back on with another board) or name changes what a tap records: redraw
+            if (existing && (existing.sail !== (p.sail_number || '') || existing.displayid !== p.name)) changed = true;
+            sailors[id] = {
+                id, signon: true, manual: true,
+                displayid: p.name, sail: p.sail_number || '', state: p.state,
+                lat: 0, lon: 0, spd: 0, hdg: 0, ts: 0,
+                bat: -1, sig: -1, chg: false,
+                idle: false, stopped: false, last_seen: 0,
+                nsats: undefined, hac: 0, hr: 0, flg: {}, info: '',
+                ast: false, ver: '', os: '', hidden: false,
+                proj_lat: 0, proj_lon: 0
+            };
+            if (!existing && rowOrder.indexOf(id) === -1) { rowOrder.push(id); changed = true; }
+        }
+        setSignonNote(!signonSession ? 'No sign-on session yet'
+            : `\u00B7 sign-on: ${signonSession.label}`);
+        if (changed) renderSailorList();
+        else updateBadges();
+        document.getElementById('sailorCount').textContent = `Sailors (${rowOrder.length})`;
+    } catch(e) {
+        setSignonNote('Sign-on list: no connection');
+    } finally {
+        signonLoading = false;
+    }
+}
+function setSignonNote(text) {
+    const el = document.getElementById('signonNote');
+    el.textContent = text;
+    el.style.display = '';
+}
+// the name a row is recorded under, for sailors without a tracker name (sign-on, added by hand)
+function recordName(id) {
+    const s = sailors[id];
+    if (!s || !s.manual) return undefined;
+    return s.signon && s.sail ? `${s.displayid} (${s.sail})` : displayName(id);
 }
 
 // ── Dead reckoning projection ────────────────────────────────
@@ -907,7 +995,7 @@ function distToFinish(id) {
 }
 
 function sortByDistance() {
-    if (!finishLine) return;
+    if (!finishLine && finishList !== 'signon') return;
     const race = getCurrentRace();
     const finisherMap = {};
     if (race) {
@@ -931,7 +1019,8 @@ function sortByDistance() {
         if (ka !== kb) return ka - kb;
         // Same group
         let c = 0;
-        if (ka === 0) c = distToFinish(a) - distToFinish(b);  // racing: by distance
+        if (ka === 0 && finishList === 'signon') c = sailCompare(a, b);   // racing: by sail number
+        else if (ka === 0) c = distToFinish(a) - distToFinish(b);  // racing: by distance
         else if (ka === 1) {  // finished: by finish order
             const ai = race.finishers.findIndex(f => f.sailor_id === a);
             const bi = race.finishers.findIndex(f => f.sailor_id === b);
@@ -941,6 +1030,13 @@ function sortByDistance() {
         return c || String(a).localeCompare(String(b));
     });
     renderSailorList();
+}
+
+// sail numbers in natural order (AUS 9 before AUS 10); rows without one last
+function sailCompare(a, b) {
+    const sa = (sailors[a] && sailors[a].sail) || '', sb = (sailors[b] && sailors[b].sail) || '';
+    if (!sa !== !sb) return sa ? -1 : 1;
+    return sa.localeCompare(sb, undefined, { numeric: true, sensitivity: 'base' });
 }
 
 // ── Races ────────────────────────────────────────────────────
@@ -1229,8 +1325,10 @@ function addManualSailor() {
     if (!name) return;
     hideAddSailorDialog();
 
-    const id = `M${String(manualNextId).padStart(2, '0')}`;
-    manualNextId++;
+    // a number not used yet, here or in any race's results (it starts again at M01 after a reload)
+    const used = new Set(races.flatMap(r => (r.finishers || []).map(f => f.sailor_id)));
+    let id;
+    do { id = `M${String(manualNextId).padStart(2, '0')}`; manualNextId++; } while (sailors[id] || used.has(id));
 
     sailors[id] = {
         id: id,
@@ -1264,7 +1362,7 @@ async function recordFinish(sailorId) {
         const r = await fetch(`${EVENT_API}/admin/races/${race.id}/finish`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'X-Admin-Password': adminPassword },
-            body: JSON.stringify({ sailor_id: sailorId, finish_ts })
+            body: JSON.stringify({ sailor_id: sailorId, finish_ts, name: recordName(sailorId) })
         });
         if (!r.ok) {
             const d = await r.json().catch(() => ({}));
@@ -1289,7 +1387,7 @@ async function recordDNF(sailorId) {
         const r = await fetch(`${EVENT_API}/admin/races/${race.id}/dnf`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'X-Admin-Password': adminPassword },
-            body: JSON.stringify({ sailor_id: sailorId })
+            body: JSON.stringify({ sailor_id: sailorId, name: recordName(sailorId) })
         });
         if (!r.ok) {
             const d = await r.json().catch(() => ({}));
@@ -1314,7 +1412,7 @@ async function recordDNS(sailorId) {
         const r = await fetch(`${EVENT_API}/admin/races/${race.id}/dns`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'X-Admin-Password': adminPassword },
-            body: JSON.stringify({ sailor_id: sailorId })
+            body: JSON.stringify({ sailor_id: sailorId, name: recordName(sailorId) })
         });
         if (!r.ok) {
             const d = await r.json().catch(() => ({}));
@@ -1387,16 +1485,23 @@ function renderSailorList() {
             finisherMap[f.sailor_id] = {
                 finish_ts: f.finish_ts,
                 status: f.status,
-                place: f.status === 'finished' ? place : null
+                place: f.status === 'finished' ? place : null,
+                displayid: f.displayid || null
             };
         }
     }
 
+    // results of sailors no longer listed (left the sign-on list, a hand-added sailor after a reload)
+    // still show, so they can be seen and undone
+    const ids = rowOrder.slice();
+    if (race) for (const f of race.finishers) if (!ids.includes(f.sailor_id) && !sailors[f.sailor_id]) ids.push(f.sailor_id);
+
     let html = '';
-    for (const id of rowOrder) {
+    for (const id of ids) {
         const s = sailors[id];
         const fin = finisherMap[id];
-        const name = displayName(id);
+        // a result without a tracker shows the name it was recorded under (the sail may have changed since)
+        const name = fin && fin.displayid && (!s || s.manual) ? fin.displayid : displayName(id);
 
         if (fin && fin.status === 'finished') {
             // Finished row
@@ -1483,6 +1588,9 @@ function buildNameBadges(s) {
 
 function buildBadges(s) {
     if (!s) return '<span style="color:#888">No data</span>';
+    if (s.signon) {
+        return `<span style="color:#888">Sign-on: ${s.state === 'off' ? 'signed off' : 'on the water'}</span>`;
+    }
     if (s.manual) return '<span style="color:#888">Manual</span>';
     const parts = [];
 
@@ -1593,8 +1701,11 @@ function showToast(msg) {
     setTimeout(() => t.classList.remove('visible'), 3000);
 }
 
-// Sort button state
-document.getElementById('btnSort').disabled = true;
+// Sort button state: needs a finish line, except with the sign-on list (sorted by sail number)
+function setSortEnabled(hasLine) {
+    document.getElementById('btnSort').disabled = !hasLine && finishList !== 'signon';
+}
+setSortEnabled(false);
 </script>
 </body>
 </html>

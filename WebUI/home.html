@@ -141,6 +141,12 @@
         <small>The All SLEEP and per-tracker SLEEP buttons in live tracking. Doesn't wake units or change night idle.</small></span></label></div>
     <div class="fg" data-key="finish_recorder"><label class="check"><input type="checkbox" id="sFinish"><span>Finish Recorder &amp; Results
         <small>The 🏁 Finish Recorder button and the Results menu item in live tracking.</small></span></label></div>
+    <div class="fg" data-key="finish_list"><label for="sFinishList">Finish Recorder sailors</label>
+        <select id="sFinishList">
+            <option value="tracked">Live tracked sailors</option>
+            <option value="signon">Sign-on list</option>
+        </select>
+        <small>Who the Finish Recorder lists: the sailors live tracking can see, or the sailors who signed on for the current sign-on session (for fleets that don't carry trackers).</small></div>
     <div class="fg" data-key="mark_laying"><label class="check"><input type="checkbox" id="sMarkLaying"><span>Mark Laying
         <small>The 🎯 Mark Laying button on this page and in the Courses menu, for the crews laying the marks.</small></span></label></div>
     <div class="fg" data-key="align_magnetic"><label class="check"><input type="checkbox" id="sAlignMag"><span>Align to wind in degrees magnetic
@@ -342,7 +348,7 @@ async function refreshEventInfo() {
 const Settings = (() => {
     const $ = id => document.getElementById(id);
     const KEYS = ['description', 'timezone', 'home_location', 'home', 'assist_enabled', 'enable_simulator',
-                  'enable_signon', 'enable_sleep', 'finish_recorder', 'mark_laying', 'align_magnetic', 'mark_color', 'tracker_password'];
+                  'enable_signon', 'enable_sleep', 'finish_recorder', 'finish_list', 'mark_laying', 'align_magnetic', 'mark_color', 'tracker_password'];
     const CHECKS = { assist_enabled: 'sAssist', enable_simulator: 'sSim', enable_signon: 'sSignon',
                      enable_sleep: 'sSleep', finish_recorder: 'sFinish', mark_laying: 'sMarkLaying',
                      align_magnetic: 'sAlignMag' };
@@ -364,6 +370,7 @@ const Settings = (() => {
         else if (key === 'home_location') $('sHomeName').value = v || '';
         else if (key === 'home') { $('sLat').value = v.lat ?? ''; $('sLon').value = v.lon ?? ''; }
         else if (key === 'tracker_password') $('sTp').value = (v || []).join(', ');
+        else if (key === 'finish_list') $('sFinishList').value = v === 'signon' ? 'signon' : 'tracked';
         else if (key === 'mark_color') {
             let c = String(v || '').toLowerCase();
             if (c === '#f97316') c = '';                           // orange is the empty choice
@@ -389,6 +396,7 @@ const Settings = (() => {
             return { lat: round6(lat), lon: round6(lon) };
         }
         if (key === 'mark_color') return $('sMarkColor').value;
+        if (key === 'finish_list') return $('sFinishList').value;
         if (key === 'tracker_password') {
             const l = tpList($('sTp').value);
             if (!l.length) throw 'A tracker password is needed';

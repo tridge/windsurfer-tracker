@@ -450,7 +450,8 @@ function downloadCSV() {
 
 function csvRow(fields) {
     return fields.map(f => {
-        const s = String(f ?? '');
+        let s = String(f ?? '');
+        if (typeof f === 'string' && /^[=+\-@\t\r]/.test(s)) s = "'" + s;   // not run as a formula
         if (s.includes(',') || s.includes('"') || s.includes('\n')) {
             return '"' + s.replace(/"/g, '""') + '"';
         }
